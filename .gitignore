@@ -1,0 +1,38 @@
+# Rust
+/target/
+**/target/
+
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Node / Cloudflare
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+
+# Editors and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Local, never committed
+.env
+.env.*
+*.pem
+*.p12
+
+# Local pointers to the maintainers' private working notes (created by a script)
+/CLAUDE.md
+/AGENTS.md

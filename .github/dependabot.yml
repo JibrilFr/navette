@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Keeps the hash-pinned GitHub Actions up to date.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
