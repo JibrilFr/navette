@@ -15,7 +15,7 @@ in [protocol.md](protocol.md).
 | **The relay** (your Cloudflare Worker), if it is hacked or modified | See packets pass, delay, drop, replay or forge them, show different things to different devices | It **cannot read anything, change anything unnoticed, add a device, or make a device sign anything**. If it shows different versions of the device book, devices notice through the book fingerprint carried everywhere. It can prevent delivery (acknowledgements make it visible) and sees metadata (below). |
 | **Cloudflare**, or someone who takes over your Cloudflare account | The same as the relay | The same |
 | **Someone on your Wi-Fi** | See local traffic, connect to your devices | Nothing readable. Device names on the network change every hour, and the connection needs a secret of your network before a device reveals its key, so you cannot be followed from day to day |
-| **A thief of your phone or computer** | Use the device, even change the device book | You **remove** it from any other device: whatever it did in parallel is cancelled, including devices it added. If the thief removes your devices at the same moment, the conflict is left undecided and the devices involved are **paused** (they receive nothing) until a third device of yours, or the **recovery key** (held by no device), settles it. With two devices only, the recovery key is needed in that case. What is already stored on the stolen device stays exposed if it is unlocked. |
+| **A thief of your phone or computer** | Use the device, even change the device book | You **remove** it from any other device: whatever it did in parallel is cancelled, including devices it added. If the thief removes your devices at the same moment, the conflict is left undecided and the devices involved are **paused** (they receive nothing) until a third device of yours, or the **recovery key** (held by no device), settles it. With two devices only, the recovery key is needed in that case, or a new network in local-only mode. What is already stored on the stolen device stays exposed if it is unlocked. |
 | **One of your devices, compromised** | Read what it receives | It **cannot change** what the others receive: the content is signed, and every recipient checks the same key commitment. |
 | **Someone who photographs your pairing QR code** | Try to pair their device in place of yours | The four check words differ, and each code allows one attempt only |
 | **Malware on your device** | Read the screen and the clipboard | **Out of scope**: no app can protect itself from a device that is already compromised |
@@ -45,9 +45,17 @@ allow list of device identifiers and the recovery public key. It logs nothing bu
 
 ## The recovery key
 
-The recovery key can do anything in your network: that is its purpose. No device keeps it; you store it offline. If
-it leaks, replace it at once from any device: once the replacement is known, the old key can no longer act. If an
-attacker uses the leaked key too, the two uses conflict: the network detects it and freezes rather than letting either
+The recovery key exists for networks with a relay. It is 12 words that you save with the address of your relay, in a
+password manager or on paper. It lets you take back control after a theft, and find your network again after losing
+every device. It opens the list of your devices, never what you copied. It can do anything in your network: that is its
+purpose. Once you have saved the words, no device keeps them.
+
+A local-only network has no recovery key: its device list exists only on its devices, so there would be nothing to
+recover. If a thief takes control of it, you start a new network. Adding a relay later moves your devices to a new
+network that has a key, without pairing them again; each device asks you first, so a thief cannot move them.
+
+If the words leak, replace them at once from any device: once the replacement is known, the old key can no longer act.
+If an attacker uses the leaked key too, the two uses conflict: the network detects it and freezes rather than letting either
 side win, the apps explain what happened, and you start over with a new network.
 
 ## What Navette does not promise
