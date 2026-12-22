@@ -1,0 +1,19 @@
+[package]
+name = "navette-ffi"
+description = "Bridge between the Navette core and the Android app (Kotlin), generated with UniFFI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+navette-core.workspace = true
+uniffi = "0.33.0"
+
+[lints]
+workspace = true

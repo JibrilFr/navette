@@ -1,0 +1,8 @@
+# Tests may unwrap: a failing test should stop with a clear message.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# Proper names that the documentation lint should not ask to put in backticks.
+doc-valid-idents = ["UniFFI", ".."]

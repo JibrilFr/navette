@@ -1,0 +1,14 @@
+# French translation of Navette for Windows.
+msgid ""
+msgstr ""
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgctxt "MainWindow"
+msgid "Navette"
+msgstr "Navette"
+
+msgctxt "MainWindow"
+msgid "Your devices will appear here."
+msgstr "Tes appareils apparaîtront ici."

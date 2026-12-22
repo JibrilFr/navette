@@ -1,7 +1,7 @@
 # Spell checker settings (crate-ci/typos).
 [files]
-# Official license texts are reproduced verbatim.
-extend-exclude = ["LICENSE", "server/LICENSE"]
+# Official license texts are reproduced verbatim; translation files are not in English.
+extend-exclude = ["LICENSE", "server/LICENSE", "*.po"]
 
 [default.extend-words]
 # "Navette" is the project's name (French for "shuttle").

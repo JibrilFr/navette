@@ -1,0 +1,5 @@
+# The exact Rust version used by the checks and by every contributor (also the minimum supported version).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
