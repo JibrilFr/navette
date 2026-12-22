@@ -33,33 +33,18 @@ jobs:
             build-mode: none
           - language: rust
             build-mode: none
-          # Kotlin is only analysed while it is being compiled.
-          - language: java-kotlin
-            build-mode: manual
+          # Kotlin is not analysed yet: CodeQL supports Kotlin below 2.4.30 and the app uses 2.5. Add
+          # `- language: java-kotlin` with `build-mode: manual` (and a Gradle build step) once CodeQL supports it.
+          # Meanwhile the Kotlin code is checked by detekt and Android Lint.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.language == 'java-kotlin'
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"
-      - if: matrix.language == 'java-kotlin'
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          cache-disabled: true
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-and-quality
-      - if: matrix.language == 'java-kotlin'
-        name: Build the Android app
-        working-directory: android
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          ./gradlew --no-daemon --no-build-cache --no-configuration-cache assembleDebug
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
