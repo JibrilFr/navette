@@ -16,7 +16,11 @@ Displayed texts live in `app/src/main/res/values/strings.xml` (English) and `val
 Dependencies are verified against the checksums of `gradle/verification-metadata.xml`. After adding or updating one:
 
 ```sh
-./gradlew --write-verification-metadata sha256 ktlintCheck detekt lintDebug testDebugUnitTest assembleDebug
+GRADLE_USER_HOME=/tmp/gradle-clean ./gradlew --refresh-dependencies --no-configuration-cache \
+  --write-verification-metadata sha256 ktlintCheck detekt testDebugUnitTest lintDebug assembleDebug
 ```
+
+Use an empty Gradle home as above: with a warm cache, Gradle leaves some metadata files out. `aapt2` is
+platform-specific: keep the Linux and macOS entries next to the one Gradle writes for your system.
 
 Status: skeleton (a single placeholder screen).
