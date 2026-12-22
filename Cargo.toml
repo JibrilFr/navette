@@ -1,5 +1,7 @@
 [workspace]
 members = ["core", "ffi", "desktop"]
+# Needs the nightly toolchain (core/fuzz/README.md).
+exclude = ["core/fuzz"]
 resolver = "3"
 
 [workspace.package]
@@ -14,6 +16,18 @@ publish = false
 [workspace.dependencies]
 navette-core = { path = "core" }
 
+# Cryptography (docs/adr/0003). Nothing here is ours: standard constructions, RustCrypto and dalek implementations.
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "zeroize"] }
+getrandom = "0.4.4"
+hkdf = "0.13.0"
+hpke = { version = "0.15.3", default-features = false, features = ["alloc", "chacha", "hkdfsha2", "x25519"] }
+rand_core = "0.10.1"
+sha2 = "0.11.3"
+subtle = "2.6.1"
+thiserror = "2.0.21"
+zeroize = { version = "1.9.2", features = ["derive"] }
+
 # Shared lints (see CONTRIBUTING.md, "Rust"). The checks deny every warning.
 # An exception is written `#[expect(lint, reason = "...")]`, never `#[allow]`.
 [workspace.lints.rust]
@@ -23,6 +37,8 @@ unsafe_code = "deny"
 missing_docs = "warn"
 unused_qualifications = "warn"
 unreachable_pub = "warn"
+# Set by cargo-fuzz (core/fuzz).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
@@ -46,6 +62,13 @@ allow_attributes_without_reason = "warn"
 
 [profile.test]
 overflow-checks = true
+
+# The cryptography is very slow without optimisation; our own code stays unoptimised, with every check.
+[profile.dev.package]
+chacha20.opt-level = 3
+curve25519-dalek.opt-level = 3
+poly1305.opt-level = 3
+sha2.opt-level = 3
 
 [profile.release]
 lto = "thin"

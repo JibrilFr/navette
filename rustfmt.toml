@@ -1,0 +1,2 @@
+# Same line length as the Kotlin and TypeScript code.
+max_width = 120
