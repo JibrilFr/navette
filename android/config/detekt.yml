@@ -1,0 +1,12 @@
+# detekt settings: the defaults, plus the few adjustments that Compose code needs.
+naming:
+  FunctionNaming:
+    # Composable functions are named like classes (PascalCase).
+    ignoreAnnotated: ["Composable"]
+complexity:
+  LongParameterList:
+    ignoreDefaultParameters: true
+style:
+  MagicNumber:
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true

@@ -1,0 +1,29 @@
+# Exact versions of every Android dependency and build plugin. Updates are proposed by Dependabot.
+[versions]
+agp = "9.5.3"
+kotlin = "2.5.0"
+ktlint-plugin = "15.0.1"
+ktlint-cli = "2.0.0"
+compose-rules = "0.7.0"
+# Alpha, but the only detekt release built for Kotlin 2.5, Gradle 9.9 and AGP 9.5.
+detekt = "2.0.0-alpha.8"
+compose-bom = "2026.12.00"
+activity-compose = "1.13.1"
+core-ktx = "1.20.0"
+junit = "4.13.2"
+
+[libraries]
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+compose-rules-ktlint = { module = "io.nlopez.compose.rules:ktlint", version.ref = "compose-rules" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint-plugin" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }

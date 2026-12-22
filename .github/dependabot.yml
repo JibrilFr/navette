@@ -32,3 +32,14 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: build
+
+  # Android app: libraries and build plugins (gradle/libs.versions.toml).
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    groups:
+      android:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
