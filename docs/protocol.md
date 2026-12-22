@@ -94,6 +94,7 @@ these rules when it is first accepted (§4.3, §9.3), so that no key is accepted
 | `relay-auth` | the answer to the relay's challenge | §8.3 |
 | `relay-order` | an order changing the relay's allow list | §8.4 |
 | `relay-setup` | the claim of a new relay | §8.2 |
+| `relay-recover-read` | a request to read the stored book with the recovery key | §12.3 |
 | `relay-recover` | a recovery reset of the relay | §12.3 |
 | `pairing-joiner` | the new device's data during pairing | §9.3 |
 | `pairing-inviter` | the inviter's confirmation during pairing | §9.3 |
@@ -167,7 +168,8 @@ receiver destroys `RK[e]` after `not_after`, and MUST store receive keys so that
 
 | Value | Definition |
 |---|---|
-| Recovery key `RCK` | Ed25519, with a **generation** number starting at 0. Its secret part is shown once, to be stored offline (password manager, paper); **no device keeps it** (§12). |
+| Recovery key `RCK` | Ed25519, with a **generation** number starting at 0, derived from the recovery words (§12.1). The words are kept offline by the person, never by a device once they have been saved. |
+| Recovery wrap key `RWK` | X25519, derived from the same words; receives the group secret (§4.6), so that the words can open the book stored by the relay |
 | `network_id` | `H16(L("network-id") ‖ genesis_entry_id)` (§4.1) |
 | Group secret `GS` | 32 random bytes, replaced after every removal (§4.6) |
 | Book key | `HKDF(GS, network_id ‖ gs_entry_id, L("book-key"), 32)` |
@@ -221,6 +223,7 @@ genesis = {
   1: bstr .size 32,          ; RCK public key, recovery generation 0
   2: uint,                   ; minimum suite
   3: device,                 ; the first device, which also signs the genesis entry
+  4: bstr .size 32,          ; RWK public key, recovery generation 0
 }
 
 device = {
@@ -239,17 +242,20 @@ relay = {
   2: uint,                   ; retention in hours: 1 to 168
 }
 
-group_secret = [* wrapped_secret]            ; one per active device after the entry, sorted by device_id
+group_secret = {
+  1: [+ wrapped_secret],     ; one per active device after the entry, sorted by device_id
+  2: wrapped_secret,         ; for the recovery wrap key of the current generation
+}
 wrapped_secret = {
-  1: bstr .size 16,          ; device_id
+  1: author,                 ; a device_id, or "recovery" in field 2 of group_secret
   2: bstr .size 32,          ; HPKE encapsulated key
   3: bstr,                   ; HPKE ciphertext of the 32-byte secret
 }
 ```
 
-A wrapped secret is sealed with HPKE (suite 1) to the device's `WK`, with
-`info = L("group-secret") ‖ enc([network_id, device_id, author, lamport])` (the author and lamport of the entry that
-carries it) and an empty `aad`. Because `WK` lives as long as the device, a device that was offline for a long time can
+A wrapped secret is sealed with HPKE (suite 1) to the device's `WK`, or to `RWK` for `"recovery"`, with
+`info = L("group-secret") ‖ enc([network_id, recipient, author, lamport])` (the recipient is field 1 of
+`wrapped_secret`; the author and lamport are those of the entry that carries it) and an empty `aad`. Because `WK` lives as long as the device, a device that was offline for a long time can
 still open it.
 
 The **retention** is the relay's (field 2 of `relay`), or 24 hours in local-only mode.
@@ -361,6 +367,9 @@ non-paused device that notices it SHOULD publish a `new group secret` entry, wra
 one that descends from the change is already applied. If several are published, the last applied one wins. Devices use
 only the group secret of the state, never one from an entry that is not applied. A removed or paused device cannot open
 later secrets, so it can neither read new book entries nor recognise the others on the local network.
+
+The secret of the genesis entry is never wrapped for the recovery key. A device that adds a relay therefore MUST first
+publish a `new group secret`, then store the **whole** book on the relay, sealed with the resulting book key (§8.5).
 
 ### 4.7 Synchronising the book
 
@@ -502,6 +511,18 @@ The sender chooses the recipients from its state: for an automatic clipboard ite
 and except those turned off by the rules; for a file, the devices the person chose. A recipient sees the whole
 envelope list, and therefore who else received the item.
 
+### 5.7 Items that were waiting
+
+A device that was offline must not replay everything that was copied meanwhile. When it connects, it first receives
+every waiting item (until frame 23 of the relay, §8.5, or the end of the sender's queue on the local network), then:
+
+- among the texts and images, it puts only the one with the latest `created_at` on the clipboard, and only if that is
+  later than the last time something was copied on the device itself. The others are acknowledged and discarded;
+- every file is kept.
+
+On the local network, a sender only keeps its **latest** waiting text or image for each recipient, and every file. The
+relay cannot do this sorting, since it does not know what an item is.
+
 ## 6. Acknowledgements
 
 When a device has accepted an item, it sends an acknowledgement to the sender:
@@ -611,6 +632,7 @@ at the relay. They then keep working on the local network, and the recovery key 
 device → relay : [20, {1: [+ recipient device_ids], 2: packet_id (bstr .size 16), 3: bytes}]
 relay  → device: [21, {1: sender device_id, 2: packet_id, 3: bytes}]
 device → relay : [22, {1: packet_id}]       ; delivered: the relay deletes its copy for this device
+relay  → device: [23, {}]                   ; every packet that was waiting at connection has been sent
 ```
 
 `bytes` is `enc(packet)`, padded with the rule of §5.1 (`0x80` then zeros, to `P(n)`):
@@ -761,24 +783,45 @@ the local network. Devices do not forward items for each other: an item goes fro
 - **Local and relay:** the book names a relay; devices use the local network when they can, and the relay otherwise.
 
 Adding a relay is a book entry; the device that adds it runs the setup (§8.2) and sends `allow` orders for every
-active device. Removing the relay is a book entry too. **No device is paired again**, in either direction.
+active device, after the steps of §4.6 and once the recovery words are saved (§12.1). Removing the relay is a book entry too. **No device is paired again**, in either direction.
 
 ## 12. Recovery
 
-### 12.1 The recovery secret
+### 12.1 The recovery words
 
-The recovery key is created with the network. Its 32-byte seed is shown once as `navette-recovery-1-` followed by the
-base32 of `seed ‖ H(L("recovery-check") ‖ seed)[0..4]`, in groups of four characters separated by `-`. An app MUST
-refuse a secret whose check bytes are wrong. Apps ask for the secret only when it is needed, and forget it right after.
+The recovery key is created with the network, from `entropy = random(16)`. It is shown as **12 words**: the
+[BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) encoding of these 128 bits and their 4-bit
+checksum, in the language of the app (English or French). The keys are derived from the entropy, not from the words, so
+the language does not matter:
 
-The recovery secret is all-powerful. If it leaks, the person must **replace** it at once (§12.2). An attacker who uses
-it before the replacement can act as the person; once both have used it, the conflict is detected and the network
-freezes (§4.5 step 2), so the person starts over with a new network.
+```text
+RCK seed    = HKDF(entropy, empty, L("recovery-sign"), 32)
+RWK private = HKDF(entropy, empty, L("recovery-wrap"), 32)
+```
+
+An app that reads the words normalises them (Unicode NFKD, lowercase, single spaces), and MUST refuse a word that is
+not in the list or a wrong checksum. If the 12 words are valid in both lists, it tries both.
+
+**When they are shown.** The words are only useful with a relay, which keeps a copy of the book:
+
+- **With a relay from the start,** they are shown when the network is created.
+- **Local only,** they are not shown. The device that created the network keeps the entropy in its protected key
+  storage. When a relay is added later, from any device, the words are saved on that first device before the relay is
+  used. If the first device is gone, the app offers to start a new network instead.
+
+Once the person confirms that the words are saved, the device MUST erase the entropy. What is saved is the words **and
+the address of the relay**: both are needed (§12.3). Apps ask for the words only when needed, and forget them right after.
+
+The words are all-powerful: with the address of the relay, they open the device book (names, rules) and can replace the
+list of devices. They never open an item, since items are encrypted to receive keys. If they leak, the person must
+**replace** them at once (§12.2). An attacker who uses them before the replacement can act as the person; once both have
+used them, the conflict is detected and the network freezes (§4.5 step 2), so the person starts over with a new network.
 
 ### 12.2 Reset
 
-When a thief has removed the person's devices, devices are stuck paused, or the recovery secret must be replaced, the
-person types the recovery secret on one of their devices (re-paired if needed) and the app publishes a **reset**:
+When a thief has removed the person's devices, devices are stuck paused, every device is lost (§12.3), or the recovery
+words must be replaced, the person types the words on one of their devices, or on a new one, and the app publishes a
+**reset**:
 
 ```cddl
 reset = {
@@ -789,10 +832,11 @@ reset = {
   5: relay / null,
   6: rules,
   7: uint,                   ; minimum suite
+  8: bstr .size 32,          ; recovery wrap public key of that generation
 }
 ```
 
-A reset is signed by the recovery key **of the generation it supersedes**: the current one for a reset of the same
+Its parents are all the heads the device knows. A reset is signed by the recovery key **of the generation it supersedes**: the current one for a reset of the same
 generation, the previous one when it introduces a new key (generation + 1); no other jump is valid. It is a
 **checkpoint** (§4.5 step 2): everything that is not one of its descendants is ignored for the state, whatever its
 author. Names are published right after, as ordinary encrypted `rename` entries.
@@ -804,23 +848,37 @@ worst the person has to start a new network.
 
 ### 12.3 The relay
 
-The app then resets the relay on `wss://<relay>/v1/recover`:
+The app uses `wss://<relay>/v1/recover`, which needs no other authentication than the recovery key:
 
 ```text
-relay  → device : [1, {1: relay_nonce (bstr .size 32), 2: current order sequence, 3: recovery generation}]
+relay  → device : [1, {1: relay_nonce (bstr .size 32), 2: current order sequence, 3: recovery generation,
+                       4: network_id}]
+device → relay  : [111, {1: Sign(RCK, "relay-recover-read", enc([relay_id, relay_nonce, network_id]))}]
+relay  → device : [112, {1: [* bstr]}]      ; every stored book entry, sealed or not (§8.5)
 device → relay  : [110, {1: uint (generation), 2: RCK public key of that generation,
                          3: [+ [device_id, IK public key]],
                          4: Sign(RCK of the previous or same generation, "relay-recover",
                                  enc([relay_id, relay_nonce, network_id, field 1, field 2, field 3]))}]
-relay  → device : [3, {1: uint}]    ; the new order sequence
+relay  → device : [3, {1: uint}]            ; the new order sequence
 ```
 
+**Reading the book** (frame 111) is only needed by a device that does not have it, when every device is lost. The relay
+answers only if the signature verifies with the key it stores. The device then:
+
+1. opens every group secret with `RWK`, decrypts the entries and computes the state (§4.5);
+2. MUST check that the genesis entry gives the `network_id`, and that the recovery key of the state is the one of the
+   words; otherwise it stops;
+3. shows the list of devices and asks which ones to keep. A malicious relay can hide the latest entries, including a
+   removal, so nothing is kept without the person's choice;
+4. publishes a reset that lists the kept devices and itself, with new keys, and sends frame 110.
+
+**Resetting the relay** (frame 110) replaces the allow list.
 The relay accepts the frame only if: the generation is the one it stores, the public key is the one it stores, and
 the signature verifies with it; or the generation is the stored one plus one, and the signature verifies with the
 stored key. It then stores the key and generation, replaces its allow list
 with the given devices, adds one to the order sequence (it is **never** reset, so old orders cannot be replayed), closes
-every connection, and deletes every pending packet. This endpoint needs no other authentication, so it works even when
-a thief has revoked every legitimate device.
+every other connection, and deletes every pending packet. It works even when a thief has revoked every legitimate
+device. The device then connects normally (§8.3) and stores the reset on the relay.
 
 ## 13. Versions and compatibility
 

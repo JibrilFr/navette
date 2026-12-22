@@ -45,8 +45,16 @@ allow list of device identifiers and the recovery public key. It logs nothing bu
 
 ## The recovery key
 
-The recovery key can do anything in your network: that is its purpose. No device keeps it; you store it offline. If
-it leaks, replace it at once from any device: once the replacement is known, the old key can no longer act. If an
+The recovery key exists for networks with a relay. It is 12 words that you save with the address of your relay, in a
+password manager or on paper. It lets you take back control after a theft, and find your network again after losing
+every device. It opens the list of your devices, never what you copied. It can do anything in your network: that is its
+purpose. Once you have saved the words, no device keeps them.
+
+In local-only mode, the words are not shown, because they would be useless: the device list exists only on your
+devices. The device that created the network keeps them until a relay is added. A thief who unlocks that device could
+use them; you would then start a new network.
+
+If the words leak, replace them at once from any device: once the replacement is known, the old key can no longer act. If an
 attacker uses the leaked key too, the two uses conflict: the network detects it and freezes rather than letting either
 side win, the apps explain what happened, and you start over with a new network.
 
