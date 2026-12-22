@@ -103,10 +103,7 @@ impl Header {
     pub(crate) fn envelope_info(&self, recipient: DeviceId, epoch: u64) -> Vec<u8> {
         let mut writer = Writer::new();
         writer.array(6);
-        writer
-            .bytes(self.network_id.as_bytes())
-            .bytes(self.sender.as_bytes())
-            .bytes(recipient.as_bytes());
+        writer.bytes(self.network_id.as_bytes()).bytes(self.sender.as_bytes()).bytes(recipient.as_bytes());
         writer.bytes(self.item_id.as_bytes()).uint(epoch).uint(self.suite);
         let mut info = label("envelope");
         info.extend_from_slice(&writer.into_bytes());
@@ -198,28 +195,16 @@ impl SealedItem {
         let signature = reader.fixed()?;
         reader.end(&map)?;
         reader.finish()?;
-        Ok(Self {
-            header,
-            envelopes,
-            signature,
-        })
+        Ok(Self { header, envelopes, signature })
     }
 
     pub(crate) fn sign(header: Header, envelopes: Vec<Envelope>, sender: &IdentityKey) -> Self {
         let signature = sender.sign(Context::Item, &signed_part(&header, &envelopes));
-        Self {
-            header,
-            envelopes,
-            signature,
-        }
+        Self { header, envelopes, signature }
     }
 
     pub(crate) fn verify_signature(&self, sender: IdentityPublicKey) -> Result<()> {
-        sender.verify(
-            Context::Item,
-            &signed_part(&self.header, &self.envelopes),
-            &self.signature,
-        )
+        sender.verify(Context::Item, &signed_part(&self.header, &self.envelopes), &self.signature)
     }
 }
 
@@ -256,21 +241,13 @@ fn decode_envelopes(reader: &mut Reader<'_>) -> Result<Vec<Envelope>> {
         reader.key(&mut map, 4)?;
         let wrapped_key = reader.fixed()?;
         reader.end(&map)?;
-        envelopes.push(Envelope {
-            recipient,
-            epoch,
-            encapsulated,
-            wrapped_key,
-        });
+        envelopes.push(Envelope { recipient, epoch, encapsulated, wrapped_key });
     }
     Ok(envelopes)
 }
 
 fn signed_part(header: &Header, envelopes: &[Envelope]) -> Vec<u8> {
     let mut writer = Writer::new();
-    writer
-        .array(2)
-        .encoded(&header.encode())
-        .encoded(&encode_envelopes(envelopes));
+    writer.array(2).encoded(&header.encode()).encoded(&encode_envelopes(envelopes));
     writer.into_bytes()
 }

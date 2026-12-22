@@ -56,16 +56,10 @@ impl ContentReader {
             if marker != PADDING_MARKER {
                 return Err(Error::InvalidContent);
             }
-            self.0 = Progress::Padding {
-                description: description.clone(),
-            };
+            self.0 = Progress::Padding { description: description.clone() };
             rest = zeros;
         }
-        if rest.iter().all(|&byte| byte == 0) {
-            Ok(())
-        } else {
-            Err(Error::InvalidContent)
-        }
+        if rest.iter().all(|&byte| byte == 0) { Ok(()) } else { Err(Error::InvalidContent) }
     }
 
     /// Checks that the content was complete, and returns its description.
@@ -73,11 +67,7 @@ impl ContentReader {
     /// # Errors
     /// If the plaintext stopped before the marker.
     pub fn finish(self) -> Result<Description> {
-        if let Progress::Padding { description } = self.0 {
-            Ok(description)
-        } else {
-            Err(Error::InvalidContent)
-        }
+        if let Progress::Padding { description } = self.0 { Ok(description) } else { Err(Error::InvalidContent) }
     }
 }
 

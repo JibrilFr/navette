@@ -26,10 +26,7 @@ const BACKEND_OVERRIDE: &str = "SLINT_BACKEND";
 
 fn main() -> Result<(), slint::PlatformError> {
     if std::env::var_os(BACKEND_OVERRIDE).is_none() {
-        slint::BackendSelector::new()
-            .backend_name("winit".into())
-            .renderer_name("skia".into())
-            .select()?;
+        slint::BackendSelector::new().backend_name("winit".into()).renderer_name("skia".into()).select()?;
     }
     let window = MainWindow::new()?;
     window.run()

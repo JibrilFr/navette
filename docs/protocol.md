@@ -153,7 +153,8 @@ signed_receive_key = [receive_key, bstr .size 64]   ; Sign(IK, "receive-key", en
 
 `not_after` is the end of the epoch plus the retention (§4.2) plus one day. A device accepts an
 announcement if: the signature verifies with the `IK` of an **active** device of its book whose `device_id` matches;
-the suite is defined and at least the minimum suite; and `not_after` is at most **8 days** after the end of the epoch.
+the suite is defined and at least the minimum suite; the public key is not one of small order (it would block every
+item that includes this device); and `not_after` is at most **8 days** after the end of the epoch.
 It keeps, per device, the announcements of the last 9 epochs. An announcement from a device it does not know yet is
 kept aside and checked again after each book synchronisation.
 
@@ -428,8 +429,9 @@ content = [
 ]
 ```
 
-The file name has no path. A receiver MUST reject a name that contains `/`, `\` or a control character, or that is `.`
-or `..`, and still treats it as untrusted.
+The file name has no path. A receiver MUST reject a name that contains `/`, `\`, a control character or a character that
+changes the direction of the text (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), or that is `.` or `..`.
+It still treats the name as untrusted, and adapts it to its platform.
 
 1. The sender draws a **content key** `K = random(32)` for this item only.
 2. It builds the **plaintext**: `enc(content)`, then the byte `0x80`, then zero bytes up to the **padded length**
@@ -569,6 +571,8 @@ acknowledgement after the relay retention means the item was lost.
   retention plus 2 days), and reject an item whose pair it has already accepted, whichever path it came through.
 - It MUST reject an item whose `created_at` is older than 8 days (the maximum retention plus 1 day), or more than
   10 minutes in the future.
+- When a device forgets pairs because of their age, it MUST remember the limit it used, and keep refusing older items
+  even if its clock goes back.
 - Clocks are only used for these bounds and for epochs. A device that keeps seeing items from the future warns the
   person instead of guessing.
 

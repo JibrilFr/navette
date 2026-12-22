@@ -24,10 +24,7 @@ pub fn epoch_at(now: u64) -> u64 {
 #[must_use]
 pub fn expiry(epoch: u64, retention_hours: u64) -> u64 {
     let retention = retention_hours.saturating_mul(3_600_000);
-    epoch
-        .saturating_add(2)
-        .saturating_mul(EPOCH_MS)
-        .saturating_add(retention)
+    epoch.saturating_add(2).saturating_mul(EPOCH_MS).saturating_add(retention)
 }
 
 /// The secret part of a receive key. It is erased from memory when dropped; the platform must also erase its copy once
@@ -41,21 +38,13 @@ pub struct ReceiveKey {
 impl ReceiveKey {
     /// Creates the key of an epoch.
     pub fn generate(rng: &mut impl CryptoRng, epoch: u64, not_after: u64) -> Self {
-        Self {
-            epoch,
-            not_after,
-            secret: Zeroizing::new(rng::random(rng)),
-        }
+        Self { epoch, not_after, secret: Zeroizing::new(rng::random(rng)) }
     }
 
     /// Restores a key from the platform's protected storage.
     #[must_use]
     pub fn from_secret(epoch: u64, not_after: u64, secret: Zeroizing<[u8; 32]>) -> Self {
-        Self {
-            epoch,
-            not_after,
-            secret,
-        }
+        Self { epoch, not_after, secret }
     }
 
     /// Returns the secret, to be kept in the platform's protected storage and nowhere else.
@@ -155,15 +144,7 @@ impl Announcement {
         reader.end(&map)?;
         let signature = reader.fixed()?;
         reader.finish()?;
-        Ok(Self {
-            network_id,
-            device_id,
-            suite,
-            epoch,
-            public_key,
-            not_after,
-            signature,
-        })
+        Ok(Self { network_id, device_id, suite, epoch, public_key, not_after, signature })
     }
 
     /// Returns the encoded announcement.
@@ -190,12 +171,16 @@ impl Announcement {
             return Err(Error::UnsupportedSuite);
         }
         identity.verify(Context::ReceiveKey, &self.signed_part(), &self.signature)?;
+        if envelope::is_weak(&self.public_key) {
+            return Err(Error::InvalidKey);
+        }
         let end_of_epoch = self.epoch.checked_add(1).and_then(|next| next.checked_mul(EPOCH_MS));
         let latest = end_of_epoch.and_then(|end| end.checked_add(MAX_LIFETIME_AFTER_EPOCH_MS));
         if latest.is_none_or(|latest| self.not_after > latest) {
             return Err(Error::InvalidLifetime);
         }
         Ok(RecipientKey {
+            network_id: self.network_id,
             device_id: self.device_id,
             epoch: self.epoch,
             public_key: self.public_key,
@@ -219,6 +204,7 @@ impl Announcement {
 /// A verified receive key of another device: the only thing an item can be encrypted to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecipientKey {
+    network_id: NetworkId,
     pub(crate) device_id: DeviceId,
     pub(crate) epoch: u64,
     pub(crate) public_key: [u8; 32],
@@ -232,15 +218,26 @@ impl RecipientKey {
         self.device_id
     }
 
-    /// Chooses the key to use now, among the verified keys of one device: the one of the current epoch, or else the
-    /// most recent one that has not expired. Keys of later epochs are not used yet.
+    /// Chooses the key to use now for one device: the one of the current epoch, or else the most recent one that has
+    /// not expired. Keys of later epochs are not used yet. `keys` may hold keys of several devices.
     #[must_use]
-    pub fn choose(keys: &[Self], now: u64) -> Option<Self> {
-        let current = epoch_at(now);
-        keys.iter()
-            .filter(|key| key.epoch <= current && now <= key.not_after)
-            .max_by_key(|key| key.epoch)
-            .copied()
+    pub fn choose(device: DeviceId, keys: &[Self], now: u64) -> Option<Self> {
+        keys.iter().filter(|key| key.device_id == device && key.is_usable(now)).max_by_key(|key| key.epoch).copied()
+    }
+
+    /// Checks that the key can be used now, in this network.
+    pub(crate) fn check(&self, network_id: NetworkId, now: u64) -> Result<()> {
+        if self.network_id != network_id {
+            Err(Error::WrongNetwork)
+        } else if self.is_usable(now) {
+            Ok(())
+        } else {
+            Err(Error::NoReceiveKey)
+        }
+    }
+
+    fn is_usable(&self, now: u64) -> bool {
+        self.epoch <= epoch_at(now) && now <= self.not_after
     }
 }
 
@@ -250,18 +247,13 @@ mod tests {
     use crate::rng::system_rng;
 
     const NETWORK: NetworkId = NetworkId([1; 16]);
-    const POLICY: AnnouncementPolicy = AnnouncementPolicy {
-        network_id: NETWORK,
-        minimum_suite: SUITE_1,
-    };
+    const POLICY: AnnouncementPolicy = AnnouncementPolicy { network_id: NETWORK, minimum_suite: SUITE_1 };
     const EPOCH: u64 = 20_000;
 
     fn announced(epoch: u64, not_after: u64) -> (IdentityKey, Announcement) {
         let mut rng = system_rng().unwrap();
         let identity = IdentityKey::generate(&mut rng);
-        let announcement = ReceiveKey::generate(&mut rng, epoch, not_after)
-            .announce(&identity, NETWORK)
-            .unwrap();
+        let announcement = ReceiveKey::generate(&mut rng, epoch, not_after).announce(&identity, NETWORK).unwrap();
         (identity, announcement)
     }
 
@@ -278,10 +270,7 @@ mod tests {
         let (identity, announcement) = announced(EPOCH, expiry(EPOCH, 24));
         let decoded = Announcement::decode(&announcement.encode()).unwrap();
         assert_eq!(decoded, announcement);
-        assert_eq!(
-            decoded.verify(identity.public(), POLICY).unwrap().device_id(),
-            identity.device_id()
-        );
+        assert_eq!(decoded.verify(identity.public(), POLICY).unwrap().device_id(), identity.device_id());
     }
 
     #[test]
@@ -292,43 +281,41 @@ mod tests {
 
         let other = IdentityKey::generate(&mut system_rng().unwrap()).public();
         assert!(matches!(announcement.verify(other, POLICY), Err(Error::WrongDevice)));
-        let elsewhere = AnnouncementPolicy {
-            network_id: NetworkId([2; 16]),
-            ..POLICY
-        };
+        let elsewhere = AnnouncementPolicy { network_id: NetworkId([2; 16]), ..POLICY };
         assert!(matches!(announcement.verify(key, elsewhere), Err(Error::WrongNetwork)));
-        let stricter = AnnouncementPolicy {
-            minimum_suite: 2,
-            ..POLICY
-        };
-        assert!(matches!(
-            announcement.verify(key, stricter),
-            Err(Error::UnsupportedSuite)
-        ));
+        let stricter = AnnouncementPolicy { minimum_suite: 2, ..POLICY };
+        assert!(matches!(announcement.verify(key, stricter), Err(Error::UnsupportedSuite)));
         let mut changed = announcement.clone();
         changed.public_key[0] ^= 1;
         assert!(matches!(changed.verify(key, POLICY), Err(Error::BadSignature)));
 
+        // A key that nobody can encrypt to would block every item that includes this device.
+        let mut weak = announcement.clone();
+        weak.public_key = [0; 32];
+        weak.signature = identity.sign(Context::ReceiveKey, &weak.signed_part());
+        assert!(matches!(weak.verify(key, POLICY), Err(Error::InvalidKey)));
+
         for (epoch, not_after) in [(EPOCH, expiry(EPOCH, 168) + 1), (u64::MAX, 0)] {
             let (identity, announcement) = announced(epoch, not_after);
-            assert!(matches!(
-                announcement.verify(identity.public(), POLICY),
-                Err(Error::InvalidLifetime)
-            ));
+            assert!(matches!(announcement.verify(identity.public(), POLICY), Err(Error::InvalidLifetime)));
         }
     }
 
     #[test]
     fn chooses_the_current_key_then_the_most_recent_valid_one() {
+        let device = DeviceId([1; 16]);
         let key = |epoch| RecipientKey {
-            device_id: DeviceId([0; 16]),
+            network_id: NETWORK,
+            device_id: device,
             epoch,
             public_key: [0; 32],
             not_after: expiry(epoch, 24),
         };
         let now = EPOCH * EPOCH_MS + 5;
         let chosen = |epochs: &[u64]| {
-            RecipientKey::choose(&epochs.iter().copied().map(key).collect::<Vec<_>>(), now).map(|key| key.epoch)
+            let mut keys: Vec<_> = epochs.iter().copied().map(key).collect();
+            keys.push(RecipientKey { device_id: DeviceId([2; 16]), ..key(EPOCH) });
+            RecipientKey::choose(device, &keys, now).map(|key| key.epoch)
         };
         assert_eq!(chosen(&[EPOCH - 1, EPOCH, EPOCH + 1]), Some(EPOCH));
         assert_eq!(chosen(&[EPOCH - 2, EPOCH - 1, EPOCH + 1]), Some(EPOCH - 1));

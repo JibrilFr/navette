@@ -26,7 +26,7 @@ pub struct Outgoing<'a> {
     pub book_head: BookHead,
     /// Now (Unix time in milliseconds).
     pub created_at: u64,
-    /// One verified key for each recipient.
+    /// One verified key for each recipient, from [`RecipientKey::choose`].
     pub recipients: &'a [RecipientKey],
     /// The kind of item and what goes with it.
     pub description: &'a Description,
@@ -38,7 +38,8 @@ pub struct Outgoing<'a> {
 /// The sealed item comes last because it is signed over all the chunks, but it travels before them.
 ///
 /// # Errors
-/// If the recipients or the description are not valid, if `content` does not have exactly `length` bytes (a file that
+/// If the recipients or the description are not valid, if a receive key is of another network, expired or not usable
+/// yet, if `content` does not have exactly `length` bytes (a file that
 /// changes while it is read), or if reading or `sink` fails.
 pub fn seal(
     rng: &mut impl CryptoRng,
@@ -48,11 +49,11 @@ pub fn seal(
     sink: &mut impl FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<SealedItem> {
     let recipients = sorted(outgoing.recipients)?;
+    for recipient in &recipients {
+        recipient.check(outgoing.network_id, outgoing.created_at)?;
+    }
     let prefix = outgoing.description.encode_prefix(length)?;
-    let used = wide(prefix.len())
-        .checked_add(length)
-        .and_then(|used| used.checked_add(1))
-        .ok_or(Error::TooLarge)?;
+    let used = wide(prefix.len()).checked_add(length).and_then(|used| used.checked_add(1)).ok_or(Error::TooLarge)?;
     let layout = Layout::new(padded_len(used).ok_or(Error::TooLarge)?)?;
 
     let key: ContentKey = Zeroizing::new(rng::random(rng));
@@ -70,15 +71,8 @@ pub fn seal(
     };
 
     // The plaintext: the description, the content, the marker, then zeros that are cut at the padded length.
-    let mut exact = ExactReader {
-        inner: content,
-        left: length,
-    };
-    let mut plaintext = prefix
-        .as_slice()
-        .chain(&mut exact)
-        .chain(&[PADDING_MARKER][..])
-        .chain(io::repeat(0));
+    let mut exact = ExactReader { inner: content, left: length };
+    let mut plaintext = prefix.as_slice().chain(&mut exact).chain(&[PADDING_MARKER][..]).chain(io::repeat(0));
     let cipher = header.cipher(&key);
     let mut digest = hasher("ciphertext");
     for index in 0..layout.chunk_count {
@@ -100,9 +94,7 @@ pub fn seal(
 fn sorted(recipients: &[RecipientKey]) -> Result<Vec<RecipientKey>> {
     let mut recipients = recipients.to_vec();
     recipients.sort_by_key(RecipientKey::device_id);
-    let repeated = recipients
-        .windows(2)
-        .any(|pair| matches!(pair, [a, b] if a.device_id() == b.device_id()));
+    let repeated = recipients.windows(2).any(|pair| matches!(pair, [a, b] if a.device_id() == b.device_id()));
     if recipients.is_empty() || recipients.len() > MAX_RECIPIENTS || repeated {
         Err(Error::InvalidRecipients)
     } else {
@@ -111,7 +103,7 @@ fn sorted(recipients: &[RecipientKey]) -> Result<Vec<RecipientKey>> {
 }
 
 /// Makes one envelope for each recipient.
-fn wrap_key(
+pub(crate) fn wrap_key(
     rng: &mut impl CryptoRng,
     header: &Header,
     key: &ContentKey,

@@ -8,7 +8,7 @@ use navette_core::id::{BookHead, DeviceId, NetworkId};
 use navette_core::item::SealedItem;
 use navette_core::padding::RELAY_MAX_PADDED_LEN;
 use navette_core::receive_key::{Announcement, AnnouncementPolicy, EPOCH_MS, ReceiveKey, RecipientKey, expiry};
-use navette_core::receiving::Incoming;
+use navette_core::receiving::{AcceptedItem, Incoming};
 use navette_core::replay::ReplayGuard;
 use navette_core::rng::system_rng;
 use navette_core::sending::{Outgoing, seal};
@@ -50,10 +50,7 @@ impl Device {
 
     fn recipient_key(&self) -> RecipientKey {
         let announcement = self.receive_keys[0].announce(&self.identity, NETWORK).unwrap();
-        let policy = AnnouncementPolicy {
-            network_id: NETWORK,
-            minimum_suite: SUITE_1,
-        };
+        let policy = AnnouncementPolicy { network_id: NETWORK, minimum_suite: SUITE_1 };
         announcement.verify(self.identity.public(), policy).unwrap()
     }
 
@@ -73,18 +70,8 @@ impl Device {
             chunks.push(chunk.to_vec());
             Ok(())
         };
-        let sealed = seal(
-            &mut system_rng().unwrap(),
-            &outgoing,
-            length,
-            &mut &content[..],
-            &mut sink,
-        )
-        .unwrap();
-        Parcel {
-            sealed: sealed.encode(),
-            chunks,
-        }
+        let sealed = seal(&mut system_rng().unwrap(), &outgoing, length, &mut &content[..], &mut sink).unwrap();
+        Parcel { sealed: sealed.encode(), chunks }
     }
 
     fn incoming(&self, sender: &IdentityKey) -> Incoming<'_> {
@@ -101,6 +88,11 @@ impl Device {
     }
 
     fn receive(&mut self, sender: &Device, parcel: &Parcel) -> Result<(Description, Vec<u8>)> {
+        let (item, content) = self.accept(sender, parcel)?;
+        Ok((item.description().clone(), content))
+    }
+
+    fn accept(&mut self, sender: &Device, parcel: &Parcel) -> Result<(AcceptedItem, Vec<u8>)> {
         let mut receiver = SealedItem::decode(&parcel.sealed)?.open(&self.incoming(&sender.identity))?;
         let mut content = Vec::new();
         for chunk in &parcel.chunks {
@@ -119,28 +111,20 @@ fn every_recipient_gets_the_same_content() {
     let (laptop, mut phone, mut desktop) = (Device::new(), Device::new(), Device::new());
     let parcel = laptop.send(&[&phone, &desktop], &text(), "café".as_bytes());
     for device in [&mut phone, &mut desktop] {
-        assert_eq!(
-            device.receive(&laptop, &parcel).unwrap(),
-            (text(), "café".as_bytes().to_vec())
-        );
+        assert_eq!(device.receive(&laptop, &parcel).unwrap(), (text(), "café".as_bytes().to_vec()));
     }
 }
 
 #[test]
 fn contents_around_the_chunk_boundaries_survive() {
     let (sender, mut receiver) = (Device::new(), Device::new());
-    let description = Description::new(Kind::File {
-        name: Some("a.bin".to_owned()),
-    });
+    let description = Description::new(Kind::File { name: Some("a.bin".to_owned()) });
     // The marker falls on every side of the end of the first chunk, and the content itself looks like padding.
     for length in [0, 1, 200, 300, 131_072].into_iter().chain(65_500..65_540) {
         let mut content = vec![0; length];
         content.iter_mut().step_by(3).for_each(|byte| *byte = 0x80);
         let parcel = sender.send(&[&receiver], &description, &content);
-        assert!(
-            receiver.receive(&sender, &parcel).unwrap() == (description.clone(), content),
-            "{length}"
-        );
+        assert!(receiver.receive(&sender, &parcel).unwrap() == (description.clone(), content), "{length}");
     }
 }
 
@@ -149,17 +133,10 @@ fn short_contents_look_the_same_to_the_relay() {
     let (sender, receiver) = (Device::new(), Device::new());
     let mut password = text();
     password.sensitive = true;
-    let contents = [
-        (text(), "a"),
-        (password, "correct horse battery staple"),
-        (Description::new(Kind::Image), ""),
-    ];
+    let contents = [(text(), "a"), (password, "correct horse battery staple"), (Description::new(Kind::Image), "")];
     let sizes = contents.map(|(description, content)| {
         let parcel = sender.send(&[&receiver], &description, content.as_bytes());
-        (
-            parcel.sealed.len(),
-            parcel.chunks.iter().map(Vec::len).collect::<Vec<_>>(),
-        )
+        (parcel.sealed.len(), parcel.chunks.iter().map(Vec::len).collect::<Vec<_>>())
     });
     assert!(sizes.iter().all(|size| *size == sizes[0]));
 }
@@ -173,10 +150,7 @@ fn an_item_is_accepted_once_whatever_the_path() {
     let mut second = sealed.open(&receiver.incoming(&sender.identity)).unwrap();
     receiver.receive(&sender, &parcel).unwrap();
     second.push(&parcel.chunks[0], &mut Vec::new()).unwrap();
-    assert!(matches!(
-        second.finish(&mut receiver.replays, NOW),
-        Err(Error::Replayed)
-    ));
+    assert!(matches!(second.finish(&mut receiver.replays, NOW), Err(Error::Replayed)));
     assert!(matches!(receiver.receive(&sender, &parcel), Err(Error::Replayed)));
 }
 
@@ -184,10 +158,7 @@ fn an_item_is_accepted_once_whatever_the_path() {
 fn an_abandoned_item_can_be_received_again() {
     let (sender, mut receiver) = (Device::new(), Device::new());
     let parcel = sender.send(&[&receiver], &text(), b"cut");
-    let cut = Parcel {
-        chunks: Vec::new(),
-        ..parcel.clone()
-    };
+    let cut = Parcel { chunks: Vec::new(), ..parcel.clone() };
     assert!(matches!(receiver.receive(&sender, &cut), Err(Error::InvalidLength)));
     receiver.receive(&sender, &parcel).unwrap();
 }
@@ -199,11 +170,7 @@ fn a_device_cannot_speak_for_another() {
     assert!(matches!(desktop.receive(&laptop, &parcel), Err(Error::WrongDevice)));
     // The phone claims to be the laptop.
     let mut forged = parcel.clone();
-    let sender_at = parcel
-        .sealed
-        .windows(16)
-        .position(|bytes| bytes == phone.id().as_bytes())
-        .unwrap();
+    let sender_at = parcel.sealed.windows(16).position(|bytes| bytes == phone.id().as_bytes()).unwrap();
     forged.sealed[sender_at..sender_at + 16].copy_from_slice(laptop.id().as_bytes());
     assert!(matches!(desktop.receive(&laptop, &forged), Err(Error::BadSignature)));
     // An item that is not for this device.
@@ -212,14 +179,11 @@ fn a_device_cannot_speak_for_another() {
 }
 
 #[test]
-fn a_malicious_recipient_cannot_change_what_the_others_receive() {
-    let (sender, mut honest, malicious) = (Device::new(), Device::new(), Device::new());
-    let original = sender.send(&[&honest, &malicious], &text(), b"original");
-    let other = sender.send(&[&honest, &malicious], &text(), b"replaced");
-    let swapped = Parcel {
-        sealed: original.sealed.clone(),
-        chunks: other.chunks,
-    };
+fn chunks_of_another_item_are_refused() {
+    let (sender, mut honest, other) = (Device::new(), Device::new(), Device::new());
+    let original = sender.send(&[&honest, &other], &text(), b"original");
+    let another = sender.send(&[&honest, &other], &text(), b"replaced");
+    let swapped = Parcel { sealed: original.sealed.clone(), chunks: another.chunks };
     assert!(matches!(honest.receive(&sender, &swapped), Err(Error::Decryption)));
     honest.receive(&sender, &original).unwrap();
 }
@@ -227,31 +191,18 @@ fn a_malicious_recipient_cannot_change_what_the_others_receive() {
 #[test]
 fn chunks_cannot_be_removed_added_or_reordered() {
     let (sender, mut receiver) = (Device::new(), Device::new());
-    let parcel = sender.send(
-        &[&receiver],
-        &Description::new(Kind::File { name: None }),
-        &vec![7; 200_000],
-    );
+    let parcel = sender.send(&[&receiver], &Description::new(Kind::File { name: None }), &vec![7; 200_000]);
     assert!(parcel.chunks.len() >= 4);
     let mut refused = |change: &dyn Fn(&mut Vec<Vec<u8>>)| {
         let mut changed = parcel.clone();
         change(&mut changed.chunks);
         receiver.receive(&sender, &changed).unwrap_err()
     };
-    assert!(matches!(
-        refused(&|chunks| chunks.truncate(chunks.len() - 1)),
-        Error::InvalidLength
-    ));
+    assert!(matches!(refused(&|chunks| chunks.truncate(chunks.len() - 1)), Error::InvalidLength));
     assert!(matches!(refused(&|chunks| chunks.rotate_left(1)), Error::Decryption));
     assert!(matches!(refused(&|chunks| chunks.swap(0, 1)), Error::Decryption));
-    assert!(matches!(
-        refused(&|chunks| chunks.push(chunks[0].clone())),
-        Error::InvalidLength
-    ));
-    assert!(matches!(
-        refused(&|chunks| chunks[0].truncate(100)),
-        Error::InvalidLength
-    ));
+    assert!(matches!(refused(&|chunks| chunks.push(chunks[0].clone())), Error::InvalidLength));
+    assert!(matches!(refused(&|chunks| chunks[0].truncate(100)), Error::InvalidLength));
     receiver.receive(&sender, &parcel).unwrap();
 }
 
@@ -260,10 +211,7 @@ fn a_destroyed_or_expired_receive_key_opens_nothing() {
     let (sender, mut receiver) = (Device::new(), Device::new());
     let parcel = sender.send(&[&receiver], &text(), b"yesterday");
     let sealed = SealedItem::decode(&parcel.sealed).unwrap();
-    let late = Incoming {
-        now: expiry(EPOCH, 24) + 1,
-        ..receiver.incoming(&sender.identity)
-    };
+    let late = Incoming { now: expiry(EPOCH, 24) + 1, ..receiver.incoming(&sender.identity) };
     assert!(matches!(sealed.open(&late), Err(Error::NoReceiveKey)));
     receiver.receive_keys.clear();
     assert!(matches!(receiver.receive(&sender, &parcel), Err(Error::NoReceiveKey)));
@@ -275,34 +223,10 @@ fn the_policy_of_the_receiver_is_applied() {
     let sealed = SealedItem::decode(&sender.send(&[&receiver], &text(), b"hello").sealed).unwrap();
     let incoming = receiver.incoming(&sender.identity);
     let refusal = |incoming: Incoming<'_>| sealed.open(&incoming).err().unwrap();
-    assert!(matches!(
-        refusal(Incoming {
-            network_id: NetworkId([1; 16]),
-            ..incoming
-        }),
-        Error::WrongNetwork
-    ));
-    assert!(matches!(
-        refusal(Incoming {
-            minimum_suite: 2,
-            ..incoming
-        }),
-        Error::UnsupportedSuite
-    ));
-    assert!(matches!(
-        refusal(Incoming {
-            max_padded_len: 255,
-            ..incoming
-        }),
-        Error::TooLarge
-    ));
-    assert!(matches!(
-        refusal(Incoming {
-            now: NOW - 3_600_000,
-            ..incoming
-        }),
-        Error::FromTheFuture
-    ));
+    assert!(matches!(refusal(Incoming { network_id: NetworkId([1; 16]), ..incoming }), Error::WrongNetwork));
+    assert!(matches!(refusal(Incoming { minimum_suite: 2, ..incoming }), Error::UnsupportedSuite));
+    assert!(matches!(refusal(Incoming { max_padded_len: 255, ..incoming }), Error::TooLarge));
+    assert!(matches!(refusal(Incoming { now: NOW - 3_600_000, ..incoming }), Error::FromTheFuture));
 }
 
 #[test]
@@ -318,13 +242,7 @@ fn a_file_that_changes_while_it_is_read_is_not_sent() {
             recipients,
             description: &text(),
         };
-        seal(
-            &mut system_rng().unwrap(),
-            &outgoing,
-            length,
-            &mut &b"12345"[..],
-            &mut |_| Ok(()),
-        )
+        seal(&mut system_rng().unwrap(), &outgoing, length, &mut &b"12345"[..], &mut |_| Ok(()))
     };
     send(&recipients, 5).unwrap();
     assert!(matches!(send(&recipients, 6), Err(Error::Io(_))));
@@ -334,20 +252,49 @@ fn a_file_that_changes_while_it_is_read_is_not_sent() {
 }
 
 #[test]
+fn receive_keys_are_only_used_in_their_network_and_time() {
+    let (sender, receiver) = (Device::new(), Device::new());
+    let recipients = [receiver.recipient_key()];
+    let send = |network_id, created_at| {
+        let outgoing = Outgoing {
+            sender: &sender.identity,
+            network_id,
+            book_head: BookHead([0; 32]),
+            created_at,
+            recipients: &recipients,
+            description: &text(),
+        };
+        seal(&mut system_rng().unwrap(), &outgoing, 0, &mut &b""[..], &mut |_| panic!("nothing may be sent"))
+    };
+    assert!(matches!(send(NetworkId([1; 16]), NOW), Err(Error::WrongNetwork)));
+    assert!(matches!(send(NETWORK, expiry(EPOCH, 24) + 1), Err(Error::NoReceiveKey)));
+    assert!(matches!(send(NETWORK, NOW - EPOCH_MS), Err(Error::NoReceiveKey)));
+}
+
+#[test]
 fn an_acknowledgement_only_counts_for_its_item_and_its_author() {
-    let (sender, receiver, stranger) = (Device::new(), Device::new(), Device::new());
-    let item = |content| SealedItem::decode(&sender.send(&[&receiver], &text(), content).sealed).unwrap();
-    let (first, second) = (item(b"first"), item(b"other"));
-    let ack = Ack::decode(&Ack::new(&receiver.identity, &first, NOW, Outcome::Superseded).encode()).unwrap();
+    let (sender, mut receiver) = (Device::new(), Device::new());
+    let (first, second) = (sender.send(&[&receiver], &text(), b"a"), sender.send(&[&receiver], &text(), b"b"));
+    let (accepted, _) = receiver.accept(&sender, &first).unwrap();
+    let ack = Ack::new(&receiver.identity, &accepted, NOW, Outcome::Superseded);
+    let ack = Ack::decode(&ack.encode()).unwrap();
+    let [first, second] = [first, second].map(|parcel| SealedItem::decode(&parcel.sealed).unwrap());
     assert_eq!((ack.recipient(), ack.outcome()), (receiver.id(), Outcome::Superseded));
     ack.verify(receiver.identity.public(), &first).unwrap();
     assert!(ack.verify(receiver.identity.public(), &second).is_err());
-    assert!(ack.verify(sender.identity.public(), &first).is_err());
-    let foreign = Ack::new(&stranger.identity, &first, NOW, Outcome::Kept);
-    assert!(matches!(
-        foreign.verify(stranger.identity.public(), &first),
-        Err(Error::InvalidRecipients)
-    ));
+    assert!(matches!(ack.verify(sender.identity.public(), &first), Err(Error::WrongDevice)));
+    // A device that was not a recipient.
+    let stranger = Device::new();
+    let foreign = Ack::new(&stranger.identity, &accepted, NOW, Outcome::Kept);
+    assert!(matches!(foreign.verify(stranger.identity.public(), &first), Err(Error::InvalidRecipients)));
+}
+
+/// Checks that bytes are refused, or are the only encoding of what they mean.
+fn has_one_encoding(bytes: &[u8]) -> bool {
+    SealedItem::decode(bytes).map_or(true, |item| item.encode() == bytes)
+        && Ack::decode(bytes).map_or(true, |ack| ack.encode() == bytes)
+        && Announcement::decode(bytes).map_or(true, |announcement| announcement.encode() == bytes)
+        && ReplayGuard::decode(bytes).map_or(true, |guard| guard.encode() == bytes)
 }
 
 proptest! {
@@ -373,10 +320,26 @@ proptest! {
     }
 
     #[test]
-    fn random_bytes_never_panic_and_have_one_encoding(bytes in prop::collection::vec(any::<u8>(), 0..600)) {
-        if let Ok(item) = SealedItem::decode(&bytes) { prop_assert_eq!(item.encode(), bytes.clone()); }
-        if let Ok(ack) = Ack::decode(&bytes) { prop_assert_eq!(ack.encode(), bytes.clone()); }
-        if let Ok(key) = Announcement::decode(&bytes) { prop_assert_eq!(key.encode(), bytes.clone()); }
-        if let Ok(guard) = ReplayGuard::decode(&bytes) { prop_assert_eq!(guard.encode(), bytes); }
+    fn valid_data_changed_anywhere_never_panics_and_has_one_encoding(
+        which in 0..4_usize,
+        changes in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 0..4),
+        cut: prop::sample::Index,
+        tail in prop::collection::vec(any::<u8>(), 0..3),
+    ) {
+        let (sender, mut receiver) = (Device::new(), Device::new());
+        let parcel = sender.send(&[&receiver], &text(), b"content");
+        let (accepted, _) = receiver.accept(&sender, &parcel).unwrap();
+        let ack = Ack::new(&receiver.identity, &accepted, NOW, Outcome::Kept).encode();
+        let announcement = receiver.receive_keys[0].announce(&receiver.identity, NETWORK).unwrap().encode();
+        let mut bytes = [parcel.sealed, ack, announcement, receiver.replays.encode()][which].clone();
+        prop_assert!(has_one_encoding(&bytes));
+        for (at, value) in &changes {
+            let at = at.index(bytes.len());
+            bytes[at] = *value;
+        }
+        prop_assert!(has_one_encoding(&bytes));
+        bytes.truncate(cut.index(bytes.len() + 1));
+        bytes.extend(tail);
+        prop_assert!(has_one_encoding(&bytes));
     }
 }

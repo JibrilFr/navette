@@ -3,6 +3,7 @@
 use crate::cbor::{Reader, Writer};
 use crate::id::{DeviceId, ItemId};
 use crate::item::SealedItem;
+use crate::receiving::AcceptedItem;
 use crate::sign::{Context, IdentityKey, IdentityPublicKey, Signature};
 use crate::{Error, Result};
 
@@ -27,12 +28,12 @@ pub struct Ack {
 }
 
 impl Ack {
-    /// Acknowledges an item that has been fully received and verified.
+    /// Acknowledges an item. An item that was refused cannot be acknowledged.
     #[must_use]
-    pub fn new(identity: &IdentityKey, item: &SealedItem, received_at: u64, outcome: Outcome) -> Self {
+    pub fn new(identity: &IdentityKey, item: &AcceptedItem, received_at: u64, outcome: Outcome) -> Self {
         let mut ack = Self {
-            item_id: item.item_id(),
-            item_digest: item.digest(),
+            item_id: item.item_id,
+            item_digest: item.item_digest,
             recipient: identity.device_id(),
             received_at,
             outcome,
@@ -72,15 +73,8 @@ impl Ack {
         if self.item_id != item.item_id() || self.item_digest != item.digest() {
             return Err(Error::BadSignature);
         }
-        let addressed = item
-            .envelopes
-            .iter()
-            .any(|envelope| envelope.recipient == self.recipient);
-        if addressed {
-            Ok(())
-        } else {
-            Err(Error::InvalidRecipients)
-        }
+        let addressed = item.envelopes.iter().any(|envelope| envelope.recipient == self.recipient);
+        if addressed { Ok(()) } else { Err(Error::InvalidRecipients) }
     }
 
     /// Returns the encoded acknowledgement.
@@ -116,14 +110,7 @@ impl Ack {
         reader.end(&map)?;
         let signature = reader.fixed()?;
         reader.finish()?;
-        Ok(Self {
-            item_id,
-            item_digest,
-            recipient,
-            received_at,
-            outcome,
-            signature,
-        })
+        Ok(Self { item_id, item_digest, recipient, received_at, outcome, signature })
     }
 
     fn signed_part(&self) -> Vec<u8> {

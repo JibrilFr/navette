@@ -32,10 +32,7 @@ pub(crate) struct Layout {
 impl Layout {
     pub(crate) fn new(padded_len: u64) -> Result<Self> {
         let chunk_count = u32::try_from(padded_len.div_ceil(CHUNK_LEN)).map_err(|_| Error::TooLarge)?;
-        Ok(Self {
-            padded_len,
-            chunk_count,
-        })
+        Ok(Self { padded_len, chunk_count })
     }
 
     /// The plaintext length of chunk `index`, or `None` after the last one.
@@ -64,33 +61,17 @@ impl ChunkCipher {
         aad.extend_from_slice(item_id.as_bytes());
         aad.extend_from_slice(&layout.padded_len.to_be_bytes());
         aad.extend_from_slice(&layout.chunk_count.to_be_bytes());
-        Self {
-            cipher: XChaCha20Poly1305::new((&**key).into()),
-            nonce_prefix,
-            aad,
-            layout,
-        }
+        Self { cipher: XChaCha20Poly1305::new((&**key).into()), nonce_prefix, aad, layout }
     }
 
     pub(crate) fn seal(&self, index: u32, chunk: &[u8]) -> Result<Vec<u8>> {
-        let payload = Payload {
-            msg: chunk,
-            aad: &self.aad,
-        };
-        self.cipher
-            .encrypt(&self.nonce(index), payload)
-            .map_err(|_| Error::Encryption)
+        let payload = Payload { msg: chunk, aad: &self.aad };
+        self.cipher.encrypt(&self.nonce(index), payload).map_err(|_| Error::Encryption)
     }
 
     pub(crate) fn open(&self, index: u32, chunk: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-        let payload = Payload {
-            msg: chunk,
-            aad: &self.aad,
-        };
-        self.cipher
-            .decrypt(&self.nonce(index), payload)
-            .map(Zeroizing::new)
-            .map_err(|_| Error::Decryption)
+        let payload = Payload { msg: chunk, aad: &self.aad };
+        self.cipher.decrypt(&self.nonce(index), payload).map(Zeroizing::new).map_err(|_| Error::Decryption)
     }
 
     fn nonce(&self, index: u32) -> XNonce {
@@ -117,15 +98,7 @@ mod tests {
         let message = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, \
             sunscreen would be it.";
         let cipher = XChaCha20Poly1305::new((&key).into());
-        let sealed = cipher
-            .encrypt(
-                &nonce.into(),
-                Payload {
-                    msg: message,
-                    aad: &aad,
-                },
-            )
-            .unwrap();
+        let sealed = cipher.encrypt(&nonce.into(), Payload { msg: message, aad: &aad }).unwrap();
         let expected = "bd6d179d3e83d43b9576579493c0e939572a1700252bfaccbed2902c21396cbb\
             731c7f1b0b4aa6440bf3a82f4eda7e39ae64c6708c54c216cb96b72e1213b452\
             2f8c9ba40db5d945b11b69b982c1bb9e3f3fac2bc369488f76b2383565d3fff9\
@@ -141,10 +114,7 @@ mod tests {
     fn layouts_cut_at_chunk_boundaries() {
         let lengths = |padded| {
             let layout = Layout::new(padded).unwrap();
-            (
-                layout.chunk_count,
-                (0..4).map_while(|i| layout.chunk_len(i)).collect::<Vec<_>>(),
-            )
+            (layout.chunk_count, (0..4).map_while(|i| layout.chunk_len(i)).collect::<Vec<_>>())
         };
         assert_eq!(lengths(256), (1, vec![256]));
         assert_eq!(lengths(CHUNK_LEN), (1, vec![CHUNK_LEN]));

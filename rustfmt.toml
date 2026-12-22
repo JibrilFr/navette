@@ -1,2 +1,3 @@
 # Same line length as the Kotlin and TypeScript code.
 max_width = 120
+use_small_heuristics = "Max"

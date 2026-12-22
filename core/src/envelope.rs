@@ -24,6 +24,12 @@ pub(crate) fn public_key(secret: &[u8; 32]) -> Result<[u8; 32]> {
     Ok(X25519HkdfSha256::sk_to_pk(&secret).to_bytes().into())
 }
 
+/// Tells whether a public key is of small order: with any secret, it gives the same all-zero result. HPKE refuses to
+/// encrypt to it, so accepting it would let one device block the items sent to all the others.
+pub(crate) fn is_weak(public: &[u8; 32]) -> bool {
+    x25519_dalek::x25519([1; 32], *public) == [0; 32]
+}
+
 /// Encrypts `plaintext` to `recipient`, in base mode, single-shot.
 pub(crate) fn seal(
     rng: &mut impl CryptoRng,
@@ -42,10 +48,7 @@ pub(crate) fn seal(
         rng,
     )
     .map_err(|_| Error::Encryption)?;
-    Ok(Sealed {
-        encapsulated: encapsulated.to_bytes().into(),
-        ciphertext,
-    })
+    Ok(Sealed { encapsulated: encapsulated.to_bytes().into(), ciphertext })
 }
 
 /// Decrypts what [`seal`] made.
@@ -77,10 +80,7 @@ mod tests {
 
     fn unhex(value: &serde_json::Value) -> Vec<u8> {
         let text = value.as_str().unwrap();
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect()
+        (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect()
     }
 
     /// Official vector of RFC 9180 for our suite, from <https://github.com/cfrg/draft-irtf-cfrg-hpke>.
@@ -110,7 +110,7 @@ mod tests {
         let try_open = |key, info, aad| open(key, &sealed.encapsulated, info, aad, &sealed.ciphertext);
         assert_eq!(try_open(&secret, b"info", b"aad").unwrap().as_slice(), b"secret");
         assert!(try_open(&other, b"info", b"aad").is_err());
-        assert!(try_open(&secret, b"infp", b"aad").is_err());
+        assert!(try_open(&secret, b"other", b"aad").is_err());
         assert!(try_open(&secret, b"info", b"aae").is_err());
     }
 
@@ -118,7 +118,17 @@ mod tests {
     fn refuses_a_public_key_of_small_order() {
         let mut one = [0; 32];
         one[0] = 1;
-        for key in [[0; 32], one] {
+        // The same points with the ignored top bit set, and p, which is another way to write 0.
+        let mut p = [0xff; 32];
+        p[0] = 0xed;
+        p[31] = 0x7f;
+        let high_bit = |mut key: [u8; 32]| {
+            key[31] |= 0x80;
+            key
+        };
+        assert!(!is_weak(&public_key(&[7; 32]).unwrap()));
+        for key in [[0; 32], one, p, high_bit([0; 32]), high_bit(one), high_bit(p)] {
+            assert!(is_weak(&key));
             assert!(seal(&mut system_rng().unwrap(), &key, b"", b"", b"secret").is_err());
         }
     }

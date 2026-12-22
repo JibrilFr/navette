@@ -9,6 +9,8 @@ use navette_core::ack::{Ack, Outcome};
 use navette_core::content::{Description, Kind};
 use navette_core::id::{BookHead, NetworkId};
 use navette_core::receive_key::{AnnouncementPolicy, EPOCH_MS, ReceiveKey, expiry};
+use navette_core::receiving::Incoming;
+use navette_core::replay::ReplayGuard;
 use navette_core::sending::{Outgoing, seal};
 use navette_core::sign::IdentityKey;
 use rand_core::{TryCryptoRng, TryRng};
@@ -61,16 +63,11 @@ fn vectors() -> Value {
     let (sender, receiver) = (IdentityKey::from_seed(&[0x22; 32]), IdentityKey::from_seed(&[0x33; 32]));
     let receive_key = ReceiveKey::from_secret(epoch, expiry(epoch, 24), Zeroizing::new([0x44; 32]));
     let announcement = receive_key.announce(&receiver, network_id).unwrap();
-    let policy = AnnouncementPolicy {
-        network_id,
-        minimum_suite: 1,
-    };
+    let policy = AnnouncementPolicy { network_id, minimum_suite: 1 };
     let recipients = [announcement.verify(receiver.public(), policy).unwrap()];
 
     let description = Description {
-        kind: Kind::File {
-            name: Some("note.txt".to_owned()),
-        },
+        kind: Kind::File { name: Some("note.txt".to_owned()) },
         one_time: false,
         sensitive: true,
         mime_type: Some("text/plain".to_owned()),
@@ -92,12 +89,32 @@ fn vectors() -> Value {
     };
     let length = content.len().try_into().unwrap();
     let item = seal(&mut Counter(0), &outgoing, length, &mut content.as_slice(), &mut sink).unwrap();
-    let ack = Ack::new(&receiver, &item, now + 5, Outcome::Kept);
+
+    let mut replays = ReplayGuard::new();
+    let mut incoming = item
+        .open(&Incoming {
+            network_id,
+            device_id: receiver.device_id(),
+            minimum_suite: 1,
+            sender: sender.public(),
+            receive_keys: &[receive_key],
+            replays: &replays,
+            max_padded_len: 1 << 20,
+            now,
+        })
+        .unwrap();
+    let mut output = Vec::new();
+    for chunk in chunks.chunks(65_536 + 16) {
+        incoming.push(chunk, &mut output).unwrap();
+    }
+    assert!(output == content);
+    let accepted = incoming.finish(&mut replays, now).unwrap();
+    let ack = Ack::new(&receiver, &accepted, now + 5, Outcome::Kept);
     json!({
         "network_id": hex(network_id.as_bytes()),
         "sender_identity_seed": hex(&*sender.to_seed()),
         "receiver_identity_seed": hex(&*receiver.to_seed()),
-        "receive_key_secret": hex(&**receive_key.secret()),
+        "receive_key_secret": hex(&[0x44; 32]),
         "announcement": hex(&announcement.encode()),
         "content_repeats_9000_times": "Navette ",
         "sealed_item": hex(&item.encode()),

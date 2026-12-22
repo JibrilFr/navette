@@ -155,11 +155,7 @@ impl<'a> Reader<'a> {
     /// # Errors
     /// If bytes remain.
     pub fn finish(self) -> Result<()> {
-        if self.rest.is_empty() {
-            Ok(())
-        } else {
-            Err(DecodeError::TrailingBytes)
-        }
+        if self.rest.is_empty() { Ok(()) } else { Err(DecodeError::TrailingBytes) }
     }
 
     /// Reads an unsigned integer.
@@ -211,11 +207,7 @@ impl<'a> Reader<'a> {
     /// If the next value is not an array, or cannot be complete.
     pub fn array(&mut self) -> Result<usize> {
         let items = usize::try_from(self.head(ARRAY)?).map_err(|_| DecodeError::OutOfRange)?;
-        if items > self.rest.len() {
-            Err(DecodeError::UnexpectedEnd)
-        } else {
-            Ok(items)
-        }
+        if items > self.rest.len() { Err(DecodeError::UnexpectedEnd) } else { Ok(items) }
     }
 
     /// Reads the beginning of an array that must have exactly `items` items.
@@ -223,11 +215,7 @@ impl<'a> Reader<'a> {
     /// # Errors
     /// If the next value is not an array of that length.
     pub fn array_of(&mut self, items: usize) -> Result<()> {
-        if self.array()? == items {
-            Ok(())
-        } else {
-            Err(DecodeError::OutOfRange)
-        }
+        if self.array()? == items { Ok(()) } else { Err(DecodeError::OutOfRange) }
     }
 
     /// Reads the beginning of a map, whose keys are then read with [`Self::key`] and [`Self::optional_key`], in
@@ -236,9 +224,7 @@ impl<'a> Reader<'a> {
     /// # Errors
     /// If the next value is not a map.
     pub fn map(&mut self) -> Result<MapReader> {
-        Ok(MapReader {
-            remaining: self.head(MAP)?,
-        })
+        Ok(MapReader { remaining: self.head(MAP)? })
     }
 
     /// Reads the key `key`, which must come next. Its value comes after it.
@@ -246,11 +232,7 @@ impl<'a> Reader<'a> {
     /// # Errors
     /// If another key, or nothing, comes next.
     pub fn key(&mut self, map: &mut MapReader, key: u64) -> Result<()> {
-        if self.optional_key(map, key)? {
-            Ok(())
-        } else {
-            Err(DecodeError::UnexpectedKey)
-        }
+        if self.optional_key(map, key)? { Ok(()) } else { Err(DecodeError::UnexpectedKey) }
     }
 
     /// Reads the key `key` if it comes next, and tells whether it did.
@@ -275,11 +257,7 @@ impl<'a> Reader<'a> {
     /// # Errors
     /// If a key remains: it is unknown, repeated or out of order.
     pub fn end(&self, map: &MapReader) -> Result<()> {
-        if map.remaining == 0 {
-            Ok(())
-        } else {
-            Err(DecodeError::UnexpectedKey)
-        }
+        if map.remaining == 0 { Ok(()) } else { Err(DecodeError::UnexpectedKey) }
     }
 
     fn take(&mut self, length: u64) -> Result<&'a [u8]> {
@@ -303,11 +281,7 @@ impl<'a> Reader<'a> {
             27 => (u64::from_be_bytes(self.argument()?), 0x1_0000_0000),
             _ => return Err(DecodeError::NotDeterministic),
         };
-        if value < smallest {
-            Err(DecodeError::NotDeterministic)
-        } else {
-            Ok(value)
-        }
+        if value < smallest { Err(DecodeError::NotDeterministic) } else { Ok(value) }
     }
 
     fn argument<const N: usize>(&mut self) -> Result<[u8; N]> {
@@ -340,10 +314,7 @@ mod tests {
             (1000, &[0x19, 0x03, 0xe8]),
             (1_000_000, &[0x1a, 0x00, 0x0f, 0x42, 0x40]),
             (0xffff_ffff, &[0x1a, 0xff, 0xff, 0xff, 0xff]),
-            (
-                1_000_000_000_000,
-                &[0x1b, 0x00, 0x00, 0x00, 0xe8, 0xd4, 0xa5, 0x10, 0x00],
-            ),
+            (1_000_000_000_000, &[0x1b, 0x00, 0x00, 0x00, 0xe8, 0xd4, 0xa5, 0x10, 0x00]),
             (u64::MAX, &[0x1b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]),
         ];
         for (value, expected) in cases {
@@ -358,37 +329,22 @@ mod tests {
     #[test]
     fn refuses_what_is_not_deterministic() {
         // 23 on two bytes, 255 on three, 65535 on five, an indefinite byte string.
-        for bytes in [
-            &[0x18, 0x17][..],
-            &[0x19, 0x00, 0xff],
-            &[0x1a, 0x00, 0x00, 0xff, 0xff],
-            &[0x5f, 0xff],
-        ] {
+        for bytes in [&[0x18, 0x17][..], &[0x19, 0x00, 0xff], &[0x1a, 0x00, 0x00, 0xff, 0xff], &[0x5f, 0xff]] {
             let mut reader = Reader::new(bytes);
-            let result = if bytes[0] >> 5 == BYTES {
-                reader.bytes().map(|_| 0)
-            } else {
-                reader.uint()
-            };
+            let result = if bytes[0] >> 5 == BYTES { reader.bytes().map(|_| 0) } else { reader.uint() };
             assert_eq!(result, Err(DecodeError::NotDeterministic));
         }
     }
 
     #[test]
     fn refuses_other_types_and_incomplete_data() {
-        assert_eq!(
-            Reader::new(&[0xf9, 0x3c, 0x00]).uint(),
-            Err(DecodeError::UnexpectedType)
-        ); // 1.0
+        assert_eq!(Reader::new(&[0xf9, 0x3c, 0x00]).uint(), Err(DecodeError::UnexpectedType)); // 1.0
         assert_eq!(Reader::new(&[0xc0, 0x00]).uint(), Err(DecodeError::UnexpectedType)); // a tag
         assert_eq!(Reader::new(&[]).uint(), Err(DecodeError::UnexpectedEnd));
         assert_eq!(Reader::new(&[0x43, 1, 2]).bytes(), Err(DecodeError::UnexpectedEnd));
         assert_eq!(Reader::new(&[0x61, 0xff]).text(), Err(DecodeError::InvalidText));
         // An array that announces 2^32 items without having them.
-        assert_eq!(
-            Reader::new(&[0x9b, 0, 0, 0, 1, 0, 0, 0, 0]).array(),
-            Err(DecodeError::UnexpectedEnd)
-        );
+        assert_eq!(Reader::new(&[0x9b, 0, 0, 0, 1, 0, 0, 0, 0]).array(), Err(DecodeError::UnexpectedEnd));
     }
 
     fn read_map(bytes: &[u8]) -> Result<(u64, Option<u64>)> {
@@ -396,11 +352,7 @@ mod tests {
         let mut map = reader.map()?;
         reader.key(&mut map, 1)?;
         let first = reader.uint()?;
-        let second = if reader.optional_key(&mut map, 2)? {
-            Some(reader.uint()?)
-        } else {
-            None
-        };
+        let second = if reader.optional_key(&mut map, 2)? { Some(reader.uint()?) } else { None };
         reader.end(&map)?;
         reader.finish()?;
         Ok((first, second))

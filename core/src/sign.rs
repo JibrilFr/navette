@@ -148,11 +148,7 @@ impl IdentityPublicKey {
             return Err(Error::InvalidKey);
         }
         let key = VerifyingKey::from_bytes(bytes).map_err(|_| Error::InvalidKey)?;
-        if key.is_weak() {
-            Err(Error::InvalidKey)
-        } else {
-            Ok(Self(key))
-        }
+        if key.is_weak() { Err(Error::InvalidKey) } else { Ok(Self(key)) }
     }
 
     /// Returns the encoded key.
@@ -182,9 +178,7 @@ impl IdentityPublicKey {
             return Err(Error::BadSignature);
         }
         let signature = ed25519_dalek::Signature::from_bytes(signature);
-        self.0
-            .verify_strict(message, &signature)
-            .map_err(|_| Error::BadSignature)
+        self.0.verify_strict(message, &signature).map_err(|_| Error::BadSignature)
     }
 }
 
@@ -201,10 +195,8 @@ mod tests {
     use crate::rng::system_rng;
 
     fn unhex<const N: usize>(text: &str) -> [u8; N] {
-        let bytes: Vec<u8> = (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-            .collect();
+        let bytes: Vec<u8> =
+            (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect();
         bytes.try_into().unwrap()
     }
 
@@ -281,10 +273,7 @@ mod tests {
         for made_for in Context::ALL {
             let signature = key.sign(made_for, b"data");
             for used_for in Context::ALL {
-                assert_eq!(
-                    key.public().verify(used_for, b"data", &signature).is_ok(),
-                    made_for == used_for
-                );
+                assert_eq!(key.public().verify(used_for, b"data", &signature).is_ok(), made_for == used_for);
             }
         }
     }

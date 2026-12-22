@@ -13,11 +13,14 @@ const MAX_AGE_MS: u64 = 8 * EPOCH_MS;
 /// How much another device's clock may be ahead.
 const MAX_AHEAD_MS: u64 = 10 * 60 * 1000;
 
-/// The items accepted recently. The app stores it ([`Self::encode`]) each time an item is accepted, so that a restart
-/// does not forget them.
+/// The items accepted recently. There is exactly one for the device, stored ([`Self::encode`]) each time an item is
+/// accepted, **before** its content is used: otherwise a crash in between would let the item be accepted again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReplayGuard {
     accepted: BTreeMap<(DeviceId, ItemId), u64>,
+    /// Items made before this time are refused, because some of that age may have been forgotten. It never goes back,
+    /// even if the clock does.
+    floor: u64,
 }
 
 impl ReplayGuard {
@@ -34,7 +37,7 @@ impl ReplayGuard {
     pub fn check(&self, sender: DeviceId, item: ItemId, created_at: u64, now: u64) -> Result<()> {
         if created_at > now.saturating_add(MAX_AHEAD_MS) {
             Err(Error::FromTheFuture)
-        } else if created_at < now.saturating_sub(MAX_AGE_MS) {
+        } else if created_at < now.saturating_sub(MAX_AGE_MS).max(self.floor) {
             Err(Error::TooOld)
         } else if self.accepted.contains_key(&(sender, item)) {
             Err(Error::Replayed)
@@ -45,8 +48,11 @@ impl ReplayGuard {
 
     /// Remembers an item that has just been accepted, and forgets those that would be refused for their age anyway.
     pub(crate) fn record(&mut self, sender: DeviceId, item: ItemId, now: u64) {
-        self.accepted
-            .retain(|_, &mut accepted_at| accepted_at >= now.saturating_sub(MEMORY_MS));
+        let known = self.accepted.len();
+        self.accepted.retain(|_, &mut accepted_at| accepted_at >= now.saturating_sub(MEMORY_MS));
+        if self.accepted.len() < known {
+            self.floor = self.floor.max(now.saturating_sub(MAX_AGE_MS));
+        }
         self.accepted.insert((sender, item), now);
     }
 
@@ -54,13 +60,9 @@ impl ReplayGuard {
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::new();
-        writer.array(self.accepted.len());
+        writer.array(2).uint(self.floor).array(self.accepted.len());
         for ((sender, item), accepted_at) in &self.accepted {
-            writer
-                .array(3)
-                .bytes(sender.as_bytes())
-                .bytes(item.as_bytes())
-                .uint(*accepted_at);
+            writer.array(3).bytes(sender.as_bytes()).bytes(item.as_bytes()).uint(*accepted_at);
         }
         writer.into_bytes()
     }
@@ -71,6 +73,8 @@ impl ReplayGuard {
     /// If the bytes are malformed. The app must not continue as if no item had been received.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes);
+        reader.array_of(2)?;
+        let floor = reader.uint()?;
         let mut accepted = BTreeMap::new();
         for _ in 0..reader.array()? {
             reader.array_of(3)?;
@@ -81,7 +85,7 @@ impl ReplayGuard {
             accepted.insert(key, reader.uint()?);
         }
         reader.finish()?;
-        Ok(Self { accepted })
+        Ok(Self { accepted, floor })
     }
 }
 
@@ -100,10 +104,7 @@ mod tests {
         guard.record(SENDER, ITEM, NOW);
         let restored = ReplayGuard::decode(&guard.encode()).unwrap();
         assert_eq!(restored, guard);
-        assert!(matches!(
-            restored.check(SENDER, ITEM, NOW, NOW + 1),
-            Err(Error::Replayed)
-        ));
+        assert!(matches!(restored.check(SENDER, ITEM, NOW, NOW + 1), Err(Error::Replayed)));
         // Another device cannot use up the identifiers of this one.
         restored.check(DeviceId([3; 16]), ITEM, NOW, NOW).unwrap();
     }
@@ -129,5 +130,26 @@ mod tests {
             assert!(guard.check(SENDER, ITEM, created_at, now).is_err());
         }
         assert!(!guard.accepted.contains_key(&(SENDER, ITEM)));
+    }
+
+    #[test]
+    fn a_clock_that_jumps_ahead_and_back_does_not_reopen_the_door() {
+        let mut guard = ReplayGuard::new();
+        guard.record(SENDER, ITEM, NOW);
+        guard.record(SENDER, ItemId([4; 16]), NOW + 10 * EPOCH_MS); // the clock is wrong: the first item is forgotten
+        let restored = ReplayGuard::decode(&guard.encode()).unwrap();
+        assert!(matches!(restored.check(SENDER, ITEM, NOW, NOW + 1), Err(Error::TooOld)));
+    }
+
+    #[test]
+    fn refuses_a_damaged_state() {
+        let entry = [&[0x83, 0x50][..], &[1; 16], &[0x50], &[2; 16], &[5]].concat();
+        let state = |entries: &[&[u8]]| {
+            let head = [0x82, 0x00, 0x80 | u8::try_from(entries.len()).unwrap()];
+            ReplayGuard::decode(&[&head[..], &entries.concat()].concat())
+        };
+        state(&[&entry]).unwrap();
+        assert!(state(&[&entry, &entry]).is_err());
+        assert!(ReplayGuard::decode(&[]).is_err());
     }
 }
