@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder: two arrows going back and forth, the idea of a shuttle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M38,44h28v-8l12,12l-12,12v-8h-28z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M70,64h-28v-8l-12,12l12,12v-8h28z" />
+</vector>

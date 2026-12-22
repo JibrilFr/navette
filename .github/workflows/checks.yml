@@ -106,3 +106,32 @@ jobs:
       - run: npm run typecheck
       - run: npx wrangler types --check
       - run: npm test
+
+  # The Android app: formatting (ktlint, with the Compose rules), static analysis (detekt), unit tests,
+  # strict Android Lint, and a debug APK. Every dependency is checked against gradle/verification-metadata.xml.
+  android:
+    name: Android checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      # Also checks that gradle-wrapper.jar is an official Gradle release.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Accept the Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - run: ./gradlew ktlintCheck detekt testDebugUnitTest lintDebug assembleDebug
+      - name: Keep the reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-reports
+          path: android/app/build/reports/
+          retention-days: 7
