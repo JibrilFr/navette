@@ -14,8 +14,8 @@
 Navette (French for *shuttle*: something that goes back and forth) links your phone and your computers:
 
 - **Copy on one device, paste on another.** What you copy goes to your other devices automatically, and arrives on their clipboard, even when the app is in the background.
-- **Send files** from the Android share menu, or by copying them on your computer.
-- **Works anywhere.** Your devices don't need to be on the same Wi-Fi: they talk through a small relay that **you** deploy for free on Cloudflare, in two clicks. On the same network, they can also talk directly.
+- **Send files** on purpose: from the Android share menu, or with a right-click on your computer. Copying a file never sends it.
+- **Works anywhere.** Your devices don't need to be on the same Wi-Fi: they talk through a small relay that **you** deploy for free on Cloudflare, in two clicks. On the same network, they talk directly. Prefer no relay at all? A local-only mode works too, and you can add a relay later without pairing your devices again.
 - **End-to-end encrypted.** Each device has its own keys. The relay only ever sees encrypted packets: it cannot read what you copy or send.
 - **Your devices, your rules.** Every device you add is known to the others; you choose, per device, what goes where. Lose a phone? Remove it from any other device.
 - **Native apps.** Android (Kotlin, Jetpack Compose) and Windows (Rust, Slint). No web view, no Electron.
@@ -34,7 +34,7 @@ The encryption lives in a single place, the Rust core, shared by every app.
 
 ## Security
 
-Navette carries passwords, codes and private files, so security comes before features. The protocol, the threat model and every design decision will be documented in `docs/` before the code that implements them. **Navette has not been audited.** To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Navette carries passwords, codes and private files, so security comes before features. The [protocol](docs/protocol.md), the [threat model](docs/threat-model.md) and the [design decisions](docs/adr/) are written before the code that implements them; they are drafts for now. **Navette has not been audited.** To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Contributing
 

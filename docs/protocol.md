@@ -1,0 +1,837 @@
+# Navette protocol, version 1
+
+Status: **draft**, written before the code (roadmap step 2). Nothing here is implemented yet. Every implementation
+(core, relay) follows this document; when they disagree, this document wins until it is corrected.
+
+The goals and the attackers are described in [threat-model.md](threat-model.md). The reasons behind the main choices
+are in [adr/](adr/).
+
+The key words MUST, MUST NOT, SHOULD and MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
+
+## Contents
+
+1. [Conventions](#1-conventions)
+2. [Cipher suites](#2-cipher-suites)
+3. [Keys and identifiers](#3-keys-and-identifiers)
+4. [The device book](#4-the-device-book)
+5. [Items: clipboard and files](#5-items-clipboard-and-files)
+6. [Acknowledgements](#6-acknowledgements)
+7. [Replay and time](#7-replay-and-time)
+8. [The relay](#8-the-relay)
+9. [Pairing a new device](#9-pairing-a-new-device)
+10. [Local network](#10-local-network)
+11. [Modes and relay changes](#11-modes-and-relay-changes)
+12. [Recovery](#12-recovery)
+13. [Versions and compatibility](#13-versions-and-compatibility)
+14. [Limits](#14-limits)
+15. [Open points](#15-open-points)
+
+## 1. Conventions
+
+### 1.1 Encoding
+
+Every structure is encoded in **CBOR** ([RFC 8949](https://www.rfc-editor.org/rfc/rfc8949)) with the **core
+deterministic encoding** of its §4.2.1: shortest-form integers and lengths, definite lengths only, map keys sorted by
+the bytewise order of their encoding. Structures are described in **CDDL** ([RFC 8610](https://www.rfc-editor.org/rfc/rfc8610)).
+Maps use small integer keys; `?` marks an optional key.
+
+A decoder MUST reject:
+
+- any input that is not in core deterministic encoding (the simplest check: re-encode the decoded value and compare
+  the bytes);
+- floating-point numbers, tags, indefinite lengths, duplicate map keys, `undefined` and trailing bytes;
+- unknown map keys and unknown enumeration values, **except** where this document says a value is kept opaque
+  (book operations, §4.1).
+
+### 1.2 Notation
+
+| Notation | Meaning |
+|---|---|
+| `H(x)` | SHA-256 of `x`, 32 bytes |
+| `H16(x)` | the first 16 bytes of `H(x)` |
+| `x ‖ y` | concatenation of byte strings |
+| `enc(v)` | the deterministic CBOR encoding of `v` |
+| `L(x)` | the **label** `"navette/v1/" ‖ x ‖ 0x00`, where `x` is ASCII without `0x00` |
+| `HKDF(ikm, salt, info, n)` | HKDF-SHA256 ([RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)), `n` bytes of output |
+| `uintN_be(x)` | `x` as an unsigned big-endian integer of `N` bits |
+| `now` | Unix time in **milliseconds**, UTC |
+| `random(n)` | `n` bytes from the operating system's secure random generator |
+
+Every hash, every HKDF `info` and every signature in this document starts with a label. Because labels end with
+`0x00`, which no label contains, no input of one label can be read as the input of another.
+
+**Text encodings.** Identifiers and codes shown to people use **base32** with the alphabet of
+[RFC 4648 section 6](https://www.rfc-editor.org/rfc/rfc4648#section-6), lowercase, without padding; decoders accept
+both cases and ignore `-`. URLs and QR codes use **base64url** ([RFC 4648 section 5](https://www.rfc-editor.org/rfc/rfc4648#section-5))
+without padding.
+
+### 1.3 Signatures
+
+A signature is never made over raw data. For a **context** `ctx` taken from the table below:
+
+```text
+Sign(sk, ctx, data)   = Ed25519.Sign(sk, L(ctx) ‖ data)
+Verify(pk, ctx, data) = Ed25519 strict verification of L(ctx) ‖ data
+```
+
+**Strict verification** ([RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) §5.1.7, with these additional rules) rejects
+the signature if:
+
+- `S ≥ L`, where `L` is the order of the prime-order subgroup;
+- the encoding of the public key `A` or of `R` is not canonical: a y-coordinate ≥ p, or x = 0 with the sign bit set;
+- `A` or `R` is of small order (one of the 8 points of order dividing 8);
+
+and otherwise checks the cofactorless equation `[S]B = R + [k]A`. Implementations MUST pass the edge-case vectors of
+[Chalkias et al., "Taming the many EdDSAs"](https://eprint.iacr.org/2020/1244). A public key is also checked against
+these rules when it is first accepted (§4.4, §9.3), so that no key is accepted that could later fail.
+
+| Context | Signed data | Section |
+|---|---|---|
+| `book-entry` | an entry of the device book | §4.1 |
+| `receive-key` | a receive key announcement | §3.2 |
+| `item` | an item header and its envelopes | §5.4 |
+| `ack` | an acknowledgement | §6 |
+| `relay-auth` | the answer to the relay's challenge | §8.3 |
+| `relay-order` | an order changing the relay's allow list | §8.4 |
+| `relay-setup` | the claim of a new relay | §8.2 |
+| `relay-recover` | a recovery reset of the relay | §12.3 |
+| `pairing-joiner` | the new device's data during pairing | §9.3 |
+| `pairing-inviter` | the inviter's confirmation during pairing | §9.3 |
+| `lan-hello` | the first message of a local connection | §10.3 |
+
+A context MUST NOT be reused for anything else, and a new kind of signed data gets a new context.
+
+## 2. Cipher suites
+
+A **suite** names every algorithm used for one item or one receive key. Version 1 defines one suite and reserves one:
+
+| Suite | Signature | HPKE KEM | HPKE KDF | HPKE AEAD | Content AEAD | Hash |
+|---|---|---|---|---|---|---|
+| `1` | Ed25519 | DHKEM(X25519, HKDF-SHA256), `0x0020` | HKDF-SHA256, `0x0001` | ChaCha20-Poly1305, `0x0003` | XChaCha20-Poly1305 | SHA-256 |
+| `2` | *reserved* for a post-quantum hybrid (X25519 + ML-KEM), once HPKE-PQ is published | | | | | |
+
+HPKE is used in **base mode** ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180) §5.1.1), single-shot.
+
+The suite is carried, **signed**, in every item header and every receive key announcement. The device book holds a
+**minimum suite** (§4.2): a device MUST refuse an item or a receive key whose suite is below it, so nobody can force a
+return to a weaker suite. Only **defined** suites are valid anywhere.
+
+## 3. Keys and identifiers
+
+### 3.1 Per device
+
+| Key | Type | Use | Lifetime |
+|---|---|---|---|
+| Identity key `IK` | Ed25519 | signs everything the device does | the device's life in the network |
+| Local key `LK` | X25519 | static key of Noise, for pairing (§9) and local connections (§10) only | the device's life in the network |
+| Wrap key `WK` | X25519 | receives the group secret (§4.6) only | the device's life in the network |
+| Receive keys `RK[e]` | X25519 (suite 1) | others encrypt items to this device | one per **epoch** `e` |
+
+No key is used for two purposes.
+
+```text
+device_id = H16(L("device-id") ‖ IK_pub)
+```
+
+### 3.2 Receive keys and epochs
+
+`e = floor(now / 86 400 000)`: one epoch per UTC day. Each day, a device creates `RK[e+1]` and announces it before the
+epoch starts:
+
+```cddl
+receive_key = {
+  1: bstr .size 16,          ; network_id
+  2: bstr .size 16,          ; device_id
+  3: uint,                   ; suite
+  4: uint,                   ; epoch
+  5: bstr,                   ; public key (32 bytes for suite 1)
+  6: uint,                   ; not_after, ms
+}
+signed_receive_key = [receive_key, bstr .size 64]   ; Sign(IK, "receive-key", enc(receive_key))
+```
+
+`not_after` is the end of the epoch plus the retention (§4.2) plus one day. A device accepts an
+announcement if: the signature verifies with the `IK` of an **active** device of its book whose `device_id` matches;
+the suite is defined and at least the minimum suite; and `not_after` is at most **8 days** after the end of the epoch.
+It keeps, per device, the announcements of the last 9 epochs. An announcement from a device it does not know yet is
+kept aside and checked again after each book synchronisation.
+
+Announcements are **not** book entries: they are stored by the relay (§8.5) and exchanged on local connections
+(§10.4).
+
+A sender MUST use the recipient's key for the current epoch, or, if there is none, its **most recent unexpired** key. A
+receiver destroys `RK[e]` after `not_after`, and MUST store receive keys so that destroying them really erases them
+(hardware key store on Android, a per-epoch wrapping key on Windows).
+
+### 3.3 Per network
+
+| Value | Definition |
+|---|---|
+| Recovery key `RCK` | Ed25519, with a **generation** number starting at 0. Its secret part is shown once, to be stored offline (password manager, paper); **no device keeps it** (§12). |
+| `network_id` | `H16(L("network-id") ‖ genesis_entry_id)` (§4.1) |
+| Group secret `GS` | 32 random bytes, replaced after every removal (§4.6) |
+| Book key | `HKDF(GS, network_id ‖ gs_entry_id, L("book-key"), 32)` |
+| Discovery key | `HKDF(GS, network_id ‖ gs_entry_id, L("discovery-key"), 32)` |
+
+`gs_entry_id` is the id of the book entry that introduced the current group secret (the genesis entry for the first
+one). Deriving from it means two different secrets can never share derived keys.
+
+## 4. The device book
+
+The device book says which devices belong to the network, with their public keys, names, rules and settings. It is an
+**append-only log of signed entries** that form a directed acyclic graph: each entry names the entries it follows.
+Every device computes the same **state** from the same graph (§4.5).
+
+### 4.1 Entry
+
+```cddl
+entry = {
+  ? 1: bstr .size 16,        ; network_id (absent from the genesis entry only)
+  2: [* bstr .size 32],      ; parents: entry ids, sorted, no duplicates; empty for the genesis entry only
+  3: author,
+  4: uint,                   ; lamport: 1 + the highest lamport of the parents (0 for the genesis entry)
+  5: uint,                   ; created_at, ms (shown to people, never used to decide)
+  6: uint,                   ; operation code
+  7: bstr,                   ; operation body: enc(the body of §4.2)
+}
+author = bstr .size 16 / "recovery"     ; a device_id, or the recovery key
+signed_entry = [entry, bstr .size 64]   ; Sign(author key, "book-entry", enc(entry))
+entry_id = H(L("entry") ‖ enc(signed_entry))
+```
+
+This envelope **never changes**. New features are new operation codes; the operation body is a separate byte string so
+that an entry with an unknown operation can still be checked and kept (§4.4).
+
+### 4.2 Operations
+
+| Code | Operation | Body | Allowed authors (§4.5) |
+|---|---|---|---|
+| 0 | genesis | `genesis` | the device it adds |
+| 1 | add a device | `device` | an active device, or the recovery key |
+| 2 | remove a device | `bstr .size 16` (device_id) | an active device, or the recovery key |
+| 3 | rename a device | `[bstr .size 16, tstr]` (1 to 64 Unicode scalar values) | an active device, or the recovery key |
+| 4 | set the clipboard rules | `rules` | an active device, or the recovery key |
+| 5 | set or remove the relay | `relay / null` | an active device, or the recovery key |
+| 6 | set the minimum suite | `uint` | an active device (only upwards), or the recovery key (either way) |
+| 7 | new group secret | `group_secret` | an active device, or the recovery key |
+| 8 | recovery reset | `reset` | the recovery key only (§12) |
+
+```cddl
+genesis = {
+  1: bstr .size 32,          ; RCK public key, recovery generation 0
+  2: uint,                   ; minimum suite
+  3: device,                 ; the first device, which also signs the genesis entry
+}
+
+device = {
+  1: bstr .size 16,          ; device_id
+  2: bstr .size 32,          ; IK public key
+  3: bstr .size 32,          ; LK public key
+  4: bstr .size 32,          ; WK public key
+  5: uint,                   ; kind: 0 phone, 1 tablet, 2 laptop, 3 desktop, 4 other
+  ? 6: tstr,                 ; name (absent in resets, §12.2)
+}
+
+rules = [* [bstr .size 16, bstr .size 16]]   ; (from, to) pairs whose automatic clipboard is off, sorted
+
+relay = {
+  1: tstr,                   ; https URL of the relay, normalised (§8.2)
+  2: uint,                   ; retention in hours: 1 to 168
+}
+
+group_secret = [* wrapped_secret]            ; one per active device after the entry, sorted by device_id
+wrapped_secret = {
+  1: bstr .size 16,          ; device_id
+  2: bstr .size 32,          ; HPKE encapsulated key
+  3: bstr,                   ; HPKE ciphertext of the 32-byte secret
+}
+```
+
+A wrapped secret is sealed with HPKE (suite 1) to the device's `WK`, with
+`info = L("group-secret") ‖ enc([network_id, device_id, author, lamport])` (the author and lamport of the entry that
+carries it) and an empty `aad`. Because `WK` lives as long as the device, a device that was offline for a long time can
+still open it.
+
+The **retention** is the relay's (field 2 of `relay`), or 24 hours in local-only mode.
+
+**Minimum suite.** An active device SHOULD raise it only to a suite for which every active device has announced a
+receive key; receivers apply the entry without checking this, since announcements are not part of the graph. Only
+defined suites are valid, and the recovery key can lower it again, so the network cannot be bricked.
+
+### 4.3 Entries that are kept
+
+A device keeps an entry in its graph if all of these hold, and otherwise drops it. These checks depend **only on the
+entry and its ancestors**, never on what else has arrived:
+
+1. the encoding is valid (§1.1) and the `network_id` is its own;
+2. all parents are known (an entry with unknown parents waits until they arrive);
+3. `lamport` is exactly one more than the highest lamport of the parents;
+4. the signature verifies with the author's key, looked up among the entry's ancestors: for `"recovery"`, the recovery
+   key of the highest recovery generation among the ancestors, which MUST be unique (two different keys for that
+   generation among the ancestors: the entry is dropped); a reset MUST carry exactly that generation (signed with that
+   key) or that generation plus one (signed with the key of the previous generation, §12.2); for a device, the `IK` given by an `add`,
+   `genesis` or `reset` entry among the ancestors (the highest in the order of §4.5 if there are several).
+
+Whether an entry **takes effect** is decided by the state computation alone.
+
+### 4.4 Unknown operations
+
+An entry with an unknown operation code, but otherwise valid, is kept and synchronised like any other, has **no
+effect**, and makes the app tell the person that an update is needed.
+
+### 4.5 Computing the state
+
+Every device computes the state of the book with this procedure. It only depends on the graph. A reference
+implementation and test vectors for every rule below come with the core (roadmap step 4).
+
+**Step 1: order.** Sort all kept entries in topological order, breaking ties by `(lamport, entry_id)` ascending. Two
+entries are **concurrent** if neither is an ancestor of the other.
+
+**Step 2: checkpoint.** First look for an **equivocation** of the recovery key: two different `reset` entries that
+introduce the same generation `k` with different keys. If there is one, only the resets of generation below `k` are
+used below, the state **freezes** there (nothing after it takes effect), and the app tells the person that the
+recovery key was misused and that the network must be started over. Otherwise, among the `reset` entries, take the one
+with the highest recovery generation, and among those the last in the order: this is the **checkpoint**. Only the checkpoint and its descendants are considered from
+now on, and the checkpoint gives the initial state. Without any reset, the initial state is empty and every entry is
+considered.
+
+**Step 3: who added whom.** For every considered entry `E` authored by a device `D`, its **origin** is the entry that
+made `D` a member: among `E`'s considered ancestors (or `E`'s checkpoint), the highest in the order of the `add`,
+`genesis` or `reset` entries that list `D`. If there is none, `E` is **out**. Entries authored by the recovery key, the
+genesis and the checkpoint have no origin.
+
+**Step 4: label the entries.** Each considered entry gets one label: **in**, **out** or **undecided**.
+
+A removal `R` of device `D` is an **attacker** only if its author is the recovery key, or a device whose origin exists
+(step 3), and if `D` is listed by an `add`, `genesis` or `reset` entry among `R`'s ancestors. An attacker `R` **attacks**
+every considered entry `E` authored by `D` such that:
+
+- `E` is concurrent with `R`; or
+- `E` descends from `R`, unless `E`'s origin descends from `R` **and** was authored by the recovery key (the device was
+  added again by the recovery key); or
+- `E` is a removal **in conflict**: `E` is concurrent with some removal of `D`, whatever `E`'s position relative to `R`.
+
+Moreover, an entry whose origin descends from a removal of its author, but was not authored by the recovery key, is
+**out**.
+
+Starting with every remaining entry unknown, repeat until nothing changes:
+
+- an entry is **out** if its origin is out, or if a removal attacking it is in;
+- an entry is **in** if it has no origin or its origin is in, and every removal attacking it is out.
+
+Entries still unknown at the end are **undecided**. Every step only moves entries from unknown to in or out, so the
+procedure ends; this is the "grounded" labelling of the attack relation, which is unique, so the result does not
+depend on the order in which the rules are applied.
+
+In plain words: a removal cancels whatever the removed device did in parallel or afterwards, including devices it
+added; devices that remove each other in a cycle are left undecided; and as soon as one of them is removed by someone
+whose removal stands, its removals that were part of the conflict fall, while its older, unchallenged removals stay.
+
+**Step 5: paused devices.** A device is **paused** if it is the author or the target of an **undecided** removal. The
+entries of a paused device that are concurrent with or descend from such a removal are skipped in step 6.
+
+**Step 6: apply.** Start from the initial state and go through the entries that are **in** and not skipped, in order.
+Apply each one if its author is allowed to make it (§4.2) in the state at that point. An operation that no longer makes
+sense (renaming a removed device) has no effect. A device removed by an entry can be added again only by the recovery
+key.
+
+**The state** is: the active devices (neither removed nor paused) with their keys and names, the paused devices, the
+removed `device_id`s, the rules, the relay, the minimum suite, the recovery key and its generation, and the current
+group secret (from the last applied `new group secret`, `reset` or genesis).
+
+**What this means for a thief.** A thief with an unlocked device can at worst make its own removal **undecided**, by
+removing your devices "in parallel". The devices involved are then paused and receive nothing. Any device of yours that
+is not involved settles it by removing the thief, and so does the recovery key. A network of two devices needs the
+recovery key in that case; the apps say so.
+
+**Head.** The head of the graph is the set of kept entries that have no child.
+
+```text
+book_head = H(L("book-head") ‖ enc(sorted list of head entry_ids))
+```
+
+### 4.6 Group secret
+
+Whenever the set of active devices loses a device (removal, pause) or regains one (end of a pause), every active,
+non-paused device that notices it SHOULD publish a `new group secret` entry, wrapped for every active device, unless
+one that descends from the change is already applied. If several are published, the last applied one wins. Devices use
+only the group secret of the state, never one from an entry that is not applied. A removed or paused device cannot open
+later secrets, so it can neither read new book entries nor recognise the others on the local network.
+
+### 4.7 Synchronising the book
+
+Every item (§5), relay session (§8.3) and local connection (§10.3) carries the sender's `book_head`.
+
+- When a device sees a head it does not have, it MUST synchronise before **sending** anything to that peer, waiting at
+  most 10 seconds; it sends anyway after that, and shows a warning if the heads still differ after 10 minutes.
+- A device that has been online without hearing from **any** other device of its network for 24 hours warns the
+  person: a relay can hide devices from each other, and only the person can notice it.
+- To synchronise with another device: `book_sync = {1: [* entry_ids of its heads]}`; the other side answers with every
+  entry that is not an ancestor of those heads.
+- The relay also stores every entry (§8.5), so that a device that was offline can catch up from it.
+
+Entries travel encrypted with the book key:
+
+```cddl
+sealed_entry = {
+  1: bstr .size 32,          ; gs_entry_id of the book key used
+  2: bstr .size 24,          ; nonce: random(24)
+  3: bstr,                   ; XChaCha20-Poly1305(book key, nonce, enc(signed_entry), aad = network_id ‖ field 1)
+}
+```
+
+`new group secret` and `reset` entries are also sent **unencrypted**, so that a device can learn a new group secret
+before it can read the entries encrypted with it. They contain only identifiers, public keys and HPKE ciphertexts:
+resets carry no names (§12.2).
+
+## 5. Items: clipboard and files
+
+An **item** is what one device sends to others: a clipboard text, a clipboard image, or a file.
+
+### 5.1 Content and padding
+
+The **content** carries everything about the item that the relay must not see:
+
+```cddl
+content = [
+  {
+    1: uint,                 ; kind: 0 text, 1 image, 2 file
+    2: uint,                 ; flags: bit 0 one-time, bit 1 sensitive
+    ? 3: tstr,               ; MIME type
+    ? 4: tstr,               ; file name (files only)
+  },
+  bstr,                      ; the bytes
+]
+```
+
+1. The sender draws a **content key** `K = random(32)` for this item only.
+2. It builds the **plaintext**: `enc(content)`, then the byte `0x80`, then zero bytes up to the **padded length**
+   `P(n)`, where `n` is the length of `enc(content)` plus one:
+   - if `n ≤ 65 536`: `P(n) = max(256, the smallest power of two ≥ n)`;
+   - otherwise, Padmé ([Nikitin et al., 2019](https://lbarman.ch/blog/padme/)): `E = floor(log2(n))`,
+     `S = floor(log2(E)) + 1`, `z = E − S`; `P(n)` is `n` rounded up to a multiple of `2^z`.
+
+   A receiver removes the padding by finding the last `0x80` and checking that only zeros follow; otherwise it rejects
+   the item.
+3. The plaintext is cut into chunks of exactly 65 536 bytes, the last one possibly shorter:
+   `chunk_count = ceil(padded_length / 65 536)`.
+
+### 5.2 Content encryption
+
+Chunks are encrypted with XChaCha20-Poly1305 in the **STREAM** construction
+([Hoang et al., 2015](https://eprint.iacr.org/2015/189)):
+
+```text
+nonce_prefix = random(19)
+nonce[i]     = nonce_prefix ‖ uint32_be(i) ‖ (0x01 if i = chunk_count − 1, else 0x00)
+aad[i]       = L("chunk") ‖ item_id ‖ uint64_be(padded_length) ‖ uint32_be(chunk_count)
+chunk_ct[i]  = XChaCha20-Poly1305(K, nonce[i], plaintext chunk i, aad[i])
+ciphertext_digest = H(L("ciphertext") ‖ chunk_ct[0] ‖ … ‖ chunk_ct[chunk_count − 1])
+```
+
+The last chunk's flag, the total length and the chunk count are bound to every chunk: no chunk can be removed,
+reordered, duplicated or appended. Because every chunk has a fixed size except the last, the boundaries are known.
+
+### 5.3 Header
+
+```cddl
+item_header = {
+  1: uint,                   ; protocol version: 1
+  2: uint,                   ; suite
+  3: bstr .size 16,          ; item_id: random(16)
+  4: bstr .size 16,          ; network_id
+  5: bstr .size 16,          ; sender device_id
+  6: uint,                   ; created_at, ms
+  7: bstr .size 32,          ; sender's book_head
+  8: bstr .size 32,          ; key commitment: H(L("key-commitment") ‖ K)
+  9: bstr .size 19,          ; nonce_prefix
+  10: uint,                  ; padded_length
+  11: uint,                  ; chunk_count
+  12: bstr .size 32,         ; ciphertext_digest
+}
+```
+
+### 5.4 Envelopes and signature
+
+For each recipient, the sender seals `K` with HPKE to the recipient's receive key (§3.2):
+
+```cddl
+envelope = {
+  1: bstr .size 16,          ; recipient device_id
+  2: uint,                   ; epoch of the receive key used
+  3: bstr,                   ; HPKE encapsulated key (32 bytes for suite 1)
+  4: bstr,                   ; HPKE ciphertext of K (48 bytes for suite 1)
+}
+info = L("envelope") ‖ enc([network_id, sender_id, recipient_id, item_id, epoch, suite])
+aad  = H(L("header") ‖ enc(item_header))
+
+sealed_item = {
+  1: item_header,
+  2: [+ envelope],           ; sorted by recipient device_id, no duplicates
+  3: bstr .size 64,          ; Sign(sender IK, "item", enc([item_header, envelopes]))
+}
+```
+
+### 5.5 Receiving
+
+A receiver MUST do the following, in this order, and reject the item at the first failure:
+
+1. decode the sealed item (§1.1) and check the version, the `network_id`, and that the suite is defined, supported
+   and at least the minimum suite;
+2. if the sender's `book_head` is unknown, synchronise the book first (§4.7); then check that the sender is **active**
+   (not removed, not paused) in its state;
+3. verify the signature with the sender's `IK`;
+4. check that the item is not a replay (§7);
+5. find its own envelope, check that the receive key of that epoch exists and has not expired, open it, and check the
+   key commitment;
+6. receive the chunks, check their number and the ciphertext digest, then decrypt each one;
+7. remove the padding (§5.1) and decode the content.
+
+A file is written to a temporary location and becomes visible only when the whole item has been verified.
+
+### 5.6 Recipients
+
+The sender chooses the recipients from its state: for an automatic clipboard item, every active device except itself
+and except those turned off by the rules; for a file, the devices the person chose. A recipient sees the whole
+envelope list, and therefore who else received the item.
+
+## 6. Acknowledgements
+
+When a device has accepted an item, it sends an acknowledgement to the sender:
+
+```cddl
+ack = {
+  1: bstr .size 16,          ; item_id
+  2: bstr .size 32,          ; H(L("sealed-item") ‖ enc(sealed_item))
+  3: bstr .size 16,          ; recipient device_id (author of the ack)
+  4: uint,                   ; received_at, ms
+}
+signed_ack = [ack, bstr .size 64]   ; Sign(recipient IK, "ack", enc(ack))
+```
+
+A rejected item is not acknowledged. The sender shows, per recipient, whether the item was delivered; no
+acknowledgement after the relay retention means the item was lost.
+
+## 7. Replay and time
+
+- A receiver MUST keep every accepted `(sender device_id, item_id)` pair, **across restarts**, for 9 days (the maximum
+  retention plus 2 days), and reject an item whose pair it has already accepted, whichever path it came through.
+- It MUST reject an item whose `created_at` is older than 8 days (the maximum retention plus 1 day), or more than
+  10 minutes in the future.
+- Clocks are only used for these bounds and for epochs. A device that keeps seeing items from the future warns the
+  person instead of guessing.
+
+## 8. The relay
+
+The relay is a Cloudflare Worker with one Durable Object per network. It forwards encrypted packets and stores them
+until delivery. It never sees a key, a content or a name.
+
+### 8.1 Transport
+
+Devices connect with a **WebSocket**. Every frame is a binary message holding one CBOR value:
+
+```cddl
+frame = [uint, any]          ; frame type, body
+```
+
+The relay closes the connection on any invalid frame. Unknown frame types are invalid.
+
+### 8.2 Setup
+
+A relay is deployed with a secret `SETUP_CODE` (at least 128 bits, given by the person at deployment). Its **URL** is
+normalised as: scheme `https`, lowercase host, no port if 443, no trailing `/`, no query or fragment. Then
+`relay_id = H(L("relay-id") ‖ normalised URL)`.
+
+The first device claims the relay on `wss://<relay>/v1/setup`:
+
+```text
+relay  → device : [1, {1: relay_nonce (bstr .size 32)}]
+device → relay  : [100, {1: setup code (tstr), 2: network_id, 3: RCK public key, 4: recovery generation,
+                         5: device_id, 6: IK public key,
+                         7: Sign(IK, "relay-setup", enc([relay_id, relay_nonce, network_id, RCK_pub, generation,
+                                                         device_id]))}]
+relay  → device : [3, {}]    ; or the connection closes
+```
+
+The relay compares the code in constant time, accepts a setup **once** (any later setup fails), limits attempts per IP
+address, then stores the network id, the recovery public key and the first allowed device, with order sequence 0. To
+start over after losing every device and the recovery key, the person changes `SETUP_CODE` in the Cloudflare dashboard:
+the relay then forgets everything. The relay stores the recovery key with its generation, and only §12.3 changes them.
+
+### 8.3 Authentication
+
+On `wss://<relay>/v1/connect`:
+
+```text
+relay  → device : [1, {1: relay_nonce (bstr .size 32)}]
+device → relay  : [2, {1: device_id, 2: client_nonce (bstr .size 32),
+                       3: Sign(IK, "relay-auth", enc([relay_id, relay_nonce, client_nonce, device_id]))}]
+relay  → device : [3, {1: uint}]    ; welcome, with the current order sequence; or the connection closes
+```
+
+The relay accepts only devices on its allow list (§8.4). One WebSocket per device: a new authenticated connection
+closes the previous one.
+
+### 8.4 Allow list
+
+The relay cannot read the device book, so it keeps its own list of allowed devices, changed by **orders**:
+
+```cddl
+order = {
+  1: bstr .size 16,          ; network_id
+  2: uint,                   ; sequence: exactly one more than the relay's current one
+  3: uint,                   ; 0 allow, 1 revoke
+  4: bstr .size 16,          ; target device_id
+  ? 5: bstr .size 32,        ; target IK public key (allow only, required then)
+  6: author,                 ; an allowed device_id, or "recovery"
+}
+signed_order = [order, bstr .size 64]   ; Sign(author key, "relay-order", enc([relay_id, order]))
+```
+
+Frame `[10, signed_order]` sends an order; the relay answers `[11, {1: uint}]` with the new sequence, or `[12, {1:
+uint}]` with its current sequence if the order's was wrong, so that the device can retry. A device that applies a
+removal or an addition in the book MUST send the matching order. Revoking a device closes its connection and deletes
+its pending packets. A device whose own book says a device is removed but the relay still allows it sends the missing
+revocation. **Paused** devices are not revoked: they must still be able to reach the relay to settle the conflict.
+
+### 8.5 Packets
+
+```text
+device → relay : [20, {1: [+ recipient device_ids], 2: packet_id (bstr .size 16), 3: bytes}]
+relay  → device: [21, {1: sender device_id, 2: packet_id, 3: bytes}]
+device → relay : [22, {1: packet_id}]       ; delivered: the relay deletes its copy for this device
+```
+
+`bytes` is `enc(packet)`, padded with the rule of §5.1 (`0x80` then zeros, to `P(n)`):
+
+```cddl
+packet = [0, sealed_item, [+ bstr]]   ; an item and its chunk ciphertexts, in order
+       / [1, signed_ack]
+       / [2, book_sync]                ; §4.7
+       / [3, [+ sealed_entry]]         ; book entries
+       / [4, [+ signed_entry]]         ; unencrypted group secret and reset entries (§4.7)
+       / [5, [+ signed_receive_key]]
+```
+
+The relay also keeps, for any device that connects later:
+
+- every book entry (`[30, {1: [+ bstr]}]` to store sealed or unencrypted entries, `[31, {}]` to fetch them all);
+- the last 9 receive key announcements of each device (`[32, {1: [+ signed_receive_key]}]` to store, `[33, {}]` to
+  fetch them all).
+
+### 8.6 What the relay sees, retention and limits
+
+- The relay sees: device identifiers, who sends to whom, the recipient list, packet times and padded sizes, and the
+  clear fields of the item header (`created_at`, `book_head`, key epochs). The kind of item, its flags, its name and
+  type are inside the encrypted content.
+- Packets are kept for the retention set in the book (default **24 hours**, 1 hour to 7 days), and deleted as soon as
+  every recipient has confirmed delivery.
+- The relay limits frames per device and per IP address, rejects oversized frames before reading them, and logs
+  nothing but counters.
+
+## 9. Pairing a new device
+
+### 9.1 The code
+
+An active device (the **inviter**) shows a QR code valid for **90 seconds**:
+
+```cddl
+invitation = {
+  1: uint,                   ; protocol version
+  2: bstr .size 16,          ; psk: random(16)
+  3: bstr .size 16,          ; inviter device_id
+  4: uint,                   ; expires_at, ms
+  5: rendezvous,
+  6: uint,                   ; word list for the check words: 0 English, 1 French
+}
+rendezvous = [0, tstr]                  ; through the relay at this URL
+           / [1, [+ tstr], uint]        ; directly: local addresses and TCP port of the inviter
+```
+
+The QR code holds `navette:1:` followed by the base64url of `enc(invitation)`.
+
+### 9.2 Handshake
+
+The two devices run **Noise_XXpsk3_25519_ChaChaPoly_SHA256** ([Noise, revision 34](https://noiseprotocol.org/noise.html)),
+the new device as initiator and the inviter as responder, with:
+
+- prologue: `L("pairing") ‖ enc(invitation)`;
+- psk: `HKDF(psk, inviter_id, L("pairing-psk"), 32)`;
+- static keys: each device's `LK`.
+
+The handshake MUST finish within **30 seconds** of its first message.
+
+Through the relay, the frames travel as `[40, {1: rendezvous_id, 2: bytes}]` with
+`rendezvous_id = H16(L("rendezvous") ‖ psk)`: the relay forwards them between the two sockets that used the same
+identifier, accepts **only two** sockets per identifier, and forgets it after 120 seconds. Directly, they travel over
+TCP, each frame prefixed with its length as `uint16_be`.
+
+Let `h` be the Noise handshake hash at the end of the handshake.
+
+### 9.3 What is exchanged
+
+Inside the encrypted channel:
+
+1. The new device sends `[device, Sign(new IK, "pairing-joiner", h ‖ enc(device))]`. The inviter MUST check: the
+   signature, that `device_id` matches `IK`, that `IK` passes the checks of §1.3, and that `device.LK` equals the
+   Noise remote static key.
+2. The new device MUST check that the inviter's Noise static key is the `LK` of `inviter_id`, once it has the book
+   (step 4).
+3. Both devices show the **check words** (§9.4). The person must confirm on **both** screens.
+4. The inviter publishes the `add` entry, then sends `[[+ signed_entry], GS, gs_entry_id, Sign(inviter IK,
+   "pairing-inviter", h ‖ new device_id)]`: every entry of the book, and the current group secret (the channel is
+   encrypted by Noise).
+5. The new device verifies the inviter's signature with the `IK` of `inviter_id` found in the book, computes the state,
+   checks that it is in it, then announces its receive keys (§3.2) like any device.
+
+### 9.4 Check words
+
+```text
+w = HKDF(h, inviter_id, L("check-words"), 8)
+```
+
+The first 44 bits of `w`, read **most significant bit first** as four 11-bit numbers, index the
+[BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) word list chosen by the inviter (field 6).
+Every app ships the English and French lists, so both screens show the same words. Because `h` covers the invitation,
+both static keys and both ephemeral keys, an attacker who photographed the QR code and connected first gets different
+words.
+
+Each invitation allows **one** handshake: the inviter ends the invitation after the first attempt, successful or not.
+
+## 10. Local network
+
+### 10.1 When
+
+Devices use the local network whenever they can reach each other directly, and the relay otherwise (§11).
+
+### 10.2 Discovery
+
+Each device announces a **DNS-SD** service ([RFC 6763](https://www.rfc-editor.org/rfc/rfc6763)) over multicast DNS,
+type `_navette._tcp`, with the instance name:
+
+```text
+hour = floor(now / 3 600 000)
+name = base32(HMAC-SHA256(discovery_key, L("discovery") ‖ uint64_be(hour) ‖ device_id)[0..10])
+```
+
+The name changes every hour and only devices of the same network can recognise it. A device also accepts the names of
+the previous and the next hour, and those derived from the **previous** group secret, so that two devices that have not
+yet both seen a new group secret still find each other. Where multicast is blocked, the person can type an address by hand.
+
+### 10.3 Connection
+
+Devices connect over TCP and run **Noise_XXpsk0_25519_ChaChaPoly_SHA256** with their `LK` keys, the prologue
+`L("lan")`, and the psk `HKDF(discovery_key, empty, L("lan-psk"), 32)`, from the current or the previous group secret
+(the initiator uses the one matching the name it found). Only devices that hold one of them can complete the
+handshake, so a stranger on the Wi-Fi never learns a device's static key.
+
+Each side then MUST check that the other's static key is the `LK` of an active device of its book, and sends
+`[network_id, device_id, book_head, Sign(IK, "lan-hello", h ‖ device_id)]`, where `h` is the handshake hash; the
+other side checks the signature with that device's `IK`.
+
+### 10.4 Exchange
+
+After the hello, both sides exchange `packet`s (§8.5), without padding, each prefixed with its length as `uint32_be`,
+inside the Noise transport. Items are the same sealed items as through the relay: the same `(sender, item_id)` received
+through both paths is accepted once (§7).
+
+## 11. Modes and relay changes
+
+- **Local only:** the book has no relay (operation 5 with `null`). Devices only talk over the local network; pairing
+  uses a direct rendezvous (§9.1).
+- **Local and relay:** the book names a relay; devices use the local network when they can, and the relay otherwise.
+
+Adding a relay is a book entry; the device that adds it runs the setup (§8.2) and sends `allow` orders for every
+active device. Removing the relay is a book entry too. **No device is paired again**, in either direction.
+
+## 12. Recovery
+
+### 12.1 The recovery secret
+
+The recovery key is created with the network. Its 32-byte seed is shown once as `navette-recovery-1-` followed by the
+base32 of `seed ‖ H(L("recovery-check") ‖ seed)[0..4]`, in groups of four characters separated by `-`. An app MUST
+refuse a secret whose check bytes are wrong. Apps ask for the secret only when it is needed, and forget it right after.
+
+The recovery secret is all-powerful. If it leaks, the person must **replace** it at once (§12.2). An attacker who uses
+it before the replacement can act as the person; once both have used it, the conflict is detected and the network
+freezes (§4.5 step 2), so the person starts over with a new network.
+
+### 12.2 Reset
+
+When a thief has removed the person's devices, devices are stuck paused, or the recovery secret must be replaced, the
+person types the recovery secret on one of their devices (re-paired if needed) and the app publishes a **reset**:
+
+```cddl
+reset = {
+  1: uint,                   ; recovery generation: the current one, or one more to replace the key
+  2: bstr .size 32,          ; recovery public key of that generation
+  3: [+ device],             ; the complete list of active devices after the reset, without names
+  4: group_secret,           ; a new group secret, wrapped for each of them
+  5: relay / null,
+  6: rules,
+  7: uint,                   ; minimum suite
+}
+```
+
+A reset is signed by the recovery key **of the generation it supersedes**: the current one for a reset of the same
+generation, the previous one when it introduces a new key (generation + 1); no other jump is valid. It is a
+**checkpoint** (§4.5 step 2): everything that is not one of its descendants is ignored for the state, whatever its
+author. Names are published right after, as ordinary encrypted `rename` entries.
+
+Once the replacement is applied, entries signed with the old key and descending from it are dropped (§4.3). An
+attacker who also holds the old key can still publish, on a branch that ignores the replacement, a different reset of
+the same generation: that is an **equivocation**, and the state freezes (§4.5 step 2). The attacker cannot win; at
+worst the person has to start a new network.
+
+### 12.3 The relay
+
+The app then resets the relay on `wss://<relay>/v1/recover`:
+
+```text
+relay  → device : [1, {1: relay_nonce (bstr .size 32), 2: current order sequence, 3: recovery generation}]
+device → relay  : [110, {1: uint (generation), 2: RCK public key of that generation,
+                         3: [+ [device_id, IK public key]],
+                         4: Sign(RCK of the previous or same generation, "relay-recover",
+                                 enc([relay_id, relay_nonce, network_id, field 1, field 2, field 3]))}]
+relay  → device : [3, {1: uint}]    ; the new order sequence
+```
+
+The relay accepts the frame only if: the generation is the one it stores, the public key is the one it stores, and
+the signature verifies with it; or the generation is the stored one plus one, and the signature verifies with the
+stored key. It then stores the key and generation, replaces its allow list
+with the given devices, adds one to the order sequence (it is **never** reset, so old orders cannot be replayed), closes
+every connection, and deletes every pending packet. This endpoint needs no other authentication, so it works even when
+a thief has revoked every legitimate device.
+
+## 13. Versions and compatibility
+
+- The protocol version is `1`. Every item, invitation and relay URL path carries it.
+- A device MUST reject items and frames of a version it does not support, and SHOULD tell the person to update. The
+  book entry envelope never changes; entries with an unknown operation are kept without effect (§4.4).
+- The relay protocol (`/v1/…`) changes only when it must. A newer app keeps working with an older relay of the same
+  major version.
+- Values stored by users (CBOR keys, contexts, labels, operation codes) never change meaning: a new meaning gets a new
+  number.
+
+## 14. Limits
+
+| Limit | Value |
+|---|---|
+| Item content through the relay | 100 MiB (padded size at most 112 MiB) |
+| Name of a device | 64 Unicode scalar values |
+| Devices in a network | 32 |
+| Pending packets per device on the relay | 1 000 |
+| Clock tolerance for items from the future | 10 minutes |
+| Invitation lifetime | 90 seconds, one handshake |
+| Pairing handshake | 30 seconds |
+
+## 15. Open points
+
+These are decided at the step that implements them, and this document is updated then:
+
+- the exact frame sizes and rate limits of the relay (Cloudflare's free plan, roadmap step 5);
+- the post-quantum suite `2` (when HPKE-PQ is published);
+- whether the relay may split a large item into several packets;
+- test vectors for every structure of this document (roadmap steps 3 and 4);
+- an exhaustive check of §4.5 on every small graph (up to about 6 devices and 12 entries), with a model checker or
+  property tests, before the core relies on it (roadmap step 4).
