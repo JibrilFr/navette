@@ -66,22 +66,19 @@ impl ChunkCipher {
 
     pub(crate) fn seal(&self, index: u32, chunk: &[u8]) -> Result<Vec<u8>> {
         let payload = Payload { msg: chunk, aad: &self.aad };
-        self.cipher.encrypt(&self.nonce(index), payload).map_err(|_| Error::Encryption)
+        self.cipher.encrypt(&self.nonce(index)?, payload).map_err(|_| Error::Encryption)
     }
 
     pub(crate) fn open(&self, index: u32, chunk: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
         let payload = Payload { msg: chunk, aad: &self.aad };
-        self.cipher.decrypt(&self.nonce(index), payload).map(Zeroizing::new).map_err(|_| Error::Decryption)
+        self.cipher.decrypt(&self.nonce(index)?, payload).map(Zeroizing::new).map_err(|_| Error::Decryption)
     }
 
-    fn nonce(&self, index: u32) -> XNonce {
-        let mut nonce = [0; 24];
+    /// The nonce of a chunk: the random prefix of the item, the position of the chunk, and whether it is the last one.
+    fn nonce(&self, index: u32) -> Result<XNonce> {
         let last = u8::from(self.layout.is_last(index));
-        let parts = self.nonce_prefix.into_iter().chain(index.to_be_bytes()).chain([last]);
-        for (byte, part) in nonce.iter_mut().zip(parts) {
-            *byte = part;
-        }
-        nonce.into()
+        let nonce = [&self.nonce_prefix[..], &index.to_be_bytes(), &[last]].concat();
+        XNonce::try_from(nonce.as_slice()).map_err(|_| Error::InvalidLength)
     }
 }
 
