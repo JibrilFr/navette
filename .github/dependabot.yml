@@ -21,3 +21,14 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: build
+
+  # Development tools of the relay (it has no runtime dependency).
+  - package-ecosystem: npm
+    directory: /server
+    schedule:
+      interval: weekly
+    groups:
+      relay:
+        patterns: ["*"]
+    commit-message:
+      prefix: build

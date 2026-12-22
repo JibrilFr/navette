@@ -1,0 +1,8 @@
+// Cloudflare deployment settings of the Navette relay.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "navette-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": false }
+}
