@@ -52,7 +52,7 @@ purpose. Once you have saved the words, no device keeps them.
 
 A local-only network has no recovery key: its device list exists only on its devices, so there would be nothing to
 recover. If a thief takes control of it, you start a new network. Adding a relay later moves your devices to a new
-network that has a key, without pairing them again.
+network that has a key, without pairing them again; each device asks you first, so a thief cannot move them.
 
 If the words leak, replace them at once from any device: once the replacement is known, the old key can no longer act.
 If an attacker uses the leaked key too, the two uses conflict: the network detects it and freezes rather than letting either

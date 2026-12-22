@@ -529,6 +529,9 @@ A device that was offline must not replay everything that was copied meanwhile. 
 - A text or an image goes on the clipboard only if its `copied_at` is later than that of the last item placed, and
   later than the last time something was copied on the device itself. Otherwise it is discarded, and acknowledged as
   **superseded** (§6).
+- These times MUST be read on a clock that never goes backwards and counts sleep (`elapsedRealtime` on Android,
+  `QueryInterruptTime` on Windows), not on the time of day. After a restart, nothing is remembered: the first item
+  received is placed. If two items have the same time, the last one received wins.
 - When it connects, a device waits for the end of the waiting items (frame 23 of §8.5, or the end of the sender's
   queue on the local network) before touching the clipboard, so that only the latest one ever appears there.
 - Every file is kept.
@@ -670,7 +673,7 @@ The relay also keeps, for any device that connects later:
 
 - every book entry (`[30, {1: [+ [entry_id, bstr]]}]` to store sealed or unencrypted entries, `[31, {}]` to fetch them
   all). It keeps the last version stored by each device for each `entry_id`, so that a device cannot overwrite what
-  another one stored; the reader keeps the version that opens and matches the `entry_id`;
+  another one stored. The reader keeps a version, sealed or not, only if the entry it gives hashes to its `entry_id`;
 - the last 9 receive key announcements of each device (`[32, {1: [+ signed_receive_key]}]` to store, `[33, {}]` to
   fetch them all).
 
@@ -819,18 +822,28 @@ others to it:
 3. It sets up the relay (§8.2), stores the new book there, and sends an `allow` order for every device.
 4. It publishes, in the **old** book, a `move` entry that carries these entries.
 
-The `move` takes effect in the old book like any other operation (§4.5), and only if its entries are valid, compute a
-state whose active devices are **exactly** those of the old state at that point, with the same keys, and contain a
-recovery key and a relay. Otherwise it has no effect, and the device that made it tells the person. A device on which a
-`move` takes effect follows it: it adopts the new book, tells the person which device added the relay, and ignores any
-later entry of the old book.
+**When it takes effect.** A `move` takes effect in the old book like any other operation (§4.5), with these rules:
 
-A device that has moved keeps answering on the local network with the old group secret (§10), only to hand over the
-`move`, until every device of the old book has been seen in the new one. A device added to the old book at the same
-moment may be left behind: the apps then ask to add it again.
+- its entries must be valid and compute a state that has a recovery key and a relay, and whose active devices are a
+  **subset** of the old active devices, with the same keys, including the author; otherwise it has no effect;
+- if several moves could take effect, only the first one in the order does.
 
-A thief whose device has not been removed yet can also make a move, to a network whose words only they know. Every
-device announces it, and the person then starts a new network, as with any theft in local-only mode.
+**Following it.** A device never follows a move by itself. It shows "*Laptop* added a relay. Continue?" and adopts the
+new book only when the person accepts. This stops a move made by a thief.
+
+**Following is provisional.** For 31 days, a device that has moved keeps the old book, keeps synchronising it on the
+local network with the old group secret (§10), and computes its state again whenever an entry arrives:
+
+- if another move takes effect instead, it offers to follow that one;
+- if none does anymore, for example because its author was removed at the same moment, it warns the person and offers to
+  go back to the old network, which it still has;
+- a device removed in the old book but still active in the new one is reported to the person, with a button to remove it
+  there too;
+- an active device of the old book that the new one does not list, because it was added at the same moment, is added to
+  the new book by the author of the move, with its existing keys.
+
+After 31 days the device erases the old book and its group secret. A device that never followed is reported, and must
+be added again. The author of a move that does not take effect sends a frame 110 with an empty allow list to its relay.
 
 ## 12. Recovery
 
@@ -898,8 +911,8 @@ relay  → device : [1, {1: relay_nonce (bstr .size 32), 2: current order sequen
 device → relay  : [111, {1: Sign(RCK, "relay-recover-read", enc([relay_id, relay_nonce, network_id]))}]
 relay  → device : [112, {1: [* [entry_id, bstr]]}]   ; every stored version of every book entry (§8.5)
 device → relay  : [110, {1: uint (generation), 2: RCK public key of that generation,
-                         3: [+ [device_id, IK public key]],
-                         4: [+ [entry_id, bstr]],       ; the whole book, reset included (§8.5)
+                         3: [* [device_id, IK public key]],
+                         4: [* [entry_id, bstr]],       ; the whole book, reset included (§8.5)
                          5: Sign(RCK of the previous or same generation, "relay-recover",
                                  enc([relay_id, relay_nonce, network_id, field 1, field 2, field 3,
                                       H(L("relay-book") ‖ enc(field 4))]))}]
