@@ -10,3 +10,14 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: ci
+
+  # Rust dependencies of the whole workspace.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      rust:
+        patterns: ["*"]
+    commit-message:
+      prefix: build

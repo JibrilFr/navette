@@ -1,0 +1,29 @@
+[package]
+name = "navette-desktop"
+description = "Navette for Windows: tray icon, clipboard sync, history and settings, built with Slint."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "navette"
+path = "src/main.rs"
+
+[dependencies]
+# Skia renderer: on Windows it draws with Direct3D, measured as the smoothest option (see docs/adr, to come).
+slint = { version = "1.19.1", default-features = false, features = [
+  "std",
+  "compat-1-2",
+  "backend-winit",
+  "renderer-skia",
+  "accessibility",
+] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[lints]
+workspace = true
