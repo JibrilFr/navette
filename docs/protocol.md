@@ -738,15 +738,21 @@ Devices connect over TCP and run **Noise_XXpsk0_25519_ChaChaPoly_SHA256** with t
 (the initiator uses the one matching the name it found). Only devices that hold one of them can complete the
 handshake, so a stranger on the Wi-Fi never learns a device's static key.
 
-Each side then MUST check that the other's static key is the `LK` of an active device of its book, and sends
-`[network_id, device_id, book_head, Sign(IK, "lan-hello", h ‖ device_id)]`, where `h` is the handshake hash; the
-other side checks the signature with that device's `IK`.
+Each side sends `[network_id, device_id, book_head, Sign(IK, "lan-hello", h ‖ device_id)]`, where `h` is the
+handshake hash. If the other side's static key is not yet the `LK` of a device of its book (it was added through
+another device, and this one has not seen the entry yet), it first synchronises the book over this channel (§4.7):
+only devices that hold the group secret can get this far. Then each side MUST check that the other's static key is
+the `LK` of an **active** device of its book, and the signature with that device's `IK`; otherwise it closes the
+connection.
 
 ### 10.4 Exchange
 
 After the hello, both sides exchange `packet`s (§8.5), without padding, each prefixed with its length as `uint32_be`,
 inside the Noise transport. Items are the same sealed items as through the relay: the same `(sender, item_id)` received
 through both paths is accepted once (§7).
+
+Without a relay, a sender keeps each item for the retention (§4.2) and delivers it when it next meets each recipient on
+the local network. Devices do not forward items for each other: an item goes from its sender to its recipients.
 
 ## 11. Modes and relay changes
 
