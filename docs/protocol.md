@@ -83,7 +83,7 @@ the signature if:
 
 and otherwise checks the cofactorless equation `[S]B = R + [k]A`. Implementations MUST pass the edge-case vectors of
 [Chalkias et al., "Taming the many EdDSAs"](https://eprint.iacr.org/2020/1244). A public key is also checked against
-these rules when it is first accepted (§4.4, §9.3), so that no key is accepted that could later fail.
+these rules when it is first accepted (§4.3, §9.3), so that no key is accepted that could later fail.
 
 | Context | Signed data | Section |
 |---|---|---|
@@ -263,10 +263,14 @@ defined suites are valid, and the recovery key can lower it again, so the networ
 A device keeps an entry in its graph if all of these hold, and otherwise drops it. These checks depend **only on the
 entry and its ancestors**, never on what else has arrived:
 
-1. the encoding is valid (§1.1) and the `network_id` is its own;
-2. all parents are known (an entry with unknown parents waits until they arrive);
-3. `lamport` is exactly one more than the highest lamport of the parents;
-4. the signature verifies with the author's key, looked up among the entry's ancestors: for `"recovery"`, the recovery
+1. the encoding is valid (§1.1) and the `network_id` is its own; an entry without `network_id` is accepted only if it
+   is the genesis entry from which the device's `network_id` is derived;
+2. every `device` record it contains has `device_id = H16(L("device-id") ‖ IK_pub)` and an `IK` that passes the checks
+   of §1.3; X25519 keys (`LK`, `WK`) are 32 bytes and are not one of the small-order points listed in
+   [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748) §6.1 (HPKE and Noise also refuse an all-zero shared secret);
+3. all parents are known (an entry with unknown parents waits until they arrive);
+4. `lamport` is exactly one more than the highest lamport of the parents;
+5. the signature verifies with the author's key, looked up among the entry's ancestors: for `"recovery"`, the recovery
    key of the highest recovery generation among the ancestors, which MUST be unique (two different keys for that
    generation among the ancestors: the entry is dropped); a reset MUST carry exactly that generation (signed with that
    key) or that generation plus one (signed with the key of the previous generation, §12.2); for a device, the `IK` given by an `add`,
@@ -288,10 +292,10 @@ implementation and test vectors for every rule below come with the core (roadmap
 entries are **concurrent** if neither is an ancestor of the other.
 
 **Step 2: checkpoint.** First look for an **equivocation** of the recovery key: two different `reset` entries that
-introduce the same generation `k` with different keys. If there is one, only the resets of generation below `k` are
-used below, the state **freezes** there (nothing after it takes effect), and the app tells the person that the
-recovery key was misused and that the network must be started over. Otherwise, among the `reset` entries, take the one
-with the highest recovery generation, and among those the last in the order: this is the **checkpoint**. Only the checkpoint and its descendants are considered from
+introduce the same generation with different keys. If there is one, the network is **frozen**: the device sends and
+accepts nothing more in it, and the app tells the person that the recovery key was misused and that the network must
+be started over. Otherwise, among the `reset` entries, take the one with the highest recovery generation, and among
+those the last in the order: this is the **checkpoint**. Only the checkpoint and its descendants are considered from
 now on, and the checkpoint gives the initial state. Without any reset, the initial state is empty and every entry is
 considered.
 
@@ -360,7 +364,8 @@ later secrets, so it can neither read new book entries nor recognise the others 
 
 ### 4.7 Synchronising the book
 
-Every item (§5), relay session (§8.3) and local connection (§10.3) carries the sender's `book_head`.
+Every item (§5) and every local connection (§10.3) carries the sender's `book_head`; through the relay, devices also
+exchange `book_sync` messages (§8.5) when they connect.
 
 - When a device sees a head it does not have, it MUST synchronise before **sending** anything to that peer, waiting at
   most 10 seconds; it sends anyway after that, and shows a warning if the heads still differ after 10 minutes.
@@ -476,15 +481,17 @@ sealed_item = {
 
 A receiver MUST do the following, in this order, and reject the item at the first failure:
 
-1. decode the sealed item (§1.1) and check the version, the `network_id`, and that the suite is defined, supported
-   and at least the minimum suite;
+1. decode the sealed item (§1.1) and check the version, the `network_id`, that the suite is defined, supported and at
+   least the minimum suite, that `padded_length` is at least 256 and at most the limit of §14, and that `chunk_count`
+   equals `ceil(padded_length / 65 536)`;
 2. if the sender's `book_head` is unknown, synchronise the book first (§4.7); then check that the sender is **active**
    (not removed, not paused) in its state;
 3. verify the signature with the sender's `IK`;
 4. check that the item is not a replay (§7);
 5. find its own envelope, check that the receive key of that epoch exists and has not expired, open it, and check the
    key commitment;
-6. receive the chunks, check their number and the ciphertext digest, then decrypt each one;
+6. receive the chunks, check their number, that every chunk but the last is 65 552 bytes (65 536 plus the 16-byte
+   tag), that the total matches `padded_length`, and the ciphertext digest; then decrypt each one;
 7. remove the padding (§5.1) and decode the content.
 
 A file is written to a temporary location and becomes visible only when the whole item has been verified.
@@ -540,7 +547,8 @@ The relay closes the connection on any invalid frame. Unknown frame types are in
 
 A relay is deployed with a secret `SETUP_CODE` (at least 128 bits, given by the person at deployment). Its **URL** is
 normalised as: scheme `https`, lowercase host, no port if 443, no trailing `/`, no query or fragment. Then
-`relay_id = H(L("relay-id") ‖ normalised URL)`.
+`relay_id = H(L("relay-id") ‖ normalised URL)`. The relay computes it from the URL it is reached at; a device MUST
+always use the URL stored in the book, so that both sides compute the same value.
 
 The first device claims the relay on `wss://<relay>/v1/setup`:
 
@@ -593,6 +601,9 @@ uint}]` with its current sequence if the order's was wrong, so that the device c
 removal or an addition in the book MUST send the matching order. Revoking a device closes its connection and deletes
 its pending packets. A device whose own book says a device is removed but the relay still allows it sends the missing
 revocation. **Paused** devices are not revoked: they must still be able to reach the relay to settle the conflict.
+
+The relay cannot tell a legitimate order from a thief's: a stolen device that is still allowed can revoke your devices
+at the relay. They then keep working on the local network, and the recovery key restores the relay (§12.3).
 
 ### 8.5 Packets
 
@@ -661,9 +672,11 @@ the new device as initiator and the inviter as responder, with:
 
 The handshake MUST finish within **30 seconds** of its first message.
 
-Through the relay, the frames travel as `[40, {1: rendezvous_id, 2: bytes}]` with
+Through the relay, both devices open `wss://<relay>/v1/pair`, which needs no authentication (the new device is not
+allowed yet), and the frames travel as `[40, {1: rendezvous_id, 2: bytes}]` with
 `rendezvous_id = H16(L("rendezvous") ‖ psk)`: the relay forwards them between the two sockets that used the same
-identifier, accepts **only two** sockets per identifier, and forgets it after 120 seconds. Directly, they travel over
+identifier, accepts **only two** sockets per identifier, forgets it after 120 seconds, and limits rendezvous per IP
+address. Directly, they travel over
 TCP, each frame prefixed with its length as `uint16_be`.
 
 Let `h` be the Noise handshake hash at the end of the handshake.
@@ -678,9 +691,9 @@ Inside the encrypted channel:
 2. The new device MUST check that the inviter's Noise static key is the `LK` of `inviter_id`, once it has the book
    (step 4).
 3. Both devices show the **check words** (§9.4). The person must confirm on **both** screens.
-4. The inviter publishes the `add` entry, then sends `[[+ signed_entry], GS, gs_entry_id, Sign(inviter IK,
-   "pairing-inviter", h ‖ new device_id)]`: every entry of the book, and the current group secret (the channel is
-   encrypted by Noise).
+4. The inviter publishes the `add` entry, sends the matching `allow` order to the relay if there is one (§8.4), then
+   sends `[[+ signed_entry], GS, gs_entry_id, Sign(inviter IK, "pairing-inviter", h ‖ new device_id)]`: every entry
+   of the book, and the current group secret (the channel is encrypted by Noise).
 5. The new device verifies the inviter's signature with the `IK` of `inviter_id` found in the book, computes the state,
    checks that it is in it, then announces its receive keys (§3.2) like any device.
 
@@ -831,7 +844,8 @@ These are decided at the step that implements them, and this document is updated
 
 - the exact frame sizes and rate limits of the relay (Cloudflare's free plan, roadmap step 5);
 - the post-quantum suite `2` (when HPKE-PQ is published);
-- whether the relay may split a large item into several packets;
+- how a large packet is split into several WebSocket messages: Cloudflare limits a message to 1 MiB, so items larger
+  than that MUST be split, and the relay must keep the parts together;
 - test vectors for every structure of this document (roadmap steps 3 and 4);
 - an exhaustive check of §4.5 on every small graph (up to about 6 devices and 12 entries), with a model checker or
   property tests, before the core relies on it (roadmap step 4).
