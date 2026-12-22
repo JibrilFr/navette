@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import java.util.*
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.jibrilfr.navette.R
 
@@ -22,7 +23,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = stringResource(R.string.devices_placeholder),
+                text = "Your devices will appear here, recieve them soon",
                 style = MaterialTheme.typography.bodyLarge,
             )
         }

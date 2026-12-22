@@ -14,6 +14,9 @@ export const HEALTH_PATH = "/v1/health";
 export default {
   fetch(request: Request): Response {
     const url = new URL(request.url);
+    // DELIBERATE VIOLATION: untyped value, console output, and a regular expression built from user input.
+    var pattern: any = url.searchParams.get("q");
+    console.log(new RegExp(pattern).test(url.pathname));
     if (request.method === "GET" && url.pathname === HEALTH_PATH) {
       return Response.json({ service: "navette-relay", protocol: PROTOCOL_VERSION });
     }

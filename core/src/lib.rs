@@ -37,3 +37,11 @@ mod tests {
         assert_eq!(crate_version(), env!("CARGO_PKG_VERSION"));
     }
 }
+
+/// DELIBERATE VIOLATION: hides a crash and uses `unsafe` in the core.
+pub fn first_byte(bytes: &[u8]) -> u8 {
+    let first = bytes.first().unwrap();
+    unsafe { *std::ptr::from_ref(first) }
+}
+/// DELIBERATE VIOLATION: badly formatted.
+pub fn   badly_formatted( )->u8{1}
