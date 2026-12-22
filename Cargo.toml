@@ -37,8 +37,6 @@ unsafe_code = "deny"
 missing_docs = "warn"
 unused_qualifications = "warn"
 unreachable_pub = "warn"
-# Set by cargo-fuzz (core/fuzz).
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }

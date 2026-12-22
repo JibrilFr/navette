@@ -12,9 +12,8 @@
 pub mod ack;
 pub mod cbor;
 pub mod content;
-#[cfg(not(fuzzing))]
-mod content_reader;
-#[cfg(fuzzing)]
+// Only public for fuzzing (`core/fuzz`): apps use `receiving`.
+#[doc(hidden)]
 pub mod content_reader;
 mod envelope;
 mod error;
