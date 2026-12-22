@@ -3,15 +3,48 @@
 //! This crate has no user interface and no platform code, so it can be tested on any machine.
 //! The Android app (through `navette-ffi`) and the Windows app (`navette-desktop`) both use it;
 //! neither reimplements any part of it.
+//!
+//! It implements `docs/protocol.md`; every module names the sections it covers. Nothing here has been audited.
 
 // The core never uses `unsafe`, not even generated: it holds all the cryptography.
 #![forbid(unsafe_code)]
+
+pub mod ack;
+pub mod cbor;
+pub mod content;
+// Only public for fuzzing (`core/fuzz`): apps use `receiving`.
+#[doc(hidden)]
+pub mod content_reader;
+mod envelope;
+mod error;
+mod hash;
+pub mod id;
+pub mod item;
+pub mod padding;
+pub mod receive_key;
+pub mod receiving;
+pub mod replay;
+pub mod rng;
+pub mod sending;
+pub mod sign;
+mod stream;
+
+pub use error::{Error, Result};
 
 /// Version of the Navette wire protocol implemented by this crate.
 ///
 /// Every app and relay announces it, so that old and new versions can tell whether they
 /// understand each other.
 pub const PROTOCOL_VERSION: u16 = 1;
+
+/// The only cipher suite defined so far (`docs/protocol.md` §2).
+pub const SUITE_1: u64 = 1;
+
+/// Tells whether a cipher suite is defined by this version of the protocol.
+#[must_use]
+pub fn is_defined_suite(suite: u64) -> bool {
+    suite == SUITE_1
+}
 
 /// Returns the version of this crate, as declared in its `Cargo.toml`.
 ///

@@ -67,6 +67,9 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test -p navette-core -p navette-ffi --locked
+      # Navette's own test vectors, checked from the specification without any code of the core.
+      - if: runner.os == 'Linux'
+        run: node core/tests/vectors/check.mjs
       - if: runner.os == 'Windows'
         run: cargo build -p navette-desktop --locked
 

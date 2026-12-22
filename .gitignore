@@ -1,6 +1,9 @@
 # Rust
 /target/
 **/target/
+core/fuzz/artifacts/
+core/fuzz/corpus/
+core/fuzz/coverage/
 
 # Android / Gradle
 .gradle/

@@ -13,7 +13,7 @@ updates:
 
   # Rust dependencies of the whole workspace.
   - package-ecosystem: cargo
-    directory: /
+    directories: ["/", "/core/fuzz"]
     schedule:
       interval: weekly
     groups:

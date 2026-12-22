@@ -11,3 +11,4 @@
 *.jar binary
 *.ttf binary
 *.woff2 binary
+core/fuzz/seeds/** binary

@@ -153,7 +153,8 @@ signed_receive_key = [receive_key, bstr .size 64]   ; Sign(IK, "receive-key", en
 
 `not_after` is the end of the epoch plus the retention (§4.2) plus one day. A device accepts an
 announcement if: the signature verifies with the `IK` of an **active** device of its book whose `device_id` matches;
-the suite is defined and at least the minimum suite; and `not_after` is at most **8 days** after the end of the epoch.
+the suite is defined and at least the minimum suite; the public key is not one of small order (it would block every
+item that includes this device); and `not_after` is at most **8 days** after the end of the epoch.
 It keeps, per device, the announcements of the last 9 epochs. An announcement from a device it does not know yet is
 kept aside and checked again after each book synchronisation.
 
@@ -421,12 +422,16 @@ content = [
   {
     1: uint,                 ; kind: 0 text, 1 image, 2 file
     2: uint,                 ; flags: bit 0 one-time, bit 1 sensitive
-    ? 3: tstr,               ; MIME type
-    ? 4: tstr,               ; file name (files only)
+    ? 3: tstr,               ; MIME type, at most 255 bytes
+    ? 4: tstr,               ; file name (files only), 1 to 1 024 bytes
   },
   bstr,                      ; the bytes
 ]
 ```
+
+The file name has no path. A receiver MUST reject a name that contains `/`, `\`, a control character or a character that
+changes the direction of the text (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), or that is `.` or `..`.
+It still treats the name as untrusted, and adapts it to its platform.
 
 1. The sender draws a **content key** `K = random(32)` for this item only.
 2. It builds the **plaintext**: `enc(content)`, then the byte `0x80`, then zero bytes up to the **padded length**
@@ -501,7 +506,8 @@ sealed_item = {
 A receiver MUST do the following, in this order, and reject the item at the first failure:
 
 1. decode the sealed item (§1.1) and check the version, the `network_id`, that the suite is defined, supported and at
-   least the minimum suite, that `padded_length` is at least 256 and at most the limit of §14, and that `chunk_count`
+   least the minimum suite, that `padded_length` is at least 256 (and at most the limit of §14 if the item came through
+   the relay), and that `chunk_count`
    equals `ceil(padded_length / 65 536)`;
 2. if the sender's `book_head` is unknown, synchronise the book first (§4.7); then check that the sender is **active**
    (not removed, not paused) in its state;
@@ -513,7 +519,8 @@ A receiver MUST do the following, in this order, and reject the item at the firs
    tag), that the total matches `padded_length`, and the ciphertext digest; then decrypt each one;
 7. remove the padding (§5.1) and decode the content.
 
-A file is written to a temporary location and becomes visible only when the whole item has been verified.
+A receiver MAY decrypt each chunk as it arrives, but the content stays in a temporary location, and nothing of it is
+used or shown, until every check above has passed. The item is recorded as accepted (§7) at that moment.
 
 ### 5.6 Recipients
 
@@ -564,6 +571,8 @@ acknowledgement after the relay retention means the item was lost.
   retention plus 2 days), and reject an item whose pair it has already accepted, whichever path it came through.
 - It MUST reject an item whose `created_at` is older than 8 days (the maximum retention plus 1 day), or more than
   10 minutes in the future.
+- When a device forgets pairs because of their age, it MUST remember the limit it used, and keep refusing older items
+  even if its clock goes back.
 - Clocks are only used for these bounds and for epochs. A device that keeps seeing items from the future warns the
   person instead of guessing.
 
@@ -978,6 +987,7 @@ These are decided at the step that implements them, and this document is updated
 - the post-quantum suite `2` (when HPKE-PQ is published);
 - how a large packet or a whole book (frames 31, 110 and 112) is split into several WebSocket messages: Cloudflare limits a message to 1 MiB, so items larger
   than that MUST be split, and the relay must keep the parts together;
-- test vectors for every structure of this document (roadmap steps 3 and 4);
+- test vectors for the device book, pairing and recovery (roadmap steps 4 to 6). Those of items, receive keys and
+  acknowledgements are in [`core/tests/vectors/navette-v1.json`](../core/tests/vectors/navette-v1.json);
 - an exhaustive check of §4.5 on every small graph (up to about 6 devices and 12 entries), with a model checker or
   property tests, before the core relies on it (roadmap step 4).
