@@ -87,7 +87,7 @@ fun SettingsScreen(
             stringResource(R.string.leave),
             { isLeaving = false },
             {
-                action.run { leave(context, session) }
+                action.run { session.leave() }
             },
         )
     }

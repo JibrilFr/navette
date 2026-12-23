@@ -7,10 +7,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -41,9 +43,16 @@ private class Windows(
         wasSeenBefore = isSeenBefore
     }
 
-    fun stop() {
+    fun stop(hasNetwork: Boolean) {
         leftAt = SystemClock.elapsedRealtime()
-        if (isConnectionShown(context)) kept.edit { putBoolean(SEEN, true) }
+        if (hasNetwork && isConnectionShown(context)) kept.edit { putBoolean(SEEN, true) }
+    }
+
+    /** Without a network there is no permanent notification: a next network starts like the first one. */
+    fun forgetConnection() {
+        isSeenBefore = false
+        wasSeenBefore = false
+        kept.edit { remove(SEEN) }
     }
 
     fun asked() {
@@ -67,15 +76,25 @@ private class Windows(
     }
 }
 
+/** [hasNetwork] is null as long as it is not known. */
 @Composable
-fun HomeWindows(rights: Rights) {
+fun HomeWindows(
+    rights: Rights,
+    hasNetwork: Boolean?,
+    isHome: Boolean,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val windows = remember(context) { Windows(context) }
+    val isLinked by rememberUpdatedState(hasNetwork == true)
     LifecycleStartEffect(windows) {
         windows.start()
-        onStopOrDispose { windows.stop() }
+        onStopOrDispose { windows.stop(isLinked) }
     }
+    LaunchedEffect(windows, hasNetwork) {
+        if (hasNetwork == false) windows.forgetConnection()
+    }
+    if (!isHome) return
     val canAsk = rights.access(Right.NOTIFICATIONS) == Access.CAN_ASK
     val isShown = windows.isShown
     when (homeWindow(canAsk, windows.wasAsked, isShown, windows.wasSeenBefore, windows.wasOffered)) {

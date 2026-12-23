@@ -1,5 +1,6 @@
 package io.github.jibrilfr.navette.ui
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -35,24 +36,23 @@ import androidx.compose.ui.unit.dp
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.Delivery
 import io.github.jibrilfr.navette.core.Device
-import io.github.jibrilfr.navette.core.Exchange
 import io.github.jibrilfr.navette.core.LinkState
 import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.core.Problem
-import io.github.jibrilfr.navette.isOver
 import io.github.jibrilfr.navette.platform.ShareTargets
 
 @Composable
 fun HomeScreen(
-    network: Network,
-    sent: Delivery?,
-    last: Exchange?,
+    view: HomeView,
     actions: HomeActions,
     rights: Rights,
+    shuttle: Shuttle,
+    passage: Passage,
     modifier: Modifier = Modifier,
 ) {
+    val network = view.network
     val isRemoved = Problem.REMOVED in network.problems
-    SkyPage(headline(network), modifier, {
+    SkyPage(headline(network), modifier, flameOf(network), shuttle, {
         IconButton(actions.onSettings, Modifier.size(48.dp)) {
             Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), tint = Color.White)
         }
@@ -60,14 +60,10 @@ fun HomeScreen(
         Problems(network, actions)
         // One thing to do at a time.
         if (network.problems.isEmpty()) HomeRight(rights, isLocal = network.relay == null)
-        if (!isRemoved) Devices(network, actions)
-        LinkRow(
-            stringResource(R.string.recent_exchanges),
-            R.drawable.ic_recent,
-            actions.onRecent,
-            detail = last?.awaited(),
-        )
-        if (!isRemoved) SendButtons(sent, network.devices.size > 1, actions)
+        TransferCards(view.transfers, actions.onCancel)
+        if (!isRemoved) Devices(network, actions, passage)
+        RecentRow(view.last, actions.onRecent)
+        if (!isRemoved) SendButtons(view, actions)
     }
 }
 
@@ -87,32 +83,39 @@ private fun Problems(
 internal fun shownProblems(problems: List<Problem>): List<Problem> =
     if (Problem.REMOVED in problems) listOf(Problem.REMOVED) else problems
 
-/** What the last thing that was sent still waits for. */
-@Composable
-private fun Exchange.awaited(): String? = if (delivery.isOver) null else delivery.read()
-
 @Composable
 private fun SendButtons(
-    sent: Delivery?,
-    canSend: Boolean,
+    view: HomeView,
     actions: HomeActions,
 ) {
-    MainButton(
-        sent?.read() ?: stringResource(R.string.send_clipboard),
+    val canSend = view.network.devices.size > 1
+    SendButton(
+        R.string.send_clipboard,
+        R.drawable.ic_copy,
+        view.clipboard,
         actions.onSendClipboard,
-        // The button is the same for TalkBack: only what it says of the sending changes.
-        Modifier.semantics { if (sent != null) liveRegion = LiveRegionMode.Polite },
-        icon = if (sent == Delivery.Arrived) R.drawable.ic_check else R.drawable.ic_copy,
         isEnabled = canSend,
     )
-    MainButton(
-        stringResource(R.string.send_file),
-        actions.onSendFile,
-        icon = R.drawable.ic_file,
-        isMain = false,
-        isEnabled = canSend,
-    )
+    SendButton(R.string.send_file, R.drawable.ic_file, view.files, actions.onSendFile, false, canSend)
 }
+
+/** For a moment, it says how far what it sent went. It can be used again meanwhile. */
+@Composable
+private fun SendButton(
+    @StringRes text: Int,
+    @DrawableRes icon: Int,
+    sent: Delivery?,
+    onClick: () -> Unit,
+    isMain: Boolean = true,
+    isEnabled: Boolean = true,
+) = MainButton(
+    sent?.read() ?: stringResource(text),
+    onClick,
+    Modifier.semantics { if (sent != null) liveRegion = LiveRegionMode.Polite },
+    icon = if (sent == Delivery.Arrived) R.drawable.ic_check else icon,
+    isMain = isMain,
+    isEnabled = isEnabled,
+)
 
 @Composable
 private fun headline(network: Network): String {
@@ -133,6 +136,7 @@ private fun headline(network: Network): String {
 private fun Devices(
     network: Network,
     actions: HomeActions,
+    passage: Passage,
 ) {
     val palette = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -142,23 +146,34 @@ private fun Devices(
             palette.ink,
             style = MaterialTheme.typography.titleMedium,
         )
-        val way = if (network.relay == null) R.string.on_local_network else R.string.over_the_internet
-        Text(stringResource(way), color = palette.soft, style = MaterialTheme.typography.bodySmall)
+        wayOf(network)?.let { way ->
+            Text(stringResource(way), color = palette.soft, style = MaterialTheme.typography.bodySmall)
+        }
     }
     Frame {
         network.devices.forEach { device ->
-            DeviceRow(device, { actions.onDevice(device) })
+            DeviceRow(device, { actions.onDevice(device) }, passage = passage)
             HorizontalDivider(Modifier.padding(start = 76.dp), color = palette.line)
         }
         LinkRow(stringResource(R.string.add_device), R.drawable.ic_add, actions.onAdd)
     }
 }
 
+/** How the devices reach each other now. Without a connection to the relay, nothing goes over the Internet. */
+@StringRes
+internal fun wayOf(network: Network): Int? =
+    when {
+        network.relay == null -> R.string.on_local_network
+        network.link == LinkState.Connected -> R.string.over_the_internet
+        else -> null
+    }
+
 @Composable
 fun DeviceRow(
     device: Device,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    passage: Passage? = null,
 ) {
     val palette = LocalPalette.current
     val isConnected = device.isConnected && !device.isThis
@@ -168,9 +183,13 @@ fun DeviceRow(
             Arrangement.spacedBy(14.dp),
             Alignment.CenterVertically,
         ) {
-            IconTile(ShareTargets.icon(device.kind))
+            IconTile(ShareTargets.icon(device.kind), passage?.let { Modifier.same(it, iconKey(device)) } ?: Modifier)
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                Text(device.shownName(), color = palette.ink, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    device.shownName(),
+                    color = palette.ink,
+                    style = MaterialTheme.typography.labelLarge,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isConnected) {
                         Box(Modifier.size(9.dp).background(palette.connected, CircleShape))
@@ -194,6 +213,9 @@ fun DeviceRow(
         }
     }
 }
+
+/** What a device keeps from the home screen to its own. */
+internal fun iconKey(device: Device) = "icon-${device.id}"
 
 /** What does not go through the clipboard of this device, if anything. */
 @StringRes

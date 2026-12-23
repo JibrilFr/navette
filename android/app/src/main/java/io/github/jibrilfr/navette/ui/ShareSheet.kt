@@ -52,7 +52,7 @@ fun ShareSheet(
                 }
 
                 is Sharing.Failed -> {
-                    UnsentFiles(sharing.files, sharing.devices)
+                    UnsentFiles(sharing.files)
                     MainButton(stringResource(R.string.close), onClose, isMain = false)
                 }
             }
@@ -76,15 +76,12 @@ private fun Choices(
 
 /** Each file that did not leave, for which device, and why. */
 @Composable
-private fun UnsentFiles(
-    files: List<Unsent>,
-    devices: List<String>,
-) {
-    val names = LocalResources.current.names(devices)
+private fun UnsentFiles(files: List<Unsent>) {
+    val resources = LocalResources.current
     files.forEach { file ->
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
             Text(
-                stringResource(R.string.file_not_sent, file.name, names),
+                stringResource(R.string.file_not_sent, file.name, resources.names(file.devices)),
                 color = LocalPalette.current.problem,
                 style = MaterialTheme.typography.titleSmall,
             )

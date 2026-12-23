@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import io.github.jibrilfr.navette.phone.Calls
 
 /** Something that Android asks the person about. [permission] is null if this version of Android does not ask. */
 enum class Right(
@@ -22,6 +23,7 @@ enum class Right(
     ),
     NEARBY(LocalNetwork.permission),
     CAMERA(Manifest.permission.CAMERA),
+    CALLS(Calls.PERMISSION),
     ;
 
     fun isGranted(context: Context): Boolean =

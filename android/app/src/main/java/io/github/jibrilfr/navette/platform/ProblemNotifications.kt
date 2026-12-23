@@ -53,9 +53,8 @@ object ProblemNotifications {
     fun notSent(
         context: Context,
         unsent: List<Unsent>,
-        devices: List<String>,
     ) = unsent.forEach { file ->
-        val title = context.getString(R.string.file_not_sent, file.name, context.resources.names(devices))
+        val title = context.getString(R.string.file_not_sent, file.name, context.resources.names(file.devices))
         val notification = problem(context, title)
         setLongText(notification, context.getString(file.reason))
         Notifications.show(context, NOT_SENT_ID, notification, tag = file.name)

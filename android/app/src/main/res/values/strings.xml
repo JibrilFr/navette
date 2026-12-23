@@ -250,6 +250,13 @@
     <string name="change">Change</string>
     <string name="refused_by_relay">Refused by your relay</string>
     <string name="seen_just_now">Seen just now</string>
+    <string name="just_now_from">Just now, from %1$s</string>
+    <string name="preparing">Preparing…</string>
+    <string name="checking">Checking…</string>
+    <string name="transfer_done">%1$s of %2$s</string>
+    <string name="transfer_speed">%1$s of %2$s · %3$s/s</string>
+    <string name="cancel_this">Cancel %1$s</string>
+    <string name="answer_not_sent">Your answer did not arrive</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
         <item>Star</item>
@@ -317,5 +324,4 @@
         <item>Puzzle</item>
         <item>Anchor</item>
     </string-array>
-    <string name="answer_not_sent">Your answer did not arrive</string>
 </resources>

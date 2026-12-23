@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
+import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.platform.Right
 import kotlinx.coroutines.launch
 
@@ -48,5 +49,11 @@ fun HomeRight(
         kept.edit { putBoolean(right.name, true) }
         postponed = postponed + right
     }
-    RightNotice(right, { scope.launch { rights.allow(right) } }, modifier, isNeeded, onLater.takeIf { !isNeeded })
+    val text =
+        when {
+            isNeeded -> R.string.nearby_needed
+            right == Right.NEARBY -> R.string.nearby_useful
+            else -> R.string.notifications_refused
+        }
+    RightNotice(text, { scope.launch { rights.allow(right) } }, modifier, onLater.takeIf { !isNeeded })
 }

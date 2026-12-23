@@ -37,6 +37,7 @@ import androidx.core.net.toUri
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Delivery
+import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.Exchange
 import io.github.jibrilfr.navette.core.ExchangeKind
 import io.github.jibrilfr.navette.platform.Clipboard
@@ -46,6 +47,7 @@ import io.github.jibrilfr.navette.platform.Clipboard
 fun HistoryScreen(
     session: Session,
     exchanges: List<Exchange>,
+    devices: List<Device>,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -64,6 +66,7 @@ fun HistoryScreen(
                 if (at > 0) HorizontalDivider(color = LocalPalette.current.line)
                 ExchangeRow(
                     exchange,
+                    devices,
                     { action.run { use(context, session, exchange) } },
                     { action.run { session.ask { it.forgetExchanges(exchange.id) } } },
                     { action.run { session.ask { it.resend(exchange.id) } } },
@@ -123,6 +126,7 @@ private suspend fun use(
 @Composable
 private fun ExchangeRow(
     exchange: Exchange,
+    devices: List<Device>,
     onClick: () -> Unit,
     onForget: () -> Unit,
     onResend: () -> Unit,
@@ -154,8 +158,7 @@ private fun ExchangeRow(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (exchange.isSent) SentState(exchange.delivery)
-                val delivery = exchange.delivery
-                if (delivery is Delivery.Missed) SendAgain(delivery.canResend, onResend)
+                SendAgain(again(exchange, devices), onResend)
             }
             IconButton(onForget, Modifier.size(48.dp)) {
                 val forget = stringResource(R.string.forget_this, title)
@@ -208,18 +211,17 @@ private fun SentState(delivery: Delivery) {
     Text(state, color = color, style = MaterialTheme.typography.bodySmall)
 }
 
-/** What is not on this device anymore must be chosen again. */
 @Composable
 private fun SendAgain(
-    canResend: Boolean,
+    again: Again,
     onResend: () -> Unit,
 ) {
     val palette = LocalPalette.current
-    if (canResend) {
+    if (again == Again.RESEND) {
         TextButton(onResend, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(end = 12.dp)) {
             Text(stringResource(R.string.send_again), color = palette.ink, style = MaterialTheme.typography.labelLarge)
         }
-    } else {
+    } else if (again == Again.CHOOSE) {
         Text(stringResource(R.string.choose_again), color = palette.soft, style = MaterialTheme.typography.bodySmall)
     }
 }

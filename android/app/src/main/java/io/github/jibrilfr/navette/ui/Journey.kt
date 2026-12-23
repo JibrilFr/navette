@@ -1,11 +1,8 @@
 package io.github.jibrilfr.navette.ui
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Delivery
@@ -15,16 +12,18 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** Says for a moment, on the button that sent it, how far the clipboard went. */
+/** Follows what a button sent, so that the button can say how far it went. */
 @Stable
-class ClipboardSending(
+class Journey(
     private val session: Session,
     private val scope: CoroutineScope,
+    private val shuttle: Shuttle,
 ) {
     /** What the button says instead of its own name, if there is something to say. */
     var delivery by mutableStateOf<Delivery?>(null)
@@ -32,10 +31,12 @@ class ClipboardSending(
     private var following: Job? = null
 
     /** Only the last one: what was sent before is in the list of the exchanges. */
-    fun follow(exchange: String) {
+    fun follow(exchanges: List<String>) {
         following?.cancel()
         delivery = null
-        following = scope.launch { session.follow(listOf(exchange)).forAMoment().collect { delivery = it } }
+        val trip = shuttle.newTrip()
+        val states = session.follow(exchanges).onEach(trip::at)
+        following = scope.launch { states.forAMoment().collect { delivery = it } }
     }
 }
 
@@ -59,9 +60,3 @@ internal fun Flow<Delivery>.forAMoment(): Flow<Delivery?> =
 private val PATIENCE = 400.milliseconds
 private val SHORT = 2.seconds
 private val LONG = 5.seconds
-
-@Composable
-fun rememberClipboardSending(session: Session): ClipboardSending {
-    val scope = rememberCoroutineScope()
-    return remember(session, scope) { ClipboardSending(session, scope) }
-}

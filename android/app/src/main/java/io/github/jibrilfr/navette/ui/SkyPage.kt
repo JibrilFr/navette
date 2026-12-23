@@ -38,6 +38,8 @@ import io.github.jibrilfr.navette.R
 fun SkyPage(
     title: String,
     modifier: Modifier = Modifier,
+    flame: Flame = Flame.FULL,
+    shuttle: Shuttle? = null,
     buttons: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -46,7 +48,7 @@ fun SkyPage(
         modifier.fillMaxSize().background(palette.background).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Header(title, buttons)
+        Header(title, flame, shuttle, buttons)
         Column(
             Modifier
                 .offset(y = (-26).dp)
@@ -64,10 +66,12 @@ fun SkyPage(
 @Composable
 private fun Header(
     title: String,
+    flame: Flame,
+    shuttle: Shuttle?,
     content: @Composable RowScope.() -> Unit,
 ) {
     Box(Modifier.fillMaxWidth().heightIn(min = 268.dp)) {
-        Sky(Modifier.matchParentSize())
+        Sky(flame, shuttle, Modifier.matchParentSize())
         Column(Modifier.statusBarsPadding().padding(start = 24.dp, end = 8.dp, bottom = 46.dp)) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp),

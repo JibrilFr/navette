@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -113,24 +114,15 @@ fun rememberRights(onGrant: (Right) -> Unit): Rights? {
 /** Says what does not work without a permission, with a way to give it. */
 @Composable
 fun RightNotice(
-    right: Right,
+    @StringRes text: Int,
     onAllow: () -> Unit,
     modifier: Modifier = Modifier,
-    isNeeded: Boolean = false,
     onLater: (() -> Unit)? = null,
-) {
-    val text =
-        when (right) {
-            Right.NOTIFICATIONS -> R.string.notifications_refused
-            Right.NEARBY -> if (isNeeded) R.string.nearby_needed else R.string.nearby_useful
-            Right.CAMERA -> R.string.camera_refused
-        }
-    ActionNotice(
-        stringResource(text),
-        stringResource(R.string.allow),
-        onAllow,
-        modifier,
-        other = onLater?.let { stringResource(R.string.not_now) },
-        onOther = onLater ?: {},
-    )
-}
+) = ActionNotice(
+    stringResource(text),
+    stringResource(R.string.allow),
+    onAllow,
+    modifier,
+    other = onLater?.let { stringResource(R.string.not_now) },
+    onOther = onLater ?: {},
+)

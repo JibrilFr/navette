@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -140,10 +141,11 @@ fun RecoverScreen(
     val context = LocalContext.current
     val action = rememberAction()
     var relay by rememberSaveable { mutableStateOf("") }
-    var words by remember { mutableStateOf("") }
+    // They survive a turn of the screen, but are never written anywhere.
+    var words by retain { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf(defaultName(context)) }
-    var devices by remember { mutableStateOf<List<Device>?>(null) }
-    val kept = remember { mutableStateListOf<String>() }
+    var devices by retain { mutableStateOf<List<Device>?>(null) }
+    val kept = retain { mutableStateListOf<String>() }
     Page(stringResource(R.string.recover_title), onBack, modifier) {
         val found = devices
         if (found == null) {

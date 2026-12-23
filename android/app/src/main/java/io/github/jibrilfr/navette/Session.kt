@@ -27,6 +27,7 @@ import io.github.jibrilfr.navette.platform.SendTile
 import io.github.jibrilfr.navette.platform.ShareTargets
 import io.github.jibrilfr.navette.platform.SyncService
 import io.github.jibrilfr.navette.platform.TestRelay
+import io.github.jibrilfr.navette.platform.Transfers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -81,6 +82,7 @@ class Session(
     val creator = Creator(this, storage)
     val phone = PhoneLink(app, this)
     val outbox = Outbox(app, this)
+    val transfers = Transfers(this)
 
     val isConnected: Boolean
         get() {
@@ -118,6 +120,7 @@ class Session(
                     },
                 )
         }
+        scope.launch { transfers.follow() }
         watchNetwork()
         phone.start()
     }
@@ -139,6 +142,12 @@ class Session(
             directory().deleteRecursively()
             open()
         }
+
+    /** Forgets the network, its keys and what was exchanged. */
+    suspend fun leave() {
+        ask(Navette::leave)
+        Clipboard.forgetImages(app)
+    }
 
     /** Asks something to the core. [Failure] says why it did not work. */
     suspend fun <T> ask(action: (Navette) -> T): T =
@@ -176,10 +185,6 @@ class Session(
         scope.launch {
             ask { it.useLocalNetwork(LocalNetwork.isAllowed(app)) }
         }
-    }
-
-    fun closePairing() {
-        scope.launch { ask(Navette::closePairing) }
     }
 
     private fun refresh(core: Navette) {
@@ -254,6 +259,10 @@ class Session(
     private companion object {
         const val TAG = "Navette"
     }
+}
+
+fun Session.closePairing() {
+    scope.launch { ask(Navette::closePairing) }
 }
 
 /** What the share menu shows of a device. Android limits how often it changes. */

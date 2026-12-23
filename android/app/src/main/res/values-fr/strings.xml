@@ -252,6 +252,13 @@
     <string name="change">Changer</string>
     <string name="refused_by_relay">Refusé par ton relais</string>
     <string name="seen_just_now">Vu à l’instant</string>
+    <string name="just_now_from">À l’instant, de %1$s</string>
+    <string name="preparing">Préparation…</string>
+    <string name="checking">Vérification…</string>
+    <string name="transfer_done">%1$s sur %2$s</string>
+    <string name="transfer_speed">%1$s sur %2$s · %3$s/s</string>
+    <string name="cancel_this">Annuler %1$s</string>
+    <string name="answer_not_sent">Ta réponse n’est pas arrivée</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
         <item>Étoile</item>
@@ -319,5 +326,4 @@
         <item>Puzzle</item>
         <item>Ancre</item>
     </string-array>
-    <string name="answer_not_sent">Ta réponse n’est pas arrivée</string>
 </resources>

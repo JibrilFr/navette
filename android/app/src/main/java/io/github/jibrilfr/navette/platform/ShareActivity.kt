@@ -1,6 +1,5 @@
 package io.github.jibrilfr.navette.platform
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -14,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.jibrilfr.navette.NavetteApp
@@ -25,7 +25,6 @@ import io.github.jibrilfr.navette.ui.NavetteTheme
 import io.github.jibrilfr.navette.ui.ShareSheet
 import io.github.jibrilfr.navette.ui.Sharing
 import io.github.jibrilfr.navette.ui.message
-import io.github.jibrilfr.navette.ui.names
 import io.github.jibrilfr.navette.ui.read
 import io.github.jibrilfr.navette.ui.sentence
 import io.github.jibrilfr.navette.ui.usesSystemColors
@@ -43,19 +42,29 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState?.getBoolean(SENDING) == true) {
+        val failed = savedInstanceState?.let { unsentIn(it) }.orEmpty()
+        if (failed.isNotEmpty()) {
+            sharing = Sharing.Failed(failed)
+        } else if (savedInstanceState?.getBoolean(SENDING) == true) {
             // The screen was turned meanwhile: it is sent only once, and a message tells the result.
             finish()
             return
         }
         setContent { NavetteTheme(usesSystemColors(this)) { ShareSheet(sharing, ::send, ::finish) } }
-        lifecycleScope.launch { start() }
+        if (failed.isEmpty()) lifecycleScope.launch { start() }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(SENDING, isSending)
+        (sharing as? Sharing.Failed)?.let { outState.putSerializable(FAILED, ArrayList(it.files)) }
     }
+
+    private fun unsentIn(state: Bundle): List<Unsent> =
+        BundleCompat
+            .getSerializable(state, FAILED, ArrayList::class.java)
+            .orEmpty()
+            .filterIsInstance<Unsent>()
 
     private suspend fun start() {
         val shown = session.shown.first { it.state != null || it.isBroken }
@@ -65,7 +74,7 @@ class ShareActivity : ComponentActivity() {
                 ?.devices
                 .orEmpty()
                 .filterNot(Device::isThis)
-        val target = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID) ?: intent.getStringExtra(TARGET)
+        val target = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)
         val chosen = devices.filter { it.id == target }
         when {
             shown.state?.network == null -> end(getString(R.string.failure_no_network))
@@ -80,7 +89,7 @@ class ShareActivity : ComponentActivity() {
         if (isSending) return
         isSending = true
         sharing = Sharing.Sending
-        val files = files()
+        val files = intent.files()
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
         // It goes on even if the person leaves.
         session.scope.launch(Dispatchers.Main) {
@@ -115,31 +124,19 @@ class ShareActivity : ComponentActivity() {
         devices: List<Device>,
     ) {
         val outbox = session.outbox
-        val departure = outbox.await(outbox.send(files, devices), devices, PATIENCE)
+        val departure = outbox.await(outbox.send(files, devices), PATIENCE)
         val unsent = departure?.unsent.orEmpty()
-        val names = devices.map(Device::name)
         when {
             departure == null -> end(getString(R.string.sending_goes_on))
             unsent.isEmpty() -> end(told(departure.exchanges))
-            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> sharing = Sharing.Failed(unsent, names)
-            else -> ProblemNotifications.notSent(applicationContext, unsent, names)
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> sharing = Sharing.Failed(unsent)
+            else -> ProblemNotifications.notSent(applicationContext, unsent)
         }
     }
 
     /** What happened to it, in words. */
     private suspend fun told(exchanges: List<String>) =
         session.outcome(exchanges).sentence()?.let(resources::read) ?: getString(R.string.sending)
-
-    private fun files(): List<Uri> =
-        when (intent.action) {
-            Intent.ACTION_SEND_MULTIPLE -> {
-                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-            }
-
-            else -> {
-                listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-            }
-        }
 
     private fun lastFirst(devices: List<Device>): List<Device> {
         val last = preferences().getString(LAST, null)
@@ -153,22 +150,20 @@ class ShareActivity : ComponentActivity() {
         finish()
     }
 
-    companion object {
-        private const val TARGET = "io.github.jibrilfr.navette.TARGET"
-        private const val LAST = "last"
-        private const val SENDING = "sending"
+    private companion object {
+        const val LAST = "last"
+        const val SENDING = "sending"
+        const val FAILED = "failed"
 
         /** Beyond, the files are large: the person can do something else meanwhile. */
-        private val PATIENCE = 2.seconds
-
-        fun intent(
-            context: Context,
-            files: List<Uri>,
-            target: String?,
-        ): Intent =
-            Intent(context, ShareActivity::class.java)
-                .setAction(Intent.ACTION_SEND_MULTIPLE)
-                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files))
-                .putExtra(TARGET, target)
+        val PATIENCE = 2.seconds
     }
 }
+
+/** The files that another app shares, one or several. */
+internal fun Intent.files(): List<Uri> =
+    if (action == Intent.ACTION_SEND_MULTIPLE) {
+        IntentCompat.getParcelableArrayListExtra(this, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+    } else {
+        listOfNotNull(IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java))
+    }

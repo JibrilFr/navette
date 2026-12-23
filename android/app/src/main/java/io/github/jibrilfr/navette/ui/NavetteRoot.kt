@@ -1,10 +1,12 @@
 package io.github.jibrilfr.navette.ui
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,20 +15,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jibrilfr.navette.Creation
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
-import io.github.jibrilfr.navette.core.Exchange
-import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.core.Pairing
-import io.github.jibrilfr.navette.core.State
 import io.github.jibrilfr.navette.platform.Right
 
+/** The whole app: one screen at a time, and what stays over them. */
 @Composable
 fun NavetteRoot(
     session: Session,
@@ -35,105 +35,51 @@ fun NavetteRoot(
     modifier: Modifier = Modifier,
 ) {
     val shown by session.shown.collectAsStateWithLifecycle()
+    val creation by session.creator.state.collectAsStateWithLifecycle()
+    val scanned by session.scanned.collectAsStateWithLifecycle()
+    val transfers by session.transfers.shown.collectAsStateWithLifecycle()
+    val view = View(shown, creation, scanned, transfers)
+    var asked by rememberSaveable { mutableStateOf(Screens.HOME) }
     val rights = rememberRights { if (it == Right.NEARBY) session.useLocalNetwork() } ?: return
+    val courier = rememberCourier(session) { asked = Screens.DEVICE + it.id }
     LifecycleResumeEffect(session) {
         session.resume()
         onPauseOrDispose {}
     }
+    val current = destination(asked, view)
+    val isBusy =
+        view.pairing != Pairing.None || creation != Creation.None || asked !in listOf(Screens.HOME, Screens.JOIN)
+    OnScanned(session, scanned, view.network != null, isBusy) { asked = Screens.JOIN }
+    // A screen that cannot be shown anymore does not come back by itself later.
+    LaunchedEffect(view.network == null) {
+        if (view.network == null && current == Screens.WELCOME) asked = Screens.HOME
+    }
+    val navigation = remember(session, courier) { Navigation(session, courier) { asked = it } }
+    val kit = Kit(session, rights, courier, navigation, usesSystemColors, onSystemColors)
+    var seen by remember { mutableStateOf(current) }
+    StatusBar(isUnderSky(seen))
     Box(modifier.fillMaxSize().background(LocalPalette.current.background)) {
-        val state = shown.state
-        if (shown.isBroken) {
-            BrokenScreen(session)
-        } else if (state != null) {
-            CurrentScreen(session, state, shown.history, rights) { network, screen, onScreen ->
-                when (screen) {
-                    Screens.PHONE -> {
-                        PhoneScreen(session.phone, { onScreen(Screens.APPS) }, { onScreen(Screens.SETTINGS) })
-                    }
-
-                    Screens.APPS -> {
-                        AppsScreen(session.phone.store, { onScreen(Screens.PHONE) })
-                    }
-
-                    else -> {
-                        val onPhone = { onScreen(Screens.PHONE) }
-                        val onBack = { onScreen(Screens.HOME) }
-                        SettingsScreen(session, network, rights, usesSystemColors, onSystemColors, onPhone, onBack)
-                    }
-                }
-            }
+        val previous = parent(current)?.let { destination(it, view) }?.takeIf { it != current }
+        Stage(current, previous, { navigation.back(current) }, { seen = it }) { screen, passage ->
+            Screen(Place(screen, rememberWhile(screen == current, view), passage), kit)
         }
+        HomeWindows(rights, shown.state?.let { it.network != null }, seen == Screens.HOME)
+        Told(courier)
     }
 }
 
+/** Over every screen: what the person must choose or know about what they send. */
 @Composable
-private fun CurrentScreen(
-    session: Session,
-    state: State,
-    history: List<Exchange>,
-    rights: Rights,
-    settings: @Composable (network: Network, screen: String, onScreen: (String) -> Unit) -> Unit,
-) {
-    var screen by rememberSaveable { mutableStateOf(Screens.HOME) }
-    val creation by session.creator.state.collectAsStateWithLifecycle()
-    val toKeep = creation as? Creation.Words
-    if (toKeep != null) {
-        // The words are not shown again: only the button closes them.
-        BackHandler {}
-        WordsScreen(toKeep.relay, toKeep.words, {
-            session.creator.wordsKept()
-            screen = Screens.INVITE
-        })
-        return
-    }
-    val home = { screen = Screens.HOME }
-    BackHandler(screen != Screens.HOME) {
-        if (screen == Screens.INVITE || screen == Screens.JOIN) session.closePairing()
-        session.scanned.value = null
-        screen = parent(screen)
-    }
-    val network = state.network
-    val pairing = state.pairing
-    val scanned by session.scanned.collectAsStateWithLifecycle()
-    val isBusy = isBusy(pairing, creation, screen)
-    OnScanned(session, scanned, network != null, isBusy) { screen = Screens.JOIN }
-    val endPairing = {
-        session.scanned.value = null
-        session.closePairing()
-        home()
-    }
-    LaunchedEffect(network == null) { if (network == null && screen in SETTINGS_SCREENS) home() }
-    when {
-        screen == Screens.RECOVER -> {
-            RecoverScreen(session, home, home)
+private fun BoxScope.Told(courier: Courier) {
+    val sharing =
+        when {
+            courier.unsent.isNotEmpty() -> Sharing.Failed(courier.unsent)
+            courier.picked.isNotEmpty() -> Sharing.Choosing(courier.others())
+            else -> null
         }
-
-        screen == Screens.JOIN && (network == null || pairing != Pairing.None) -> {
-            JoinScreen(session, pairing, scanned, rights, endPairing, endPairing)
-        }
-
-        // The network appears a little before its words.
-        network == null || creation == Creation.Running -> {
-            FirstScreens(session, screen, creation == Creation.Running, rights, { screen = it })
-        }
-
-        else -> {
-            when (screen) {
-                in SETTINGS_SCREENS -> settings(network, screen) { screen = it }
-                Screens.INVITE -> InviteScreen(session, pairing, network.relay, endPairing)
-                Screens.HISTORY -> HistoryScreen(session, history, home)
-                else -> NetworkScreens(session, network, history.firstOrNull(), rights, screen, { screen = it })
-            }
-        }
-    }
+    if (sharing != null) ShareSheet(sharing, courier::send, courier::forget)
+    SnackbarHost(courier.messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
 }
-
-/** Whether the person is doing something that must not be interrupted. */
-private fun isBusy(
-    pairing: Pairing,
-    creation: Creation,
-    screen: String,
-) = pairing != Pairing.None || creation != Creation.None || screen !in listOf(Screens.HOME, Screens.JOIN)
 
 /** Another app scanned a code: it is only useful to a device without a network. */
 @Composable
@@ -155,61 +101,6 @@ private fun OnScanned(
             session.scanned.value = null
         } else if (scanned != null) {
             join()
-        }
-    }
-}
-
-/** The storage cannot be read. It is tried again each time the app is opened. */
-@Composable
-private fun BrokenScreen(session: Session) {
-    val action = rememberAction()
-    var isAsking by remember { mutableStateOf(false) }
-    Page(stringResource(R.string.app_name), null) {
-        Notice(stringResource(R.string.storage_broken))
-        FailureNotice(action.failure)
-        MainButton(
-            stringResource(R.string.start_again),
-            { isAsking = true },
-            isMain = false,
-            isBusy = action.isRunning,
-        )
-    }
-    if (isAsking) {
-        Confirmation(
-            stringResource(R.string.start_again_title),
-            stringResource(R.string.start_again_text),
-            stringResource(R.string.start_again),
-            { isAsking = false },
-            { action.run { session.startAgain() } },
-        )
-    }
-}
-
-/** What is shown while this device has no network. */
-@Composable
-private fun FirstScreens(
-    session: Session,
-    screen: String,
-    isCreating: Boolean,
-    rights: Rights,
-    onScreen: (String) -> Unit,
-) {
-    val chooseWay = { onScreen(Screens.WAY) }
-    when {
-        screen == Screens.CREATE || isCreating -> {
-            CreateScreen(session, isCreating, chooseWay)
-        }
-
-        screen == Screens.CREATE_LOCAL -> {
-            CreateLocalScreen(session, rights, chooseWay)
-        }
-
-        screen == Screens.WAY -> {
-            WayScreen({ onScreen(Screens.CREATE) }, { onScreen(Screens.CREATE_LOCAL) }, { onScreen(Screens.HOME) })
-        }
-
-        else -> {
-            WelcomeScreen(chooseWay, { onScreen(Screens.JOIN) }, { onScreen(Screens.RECOVER) })
         }
     }
 }

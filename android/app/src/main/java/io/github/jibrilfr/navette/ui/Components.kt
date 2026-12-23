@@ -53,6 +53,7 @@ fun Page(
     title: String,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    heading: @Composable () -> Unit = { PageTitle(title) },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(modifier.fillMaxSize(), color = LocalPalette.current.background) {
@@ -72,13 +73,19 @@ fun Page(
                 } else {
                     Spacer(Modifier.size(24.dp))
                 }
-                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                heading()
                 content()
                 Spacer(Modifier.size(16.dp))
             }
         }
     }
 }
+
+@Composable
+fun PageTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+) = Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
 @Composable
 fun MainButton(
@@ -170,6 +177,7 @@ fun LinkRow(
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconModifier: Modifier = Modifier,
     detail: String? = null,
 ) {
     val palette = LocalPalette.current
@@ -179,7 +187,9 @@ fun LinkRow(
             Arrangement.spacedBy(14.dp),
             Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(46.dp), Alignment.Center) { Icon(painterResource(icon), null, tint = palette.ink) }
+            Box(Modifier.width(46.dp), Alignment.Center) {
+                Icon(painterResource(icon), null, iconModifier, palette.ink)
+            }
             Column(Modifier.weight(1f)) {
                 Text(text, color = palette.ink, style = MaterialTheme.typography.titleSmall)
                 if (detail != null) Text(detail, color = palette.soft, style = MaterialTheme.typography.bodySmall)

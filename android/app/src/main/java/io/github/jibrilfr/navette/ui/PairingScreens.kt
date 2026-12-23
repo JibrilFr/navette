@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +48,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
+import io.github.jibrilfr.navette.core.Device
+import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.core.Pairing
 import io.github.jibrilfr.navette.core.qrCode
 import io.github.jibrilfr.navette.platform.Access
@@ -59,7 +62,7 @@ import kotlinx.coroutines.launch
 fun InviteScreen(
     session: Session,
     pairing: Pairing,
-    relay: String?,
+    network: Network,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -67,6 +70,8 @@ fun InviteScreen(
     val action = rememberAction()
     var isByCode by rememberSaveable { mutableStateOf(false) }
     val start = { action.run { session.ask { it.invite(isByCode) } } }
+    val others = network.devices.filterNot(Device::isThis)
+    val before = rememberSaveable { others.map(Device::id) }
     val change = {
         isByCode = !isByCode
         start()
@@ -86,12 +91,12 @@ fun InviteScreen(
             LaunchedEffect(lifecycle) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) LocalNetwork.listen(context) }
             }
-            CodeToType(pairing.code, relay)
+            CodeToType(pairing.code, network.relay)
             MainButton(stringResource(R.string.show_qr), change, isMain = false)
         } else if (pairing == Pairing.None && action.failure != null) {
             MainButton(stringResource(R.string.retry), start)
         } else {
-            PairingSteps(session, pairing, start, onDone)
+            PairingSteps(session, pairing, others.find { it.id !in before }, start, onDone)
         }
     }
 }
@@ -117,12 +122,16 @@ private fun CodeToType(
     }
 }
 
-/** Joins the network of the device that shows a code. [scanned] is a code that another app scanned. */
+/**
+ * Joins the network of the device that shows a code. [scanned] is a code that another app scanned, and [other] is the
+ * device that let this one in, once it is known.
+ */
 @Composable
 fun JoinScreen(
     session: Session,
     pairing: Pairing,
     scanned: String?,
+    other: Device?,
     rights: Rights,
     onBack: () -> Unit,
     onDone: () -> Unit,
@@ -130,7 +139,8 @@ fun JoinScreen(
 ) {
     val context = LocalContext.current
     val action = rememberAction()
-    var code by remember { mutableStateOf("") }
+    // It survives a turn of the screen, but is never written anywhere.
+    var code by retain { mutableStateOf("") }
     var relay by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf(defaultName(context)) }
     var isScanning by rememberSaveable { mutableStateOf(false) }
@@ -147,7 +157,7 @@ fun JoinScreen(
     }
     Page(stringResource(R.string.welcome_join), onBack, modifier) {
         if (pairing != Pairing.None) {
-            PairingSteps(session, pairing, { action.run { session.ask { it.closePairing() } } }, onDone)
+            PairingSteps(session, pairing, other, { action.run { session.ask { it.closePairing() } } }, onDone)
             return@Page
         }
         Explanation(if (scanned == null) R.string.join_text else R.string.scanned_text)
@@ -179,7 +189,7 @@ fun JoinScreen(
                 isBusy = action.isRunning,
             )
             if (isCameraRefused && !rights.isGranted(Right.CAMERA)) {
-                RightNotice(Right.CAMERA, {
+                RightNotice(R.string.camera_refused, {
                     scan.run {
                         rights.allow(Right.CAMERA)
                         isScanning = rights.isGranted(Right.CAMERA)
@@ -224,7 +234,7 @@ internal fun NearbyNotice(rights: Rights) {
         }
 
         Access.BLOCKED -> {
-            RightNotice(Right.NEARBY, { scope.launch { rights.allow(Right.NEARBY) } }, isNeeded = true)
+            RightNotice(R.string.nearby_needed, { scope.launch { rights.allow(Right.NEARBY) } })
         }
     }
 }
@@ -234,6 +244,7 @@ internal fun NearbyNotice(rights: Rights) {
 private fun PairingSteps(
     session: Session,
     pairing: Pairing,
+    other: Device?,
     onRetry: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -263,6 +274,7 @@ private fun PairingSteps(
         }
 
         Pairing.Done -> {
+            LinkedDevices(other)
             Explanation(R.string.pairing_done)
             BackgroundNotice()
             MainButton(stringResource(R.string.finish), onDone)

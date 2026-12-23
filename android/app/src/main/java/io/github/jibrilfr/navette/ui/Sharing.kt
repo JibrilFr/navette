@@ -15,6 +15,5 @@ sealed interface Sharing {
     /** Some files did not leave. */
     data class Failed(
         val files: List<Unsent>,
-        val devices: List<String>,
     ) : Sharing
 }
