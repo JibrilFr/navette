@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 /// The protected storage of the platform: keys wrapped by the Android Keystore, or by DPAPI on Windows.
 ///
 /// Deleting a secret MUST make it impossible to read again, even from an old copy of the files.
-pub trait SecretStore: Send {
+pub trait SecretStore: Send + Sync {
     /// Reads a secret, or returns `None` if there is none with this name.
     ///
     /// # Errors
@@ -29,6 +29,18 @@ pub trait SecretStore: Send {
     /// # Errors
     /// If the storage does not work.
     fn delete(&self, name: &str) -> Result<()>;
+}
+
+impl SecretStore for std::sync::Arc<dyn SecretStore> {
+    fn get(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>> {
+        (**self).get(name)
+    }
+    fn set(&self, name: &str, secret: &[u8]) -> Result<()> {
+        (**self).set(name, secret)
+    }
+    fn delete(&self, name: &str) -> Result<()> {
+        (**self).delete(name)
+    }
 }
 
 const FILE_KEY: &str = "file-key";
@@ -78,6 +90,17 @@ impl Storage {
         let payload = Payload { msg: sealed, aad: name.as_bytes() };
         let opened = self.cipher().decrypt(&XNonce::from(*nonce), payload).map_err(|_| Error::Damaged)?;
         Ok(Some(Zeroizing::new(opened)))
+    }
+
+    /// Deletes a file, if it exists.
+    ///
+    /// # Errors
+    /// If it cannot be deleted.
+    pub fn remove(&self, name: &str) -> Result<()> {
+        match fs::remove_file(self.directory.join(name)) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
     }
 
     /// Writes a file, instead of the previous one. After a crash, either the old or the new content is there.

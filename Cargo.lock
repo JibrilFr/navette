@@ -3138,6 +3138,7 @@ dependencies = [
  "futures-util",
  "navette-core",
  "rustls",
+ "sha2",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

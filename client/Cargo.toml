@@ -12,16 +12,23 @@ publish.workspace = true
 chacha20poly1305.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 navette-core.workspace = true
+sha2.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 thiserror.workspace = true
-tokio = { version = "1.55", default-features = false, features = ["macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1.55", default-features = false, features = [
+  "macros",
+  "net",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 webpki-roots = "1"
 zeroize.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-tokio = { version = "1.55", features = ["io-std", "io-util", "rt-multi-thread"] }
+tokio = { version = "1.55", features = ["io-std", "io-util"] }
 
 [lints]
 workspace = true

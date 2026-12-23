@@ -47,6 +47,24 @@ pub fn device_keys(storage: &Storage) -> Result<DeviceKeys> {
     Ok(keys)
 }
 
+/// Erases the keys and the network of this device. It can then join another network, as a new device.
+///
+/// # Errors
+/// If the storage fails.
+pub fn erase(storage: &Storage) -> Result<()> {
+    // Without the book, nothing is used anymore, even if this stops half-way.
+    storage.remove(BOOK)?;
+    let epochs = storage.read(RECEIVE_EPOCHS).ok().flatten().and_then(|stored| {
+        let mut reader = Reader::new(&stored);
+        (0..reader.array().ok()?).map(|_| reader.uint().ok()).collect::<Option<Vec<u64>>>()
+    });
+    for epoch in epochs.unwrap_or_default() {
+        storage.secrets().delete(&receive_key_name(epoch))?;
+    }
+    storage.secrets().delete(GROUP_SECRETS)?;
+    storage.secrets().delete(DEVICE_KEYS)
+}
+
 /// A device in its network.
 #[derive(Debug)]
 pub struct Membership {

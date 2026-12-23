@@ -289,7 +289,7 @@ async fn devices_live_with_a_real_relay() {
     // Two others join, and copies go everywhere.
     let mut phone = Box::pin(test.add(&mut laptop, "Téléphone")).await;
     phone.synchronised().await;
-    let mut desktop = Box::pin(test.add(&mut phone, "Fixe")).await;
+    let mut desktop = Box::pin(test.add(&mut phone, "Desktop")).await;
     desktop.synchronised().await;
     println!("paired after {:?}", start.elapsed());
     // Until a device has announced its keys, nobody can write to it.
@@ -328,8 +328,8 @@ async fn devices_live_with_a_real_relay() {
 
     // Without any network, only the last copy arrives afterwards.
     test.cable.set_broken(true);
-    laptop.copy("ancienne copie").await;
-    laptop.copy("dernière copie").await;
+    laptop.copy("older").await;
+    laptop.copy("latest").await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     test.cable.set_broken(false);
     for device in [&laptop, &phone, &desktop] {
@@ -339,8 +339,8 @@ async fn devices_live_with_a_real_relay() {
         Seen::Event(Event::Clipboard { content, .. }) => Some(String::from_utf8(content.to_vec()).unwrap()),
         _ => None,
     };
-    assert_eq!(desktop.wait_for("copy", is_copy).await, "dernière copie");
-    phone.pasted("dernière copie").await;
+    assert_eq!(desktop.wait_for("copy", is_copy).await, "latest");
+    phone.pasted("latest").await;
 
     // The phone is stolen: the laptop removes it.
     let stolen = phone.id;
@@ -362,7 +362,7 @@ async fn devices_live_with_a_real_relay() {
     assert_eq!(recovery.unreadable(), 0);
     let mut names: Vec<_> = recovery.devices().iter().map(|device| device.name().unwrap().to_owned()).collect();
     names.sort_unstable();
-    assert_eq!(names, ["Fixe", "Laptop"]);
+    assert_eq!(names, ["Desktop", "Laptop"]);
     let (directory, secrets) = (tempfile::tempdir().unwrap(), Secrets::default());
     let state = storage(&directory, &secrets);
     let record = device_keys(&state).unwrap().record(DeviceKind::Laptop, "Nouveau").unwrap();

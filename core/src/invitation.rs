@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn base64url_follows_the_rfc() {
-        for (bytes, text) in [("", ""), ("f", "Zg"), ("fo", "Zm8"), ("foo", "Zm9v"), ("foob", "Zm9vYg")] {
+        for (bytes, text) in [("", ""), ("f", "Zg"), ("fa", "ZmE"), ("foo", "Zm9v"), ("foob", "Zm9vYg")] {
             assert_eq!(to_base64url(bytes.as_bytes()), text);
         }
         assert_eq!(to_base64url(&[0xfb, 0xff]), "-_8");
