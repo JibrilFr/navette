@@ -23,6 +23,9 @@ object PastedImages {
             .forEach(File::delete)
     }
 
+    /** When the app starts. */
+    fun forgetOld(context: Context) = directory(context).eraseOldFiles()
+
     fun save(
         context: Context,
         image: ExchangeContent.Image,

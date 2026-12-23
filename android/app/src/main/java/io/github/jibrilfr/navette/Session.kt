@@ -1,6 +1,7 @@
 package io.github.jibrilfr.navette
 
 import android.app.Application
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.SystemClock
@@ -23,6 +24,7 @@ import io.github.jibrilfr.navette.platform.Links
 import io.github.jibrilfr.navette.platform.LocalNetwork
 import io.github.jibrilfr.navette.platform.Outbox
 import io.github.jibrilfr.navette.platform.PastedImages
+import io.github.jibrilfr.navette.platform.Photos
 import io.github.jibrilfr.navette.platform.ProblemNotifications
 import io.github.jibrilfr.navette.platform.ReceivedFiles
 import io.github.jibrilfr.navette.platform.SendTile
@@ -147,13 +149,14 @@ class Session(
             if (core.isCompleted) return@withContext
             storage.eraseAll()
             directory().deleteRecursively()
+            forgetCopies(app)
             open()
         }
 
     /** Forgets the network, its keys and what was exchanged. */
     suspend fun leave() {
         ask(Navette::leave)
-        PastedImages.forget(app)
+        forgetCopies(app)
     }
 
     /** Asks something to the core. [Failure] says why it did not work. */
@@ -285,6 +288,12 @@ fun Session.nameOf(device: String) = devices().find { it.id == device }?.name.or
 
 fun Session.closePairing() {
     scope.launch { ask(Navette::closePairing) }
+}
+
+/** What is not encrypted, because other apps read or write it. */
+internal fun forgetCopies(context: Context) {
+    PastedImages.forget(context)
+    Photos.forget(context)
 }
 
 /** What the share menu shows of a device. Android limits how often it changes. */

@@ -276,6 +276,7 @@
     <string name="take_photo">Prendre la photo</string>
     <string name="photo_no_right">Autorise l’appareil photo pour que Navette prenne la photo</string>
     <string name="photo_no_app">Aucune appli ne peut prendre de photo</string>
+    <string name="photo_not_taken">L’appli photo n’a enregistré aucune photo</string>
     <string name="try_title">Essaie maintenant</string>
     <string name="try_text">Copie un mot, puis envoie-le :</string>
     <string name="try_button">avec le bouton au-dessus</string>

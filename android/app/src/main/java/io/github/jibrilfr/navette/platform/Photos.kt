@@ -13,6 +13,14 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+internal enum class Shot {
+    TAKEN,
+    EMPTY,
+
+    /** The person did not want to take it. */
+    GIVEN_UP,
+}
+
 /** The photos that a computer asks for. Nothing is taken unless the person does it. */
 object Photos {
     private const val PHOTO_ID = 11
@@ -47,12 +55,21 @@ object Photos {
 
     /** Where the camera app writes the next photo. One is taken at a time: what was left before is erased. */
     fun next(context: Context): File {
-        val directory = File(context.cacheDir, "photos")
-        directory.deleteRecursively()
-        directory.mkdirs()
+        forget(context)
+        val directory = directory(context).apply { mkdirs() }
         val now = DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss").format(LocalDateTime.now())
         return File(directory, "Photo $now.jpg")
     }
+
+    /** They are not encrypted: none of them stays. */
+    fun forget(context: Context) {
+        directory(context).deleteRecursively()
+    }
+
+    /** When the app starts. Android can stop it while the camera is open: a recent photo may still be sent. */
+    fun forgetOld(context: Context) = directory(context).eraseOldFiles()
+
+    private fun directory(context: Context) = File(context.cacheDir, "photos")
 
     /** Opens the camera app, which may only write in this file. */
     fun camera(
@@ -64,6 +81,17 @@ object Photos {
         intent.clipData = ClipData.newRawUri(null, address)
         return intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+
+    /** What the camera app gave back. Some say that they took a photo, and write nothing: [length] is then 0. */
+    internal fun shot(
+        isAccepted: Boolean,
+        length: Long,
+    ): Shot =
+        when {
+            !isAccepted -> Shot.GIVEN_UP
+            length == 0L -> Shot.EMPTY
+            else -> Shot.TAKEN
+        }
 
     internal fun dataOf(device: String) = "navette:$device".toUri()
 

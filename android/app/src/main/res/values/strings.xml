@@ -273,6 +273,7 @@
     <string name="take_photo">Take the photo</string>
     <string name="photo_no_right">Allow the camera so that Navette can take the photo</string>
     <string name="photo_no_app">No app can take a photo</string>
+    <string name="photo_not_taken">The camera app did not save any photo</string>
     <string name="try_title">Try it now</string>
     <string name="try_text">Copy a word, then send it:</string>
     <string name="try_button">with the button above</string>

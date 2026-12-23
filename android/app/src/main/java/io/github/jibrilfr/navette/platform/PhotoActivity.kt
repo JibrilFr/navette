@@ -74,15 +74,29 @@ class PhotoActivity : Activity() {
         data: Intent?,
     ) {
         super.onActivityResult(requestCode, resultCode, data)
-        // Some camera apps say that they took a photo, and write nothing.
-        val taken = photo?.takeIf { resultCode == RESULT_OK && it.length() > 0 }
-        val device = Photos.deviceIn(intent)
-        if (taken != null && device != null) {
-            (application as NavetteApp).session.outbox.sendPhoto(taken, device)
-        } else {
-            photo?.delete()
+        val taken = photo ?: return finish()
+        when (Photos.shot(resultCode == RESULT_OK, taken.length())) {
+            Shot.TAKEN -> {
+                // It is erased once it left.
+                photo = null
+                Photos.deviceIn(intent)?.let { (application as NavetteApp).session.outbox.sendPhoto(taken, it) }
+                finish()
+            }
+
+            Shot.EMPTY -> {
+                end(R.string.photo_not_taken)
+            }
+
+            Shot.GIVEN_UP -> {
+                finish()
+            }
         }
-        finish()
+    }
+
+    override fun onDestroy() {
+        // The person can also sweep the app away while the camera is open.
+        if (isFinishing) photo?.delete()
+        super.onDestroy()
     }
 
     private fun end(

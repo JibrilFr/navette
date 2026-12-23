@@ -8,6 +8,7 @@ import android.os.Build
 import io.github.jibrilfr.navette.platform.Notifications
 import io.github.jibrilfr.navette.platform.OutgoingFiles
 import io.github.jibrilfr.navette.platform.PastedImages
+import io.github.jibrilfr.navette.platform.Photos
 
 /** Holds the only [Session] of the app, shared by its screens, its service, its tile and its share menu. */
 class NavetteApp : Application() {
@@ -38,7 +39,8 @@ class NavetteApp : Application() {
         super.onCreate()
         translate()
         Notifications.createChannels(this)
-        PastedImages.forget(this)
+        PastedImages.forgetOld(this)
+        Photos.forgetOld(this)
         OutgoingFiles.clearLeftovers(this)
         session.start()
     }
