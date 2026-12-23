@@ -106,6 +106,8 @@ export global Model {
     // The network does not want this device anymore: removed, relay-refused, or none.
     in property <Problem> out: none;
     in property <Sharing> sharing;
+    // The time when the pause ends. It is empty without a pause.
+    in property <string> paused-until;
     in property <[Exchange]> exchanges;
     // Each one is one more when something went from one device to another, waits for a device, or arrived here.
     in property <int> passages;
@@ -170,6 +172,7 @@ export global Model {
     callback share(string, bool, bool);
     callback ring(string, bool);
     callback send-clipboard();
+    callback resume();
     callback pick-files(string);
     callback send-files-to(string);
     callback cancel-files();

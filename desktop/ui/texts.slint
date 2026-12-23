@@ -46,6 +46,8 @@ export global Texts {
     public pure function copy() -> string { return @tr("Copy"); }
     public pure function copy-from(device: string) -> string { return @tr("Copied from {}", device); }
     public pure function link-from(device: string) -> string { return @tr("Link from {}", device); }
+    public pure function code-from(device: string) -> string { return @tr("A code arrived from {}", device); }
+    public pure function paused() -> string { return @tr("Navette is paused."); }
     public pure function open() -> string { return @tr("Open"); }
     public pure function copy-code(code: string) -> string { return @tr("Copy {}", code); }
     public pure function file-not-saved() -> string { return @tr("A file could not be saved"); }

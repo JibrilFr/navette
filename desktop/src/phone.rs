@@ -7,7 +7,7 @@ use crate::session::Session;
 use crate::toast::{Button, Group, Pressed, Toast};
 use crate::ui::{Model, Texts};
 use crate::{codes, links, notify};
-use navette_client::app::ReceivedMessage;
+use navette_client::app::{ExchangeContent, ReceivedMessage};
 use navette_core::message::{Message, Notification, Ringing};
 use slint::ComponentHandle as _;
 use std::sync::Arc;
@@ -118,7 +118,7 @@ fn answer(session: &Arc<Session>, phone: &str, notification: &Notification, pres
         MUTE => Message::MuteApp { app: notification.app.clone() },
         COPY => {
             if let Some(code) = codes::find(&notification.title, &notification.text) {
-                session.copy_code(code);
+                session.copy_code(&ExchangeContent::Text(code));
             }
             return;
         }

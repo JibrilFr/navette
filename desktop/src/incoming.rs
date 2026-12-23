@@ -3,9 +3,11 @@
 use crate::clipboard::{self, Clip, Privacy, TripleCopy};
 use crate::passages::Passages;
 use crate::session::{Session, lock};
-use crate::ui::Problem;
+use crate::toast::{Button, Group, Toast};
+use crate::ui::{Problem, Texts};
 use crate::{downloads, integration, notify, show};
 use navette_client::app::{App, ExchangeContent, ExchangeKind, IncomingFile, ReceivedCopy};
+use slint::ComponentHandle as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,6 +16,7 @@ use std::time::Duration;
 
 /// How long a one-time copy stays on the clipboard.
 const ONE_TIME_LIFE: Duration = Duration::from_secs(120);
+const COPY: &str = "copy";
 
 impl Session {
     /// Puts a copy that arrived on the clipboard.
@@ -28,12 +31,37 @@ impl Session {
             // It is not in the recent exchanges, but the shuttle brought it.
             self.on_window(|window| show::passages(window, &Passages { has_moved: true, ..Passages::default() }));
         }
-        if place_for_a_while(&content, privacy).is_err() {
+        if self.paused_until().is_some() {
+            // It is in the recent exchanges, but for what never goes there.
+            if one_time {
+                self.offer(device, content);
+            }
+        } else if place_for_a_while(&content, privacy).is_err() {
             notify::tell(self, |texts| (texts.invoke_not_copied(), None));
         } else if integration::choice(integration::NOTIFIES_COPIES) {
             let device = device.into();
             notify::tell(self, move |texts| (texts.invoke_copy_from(device), None));
         }
+    }
+
+    /// During the pause, a one-time copy only goes on the clipboard if the person asks for it.
+    fn offer(self: &Arc<Self>, device: String, content: ExchangeContent) {
+        let session = Arc::clone(self);
+        self.on_window(move |window| {
+            let texts = window.global::<Texts>();
+            let toast = Toast {
+                title: texts.invoke_code_from(device.into()).into(),
+                text: texts.invoke_paused().into(),
+                buttons: vec![Button::new(texts.invoke_copy(), COPY)],
+                ..Toast::default()
+            };
+            let (weak, tag) = (Arc::downgrade(&session), session.board.new_tag());
+            session.board.show((Group::Own, &tag, ""), &toast, move |pressed| {
+                if let Some(session) = weak.upgrade().filter(|_| pressed.argument == COPY) {
+                    session.copy_code(&content);
+                }
+            });
+        });
     }
 
     pub(crate) fn save(self: &Arc<Self>, file: &IncomingFile) {
@@ -79,6 +107,9 @@ impl Session {
                         self.send_files(files, None);
                     }
                 }
+                Ok(Some(Clip::Content { is_own: false, .. })) if self.paused_until().is_some() => {
+                    let _ = app.clipboard_changed();
+                }
                 Ok(Some(Clip::Content { content, is_private: false, is_own: false })) => {
                     // The state of the connection already tells what does not work.
                     let _ = app.copied(content, false);
@@ -122,8 +153,8 @@ impl Session {
     }
 
     /// Copies a code that a notification contains: it stays on this computer, and not for long.
-    pub(crate) fn copy_code(&self, code: String) {
-        if place_for_a_while(&ExchangeContent::Text(code), Privacy::OneTime).is_ok() {
+    pub(crate) fn copy_code(&self, code: &ExchangeContent) {
+        if place_for_a_while(code, Privacy::OneTime).is_ok() {
             // Without a network, there is nothing to tell.
             let _ = self.app().map(App::clipboard_changed);
         }

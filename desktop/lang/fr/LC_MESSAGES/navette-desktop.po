@@ -543,6 +543,10 @@ msgctxt "MainWindow"
 msgid "Out of the network"
 msgstr "Hors du réseau"
 
+msgctxt "MainWindow"
+msgid "Paused until {}"
+msgstr "En pause jusqu’à {}"
+
 msgctxt "Tray"
 msgid "Open Navette"
 msgstr "Ouvrir Navette"
@@ -562,6 +566,14 @@ msgstr "Envoyer ma dernière copie"
 msgctxt "Tray"
 msgid "Quit"
 msgstr "Quitter"
+
+msgctxt "Tray"
+msgid "Resume"
+msgstr "Reprendre"
+
+msgctxt "Tray"
+msgid "Pause for an hour"
+msgstr "Pause d’une heure"
 
 msgctxt "Steps"
 msgid "Connecting…"
@@ -1163,6 +1175,14 @@ msgctxt "Texts"
 msgid "Copy"
 msgstr "Copier"
 
+msgctxt "Texts"
+msgid "A code arrived from {}"
+msgstr "Un code est arrivé de {}"
+
+msgctxt "Texts"
+msgid "Navette is paused."
+msgstr "Navette est en pause."
+
 msgctxt "Question"
 msgid "Cancel"
 msgstr "Annuler"
@@ -1238,3 +1258,11 @@ msgstr "Annuler"
 msgctxt "TransferCard"
 msgid "Cancel {}"
 msgstr "Annuler {}"
+
+msgctxt "PauseCard"
+msgid "What you copy stays here, and what arrives waits in the recent exchanges."
+msgstr "Ce que tu copies reste ici, et ce qui arrive attend dans les échanges récents."
+
+msgctxt "PauseCard"
+msgid "Resume"
+msgstr "Reprendre"

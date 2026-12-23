@@ -31,6 +31,7 @@ export component MainWindow inherits Window {
     changed bar => { root.bar-changed(); }
     out property <string> headline: !Model.has-network ? @tr("Your copies, on all your devices")
         : Model.out == Problem.removed ? @tr("Out of the network")
+        : Model.paused-until != "" ? @tr("Paused until {}", Model.paused-until)
         : Model.connected-count == 1 && Model.connected-name != "" ? @tr("Connected to {}", Model.connected-name)
         : Model.connected-count > 0 ? @tr("Connected to {n} device" | "Connected to {n} devices" % Model.connected-count)
         : Model.link == LinkStep.connecting ? @tr("Connecting…")
@@ -110,13 +111,15 @@ export component MainWindow inherits Window {
 export component Tray inherits SystemTrayIcon {
     in property <string> state;
     in property <bool> has-devices;
+    in property <bool> is-paused;
     callback open();
+    callback set-paused(bool);
     callback send-clipboard();
     callback send-files();
     callback history();
     callback quit();
 
-    icon: @image-url("images/navette.svg");
+    icon: root.is-paused ? @image-url("images/navette-paused.svg") : @image-url("images/navette.svg");
     title: "Navette";
     tooltip: root.state == "" ? "Navette" : "Navette – " + root.state;
     clicked => { root.open(); }
@@ -141,6 +144,11 @@ export component Tray inherits SystemTrayIcon {
             title: @tr("Send my last copy");
             enabled: root.has-devices;
             activated => { root.send-clipboard(); }
+        }
+        MenuItem {
+            title: root.is-paused ? @tr("Resume") : @tr("Pause for an hour");
+            enabled: root.has-devices;
+            activated => { root.set-paused(!root.is-paused); }
         }
         MenuSeparator { }
         MenuItem {

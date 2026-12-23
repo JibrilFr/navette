@@ -94,6 +94,33 @@ export component Confirmed inherits FocusScope {
     }
 }
 
+// The clipboard rests for a while.
+export component PauseCard inherits Opening {
+    border-radius: 16px;
+    background: Theme.hollow;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                text: @tr("What you copy stays here, and what arrives waits in the recent exchanges.");
+                accessible-live-region: polite;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            SmallButton {
+                text: @tr("Resume");
+                clicked => { Model.resume(); }
+            }
+        }
+    }
+}
+
 // The network does not want this device anymore.
 export component OutCard inherits Opening {
     property <bool> is-joining;

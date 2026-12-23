@@ -7,7 +7,7 @@ use crate::outgoing::Outgoing;
 use crate::secrets::DpapiStore;
 use crate::toast::{self, Board};
 use crate::ui::{MainWindow, Model, Problem, Screen};
-use crate::{clipboard, passages, phone, received, show};
+use crate::{clipboard, passages, pause, phone, received, show};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{App, Config, Exchange, IncomingFile, Platform, ReceivedCopy, ReceivedMessage, State};
 use navette_client::engine::Clock;
@@ -81,6 +81,8 @@ pub(crate) struct Session {
     pub(crate) board: Board,
     pub(crate) arrivals: Mutex<Arrivals>,
     calls: Calls,
+    /// When the pause ends.
+    pub(crate) pause: Mutex<Option<u64>>,
 }
 
 /// What the window shows. The dates are written differently the next day.
@@ -111,6 +113,7 @@ impl Session {
             board: Board::default(),
             arrivals: Mutex::default(),
             calls: Calls::default(),
+            pause: Mutex::new(pause::last()),
         }))
     }
 

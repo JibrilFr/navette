@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Pair, Separator, Silent, Soft } from "components.slint";
-import { Notice, NotSentCard, OutCard, SendingRow } from "messages.slint";
+import { Notice, NotSentCard, OutCard, PauseCard, SendingRow } from "messages.slint";
 import { Kinds } from "kinds.slint";
 import { LinkStep, Model, Problem, Screen, Sharing } from "model.slint";
 import { Entering, Once } from "motion.slint";
@@ -126,11 +126,12 @@ export component HomeScreen inherits Entering {
                         clicked => { Model.send-clipboard(); }
                     }
                 }
+                if root.can-send && Model.paused-until != "": PauseCard { }
                 if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
                 if Model.not-sent.length > 0: NotSentCard { }
                 for transfer in Model.transfers: TransferCard { transfer: transfer; }
                 for sending in Model.sendings: SendingRow { sending: sending; }
-                if root.can-send: Soft {
+                if root.can-send && Model.paused-until == "": Soft {
                     text: Model.sharing == Sharing.nothing ? @tr("The clipboard is not shared. You can turn it on in the page of each device.")
                         : Model.sharing == Sharing.arriving ? @tr("What you copy here stays here. What you copy on your other devices arrives by itself.")
                         : @tr("What you copy here goes to your devices by itself.");

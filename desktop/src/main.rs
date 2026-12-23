@@ -19,6 +19,7 @@ mod network;
 mod notify;
 mod outgoing;
 mod passages;
+mod pause;
 mod phone;
 mod picture;
 mod print;
@@ -103,7 +104,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     show::settings(&window);
     actions::connect(&window, &session, &program);
     actions::connect_tray(&tray, &window, &session);
-    let follower = follow(&window, &tray);
+    let follower = follow(&window, &tray, &session);
     session.start(directory);
 
     let files = window.as_weak();
@@ -143,11 +144,14 @@ fn receive(window: &slint::Weak<MainWindow>, session: &Arc<Session>, order: Orde
 }
 
 /// The icon near the clock tells what the window tells.
-fn follow(window: &MainWindow, tray: &Tray) -> slint::Timer {
-    let (window, tray) = (window.as_weak(), tray.as_weak());
+fn follow(window: &MainWindow, tray: &Tray, session: &Arc<Session>) -> slint::Timer {
+    let (window, tray, session) = (window.as_weak(), tray.as_weak(), Arc::clone(session));
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
         if let (Some(window), Some(tray)) = (window.upgrade(), tray.upgrade()) {
+            // It ends by itself.
+            show::pause(&window, session.paused_until());
+            tray.set_is_paused(!window.global::<Model>().get_paused_until().is_empty());
             tray.set_state(window.get_headline());
             tray.set_has_devices(window.global::<Model>().get_devices().row_count() > 1);
         }

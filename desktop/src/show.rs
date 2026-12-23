@@ -290,6 +290,11 @@ pub(crate) fn is_hidden(window: &MainWindow) -> bool {
     !window.window().is_visible() || window.window().is_minimized()
 }
 
+/// Tells until when the clipboard rests, if it does.
+pub(crate) fn pause(window: &MainWindow, until: Option<u64>) {
+    window.global::<Model>().set_paused_until(until.map_or_default(moment).into());
+}
+
 /// What does not come from the core.
 pub(crate) fn settings(window: &MainWindow) {
     let model = window.global::<Model>();

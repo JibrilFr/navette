@@ -179,6 +179,7 @@ fn connect_devices(model: &Model<'_>, session: &Arc<Session>) {
     });
     on!(model, session, on_ring, |session, device, is_on| session.ring(device.into(), is_on));
     on!(model, session, on_send_clipboard, |session| session.send_clipboard());
+    on!(model, session, on_resume, |session| set_paused(&session, false));
     on!(model, session, on_pick_files, |session, device| {
         session.pick_files(Some(String::from(device)).filter(|device| !device.is_empty()));
     });
@@ -319,6 +320,12 @@ impl Gatherer {
     }
 }
 
+fn set_paused(session: &Arc<Session>, is_paused: bool) {
+    session.set_paused(is_paused);
+    let until = session.paused_until();
+    session.on_window(move |window| show::pause(window, until));
+}
+
 pub(crate) fn connect_tray(tray: &Tray, window: &MainWindow, session: &Arc<Session>) {
     let weak = window.as_weak();
     tray.on_open(move || {
@@ -329,6 +336,7 @@ pub(crate) fn connect_tray(tray: &Tray, window: &MainWindow, session: &Arc<Sessi
     on!(tray, session, on_history, |session| session.obey(Order::History));
     on!(tray, session, on_send_clipboard, |session| session.obey(Order::SendClipboard));
     on!(tray, session, on_send_files, |session| session.pick_files(None));
+    on!(tray, session, on_set_paused, |session, is_paused| set_paused(&session, is_paused));
     tray.on_quit(|| {
         let _ = slint::quit_event_loop();
     });
