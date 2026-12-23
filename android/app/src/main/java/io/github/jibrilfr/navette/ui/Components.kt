@@ -27,10 +27,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -39,6 +45,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.jibrilfr.navette.R
+import kotlinx.coroutines.delay
 
 /** A screen with a title and a way back. */
 @Composable
@@ -90,15 +97,21 @@ fun MainButton(
         } else {
             ButtonDefaults.buttonColors(palette.hollow, palette.ink)
         }
+    // Most things end before anyone could read that they started.
+    var isSlow by remember { mutableStateOf(false) }
+    LaunchedEffect(isBusy) {
+        if (isBusy) delay(PATIENCE)
+        isSlow = isBusy
+    }
     Button(
-        onClick,
+        { if (!isBusy) onClick() },
         modifier.fillMaxWidth().heightIn(min = 56.dp),
-        enabled = isEnabled && !isBusy,
+        enabled = isEnabled,
         shape = RoundedCornerShape(18.dp),
         colors = colors,
     ) {
-        if (isBusy) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        if (isSlow) {
+            CircularProgressIndicator(Modifier.size(20.dp), LocalContentColor.current, strokeWidth = 2.dp)
             Spacer(Modifier.width(10.dp))
         } else if (icon != null) {
             Icon(painterResource(icon), null, Modifier.size(22.dp))
@@ -175,3 +188,5 @@ fun LinkRow(
         }
     }
 }
+
+private const val PATIENCE = 300L

@@ -48,7 +48,7 @@ fun ShareSheet(
 
                 Sharing.Sending -> {
                     Text(stringResource(R.string.sending), style = MaterialTheme.typography.titleMedium)
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(color = LocalPalette.current.accent)
                 }
 
                 is Sharing.Failed -> {

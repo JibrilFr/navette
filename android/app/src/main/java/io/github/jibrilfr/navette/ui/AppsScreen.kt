@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -76,7 +74,7 @@ fun AppsScreen(
                         })
                     }
                 }
-                item { SearchField(search) { search = it } }
+                item { Field(search, { search = it }, R.string.search_app) }
                 items(found, PhoneApp::id) { app ->
                     AppRow(app.name, choices.isOn(app.id), { isOn ->
                         store.change { it.copy(apps = it.apps + (app.id to isOn)) }
@@ -93,21 +91,6 @@ private fun Title() {
         stringResource(R.string.choose_apps),
         Modifier.padding(bottom = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.headlineSmall,
-    )
-}
-
-@Composable
-private fun SearchField(
-    text: String,
-    onText: (String) -> Unit,
-) {
-    OutlinedTextField(
-        text,
-        onText,
-        Modifier.fillMaxWidth(),
-        label = { Text(stringResource(R.string.search_app)) },
-        singleLine = true,
-        shape = RoundedCornerShape(18.dp),
     )
 }
 
