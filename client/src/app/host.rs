@@ -2,12 +2,13 @@
 
 use super::history::{Exchange, ExchangeContent, ExchangeKind};
 use super::state::{LinkState, Problem};
-use super::{IncomingFile, Inner, ReceivedCopy, hex};
+use super::{IncomingFile, Inner, Message, ReceivedCopy, ReceivedMessage, hex};
 use crate::Error;
 use crate::engine::{Clock, Engine, Event, ReceivedFile};
 use crate::relay::{Command, Host, Link};
 use navette_core::content::{Description, Kind};
 use navette_core::id::DeviceId;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -15,11 +16,32 @@ pub(super) struct AppHost {
     inner: Arc<Inner>,
     /// Weak, so that dropping the app stops the synchronisation.
     commands: mpsc::WeakUnboundedSender<Command>,
+    /// When the last message of each kind was sent, for those that tell a state.
+    latest: BTreeMap<(DeviceId, u8), i128>,
 }
 
 impl AppHost {
     pub(super) fn new(inner: Arc<Inner>, commands: mpsc::WeakUnboundedSender<Command>) -> Self {
-        Self { inner, commands }
+        Self { inner, commands, latest: BTreeMap::new() }
+    }
+
+    fn received_message(&mut self, sender: DeviceId, sent_at: i128, message: Message) {
+        // The end of a call can overtake its start: only the latest state counts.
+        let state = match message {
+            Message::Call { .. } => 0,
+            Message::Ring { .. } => 1,
+            Message::Ringing(_) => 2,
+            _ => 3,
+        };
+        if state < 3 {
+            let last = self.latest.entry((sender, state)).or_insert(i128::MIN);
+            if sent_at < *last {
+                return;
+            }
+            *last = sent_at;
+        }
+        let (device_id, device) = (hex(sender.as_bytes()), self.inner.name_of(sender));
+        self.inner.config.platform.message(ReceivedMessage { device_id, device, message });
     }
 
     /// Does something with the engine, right after the current event.
@@ -44,6 +66,7 @@ impl Host for AppHost {
             Event::Clipboard { sender, description, content, .. } => {
                 self.inner.received_copy(sender, &description, &content);
             }
+            Event::Message { sender, sent_at, message } => self.received_message(sender, sent_at, message),
             Event::File(file) => self.later(move |inner, engine| inner.received_file(engine, &file)),
             Event::Failed(_) | Event::Expired(_) => self.inner.config.platform.not_delivered(),
             Event::WrongGeneration => self.inner.add_problem(Problem::WrongRecoveryKey),
@@ -94,7 +117,7 @@ impl Inner {
                 let mime_type = description.mime_type.clone().unwrap_or_else(|| "image/png".to_owned());
                 Some(ExchangeContent::Image { mime_type, bytes: content.to_vec() })
             }
-            Kind::File { .. } => None,
+            Kind::File { .. } | Kind::Message => None,
         };
         let Some(content) = content else { return };
         let device = self.name_of(sender);

@@ -3,7 +3,8 @@
 use navette_client::app;
 
 pub use navette_client::app::{
-    Device, Exchange, ExchangeContent, ExchangeKind, Failure, LinkState, Network, Pairing, Problem, State,
+    Device, Exchange, ExchangeContent, ExchangeKind, Failure, LinkState, Message, Network, Notification, Pairing,
+    Problem, Ringing, State,
 };
 pub use navette_core::device::DeviceKind;
 pub use navette_core::words::Language;
@@ -124,6 +125,34 @@ pub struct Exchange {
     pub is_sent: bool,
     pub device: String,
     pub kind: ExchangeKind,
+}
+
+#[uniffi::remote(Record)]
+pub struct Notification {
+    pub key: String,
+    pub app: String,
+    pub app_name: String,
+    pub title: String,
+    pub text: String,
+    pub can_reply: bool,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Ringing {
+    Stopped,
+    Started,
+    NotAllowed,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Message {
+    Call { is_active: bool },
+    Ring { is_on: bool },
+    Ringing(Ringing),
+    Notification(Notification),
+    NotificationGone { key: String },
+    Reply { key: String, text: String },
+    MuteApp { app: String },
 }
 
 /// A file to save where the person finds it.

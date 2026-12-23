@@ -23,6 +23,7 @@ use navette_core::book::{Operation, Signer};
 use navette_core::content::{Description, Kind};
 use navette_core::id::{DeviceId, EntryId, ItemId};
 use navette_core::item::MAX_RECIPIENTS;
+use navette_core::message::Message;
 use navette_core::packet::Packet;
 use navette_core::padding::RELAY_MAX_PADDED_LEN;
 use navette_core::pairing::InviterReady;
@@ -31,7 +32,7 @@ use navette_core::recovery::RecoveryKeys;
 use navette_core::relay_frame::{self, FromRelay};
 use navette_core::relay_url::RelayUrl;
 use navette_core::rng;
-use outbox::{Content, Outbox, Outcome, to_u64};
+use outbox::{Content, Outbox, Outcome, Purpose, to_u64};
 use session::{OrderEnd, Orders, Session};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
@@ -43,6 +44,10 @@ pub use inbox::ReceivedFile;
 const HOUR: u64 = 3_600_000;
 /// How long the relay keeps what only matters to connected devices: the others read the stored book when they connect.
 const SHORT_LIFETIME: u64 = 5 * 60_000;
+/// How long a [`Message`] makes sense.
+const MESSAGE_LIFETIME: u64 = 60_000;
+/// How many sent messages are remembered: their fate is not told.
+const MAX_MESSAGES: usize = 1024;
 /// How long to wait before replacing the group secret, when another device should do it.
 const RENEWAL_DELAY: u64 = 60_000;
 /// How long an item waits for the book of its sender.
@@ -96,6 +101,15 @@ pub enum Event {
         /// The text or the image.
         content: Zeroizing<Vec<u8>>,
     },
+    /// Another device says something.
+    Message {
+        /// The device that sent it.
+        sender: DeviceId,
+        /// When it was sent, on the steady clock: a message can overtake an older one.
+        sent_at: i128,
+        /// The message.
+        message: Message,
+    },
     /// A file was received: save it, then call [`Engine::file_taken`].
     File(ReceivedFile),
     /// The relay has the item: this device can go offline.
@@ -141,6 +155,7 @@ impl std::fmt::Debug for Event {
             Self::ConnectedDevices => f.write_str("ConnectedDevices"),
             Self::Clipboard { item, sender, .. } => write!(f, "Clipboard({item:?}, {sender:?}, <redacted>)"),
             Self::File(file) => write!(f, "File({:?}, {:?}, <redacted>)", file.item, file.sender),
+            Self::Message { sender, message, .. } => write!(f, "Message({sender:?}, {message:?})"),
             Self::Stored(item) => write!(f, "Stored({item:?})"),
             Self::Delivered { item, device, is_kept } => write!(f, "Delivered({item:?}, {device:?}, {is_kept})"),
             Self::Failed(item) => write!(f, "Failed({item:?})"),
@@ -193,6 +208,8 @@ pub struct Engine {
     candidate: Option<Candidate>,
     /// The shortest packet that the disk had no room for.
     refused_len: Option<u64>,
+    /// The last messages sent.
+    messages: VecDeque<ItemId>,
     /// When the clipboard last changed, on the steady clock.
     clipboard_at: i128,
     /// When to replace a stale group secret, if nobody else did.
@@ -227,6 +244,7 @@ impl Engine {
             heads: KnownHeads::default(),
             candidate: None,
             refused_len: None,
+            messages: VecDeque::new(),
             clipboard_at: i128::MIN,
             renew_at: None,
             output: VecDeque::new(),
@@ -286,6 +304,11 @@ impl Engine {
     }
 
     fn event(&mut self, event: Event) {
+        if let Event::Stored(item) | Event::Delivered { item, .. } | Event::Failed(item) | Event::Expired(item) = &event
+            && self.messages.contains(item)
+        {
+            return;
+        }
         self.output.push_back(Output::Event(event));
     }
 

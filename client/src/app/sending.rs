@@ -1,9 +1,10 @@
 //! What the person sends.
 
 use super::history::{Exchange, ExchangeContent, ExchangeKind};
-use super::{App, Failure, Result, device_id, item_id};
+use super::{App, Failure, Message, Result, device_id, item_id};
 use crate::engine::{Sent, Source};
 use navette_core::content::{Description, Kind};
+use navette_core::device::DeviceKind;
 use navette_core::id::DeviceId;
 use std::path::PathBuf;
 
@@ -105,6 +106,44 @@ impl App {
             self.record(Exchange::new(self.inner.now(), true, names, kind), Some(&content));
         }
         Ok(())
+    }
+
+    /// Tells something to the computers of the network that are connected now. Returns whether there is one.
+    ///
+    /// # Errors
+    /// If there is no network, or if the storage fails.
+    pub fn tell_computers(&self, message: Message) -> Result<bool> {
+        self.inner.run(move |engine, clock| {
+            let (state, own) = (engine.membership().book().state(), engine.membership().keys().device_id());
+            let connected = engine.connected_devices();
+            let computers: Vec<_> = state
+                .active()
+                .filter(|device| !matches!(device.kind(), DeviceKind::Phone | DeviceKind::Tablet))
+                .map(|device| device.device_id())
+                .filter(|device| *device != own && connected.contains(device))
+                .collect();
+            if computers.is_empty() {
+                return Ok(false);
+            }
+            engine.send_message(&message, &computers, clock)?;
+            Ok(true)
+        })
+    }
+
+    /// Says something to one device, if it is connected now.
+    ///
+    /// # Errors
+    /// [`Failure::NoRecipient`] if it is not connected.
+    pub fn send_message(&self, message: Message, device: &str) -> Result<()> {
+        let device = device_id(device)?;
+        let is_connected = self.inner.run(move |engine, clock| {
+            let is_connected = engine.connected_devices().contains(&device);
+            if is_connected {
+                engine.send_message(&message, &[device], clock)?;
+            }
+            Ok(is_connected)
+        })?;
+        if is_connected { Ok(()) } else { Err(Failure::NoRecipient) }
     }
 
     /// The largest file that these devices can receive now.

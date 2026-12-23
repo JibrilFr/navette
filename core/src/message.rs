@@ -1,0 +1,275 @@
+//! Short messages between devices: a call, a notification, a phone to find (`docs/protocol.md` §5.8).
+//!
+//! They travel as items, encrypted and signed like the others. Texts come from outside: the app shows them as they are,
+//! never as a format that could do something.
+
+use crate::cbor::{Reader, Writer};
+use crate::{Error, Result};
+use std::fmt;
+
+/// The largest message, in bytes.
+pub const MAX_LEN: usize = 64 * 1024;
+/// The longest text of a notification or of a reply, in bytes. The longer ones are cut.
+pub const MAX_TEXT_LEN: usize = 8 * 1024;
+/// The longest identifier or name, in bytes. The longer ones are cut.
+pub const MAX_NAME_LEN: usize = 512;
+
+/// A notification of a phone.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Notification {
+    /// Its identifier, which only makes sense for the phone.
+    pub key: String,
+    /// The identifier of its app, for the phone.
+    pub app: String,
+    /// The name of its app.
+    pub app_name: String,
+    /// Its title.
+    pub title: String,
+    /// Its text.
+    pub text: String,
+    /// Whether a text can answer it.
+    pub can_reply: bool,
+}
+
+impl fmt::Debug for Notification {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Notification(<redacted>)")
+    }
+}
+
+/// What a phone does when it is asked to ring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ringing {
+    /// It does not ring, or not anymore.
+    Stopped,
+    /// It rings.
+    Started,
+    /// The person did not allow it on the phone.
+    NotAllowed,
+}
+
+/// A message.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Message {
+    /// A call starts or ends on this phone.
+    Call {
+        /// It rings, or someone talks.
+        is_active: bool,
+    },
+    /// Asks a phone to ring, or to stop.
+    Ring {
+        /// Whether to ring.
+        is_on: bool,
+    },
+    /// Answers [`Self::Ring`], and tells when the phone stops by itself.
+    Ringing(Ringing),
+    /// A notification appeared or changed on this phone.
+    Notification(Notification),
+    /// The notification with this key is gone from this phone.
+    NotificationGone {
+        /// Its identifier.
+        key: String,
+    },
+    /// Answers a notification.
+    Reply {
+        /// The identifier of the notification.
+        key: String,
+        /// The answer.
+        text: String,
+    },
+    /// The notifications of this app are not wanted anymore.
+    MuteApp {
+        /// The identifier of the app.
+        app: String,
+    },
+}
+
+impl fmt::Debug for Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Call { .. } => "Call",
+            Self::Ring { .. } => "Ring",
+            Self::Ringing(_) => "Ringing",
+            Self::Notification(_) => "Notification(<redacted>)",
+            Self::NotificationGone { .. } => "NotificationGone",
+            Self::Reply { .. } => "Reply(<redacted>)",
+            Self::MuteApp { .. } => "MuteApp",
+        })
+    }
+}
+
+/// Cuts a text between two characters.
+fn cut(text: &str, length: usize) -> &str {
+    text.get(..text.floor_char_boundary(length)).unwrap_or_default()
+}
+
+fn write(kind: u64, pairs: usize, fill: impl FnOnce(&mut Writer)) -> Vec<u8> {
+    let mut writer = Writer::new();
+    writer.array(2).uint(kind).map(pairs);
+    fill(&mut writer);
+    writer.into_bytes()
+}
+
+impl Message {
+    /// Its bytes, which are the content of an item.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let flag = |kind, value: u64| {
+            write(kind, 1, |writer| {
+                writer.uint(1).uint(value);
+            })
+        };
+        let name = |kind, value: &str| {
+            write(kind, 1, |writer| {
+                writer.uint(1).text(cut(value, MAX_NAME_LEN));
+            })
+        };
+        match self {
+            Self::Call { is_active } => flag(1, u64::from(*is_active)),
+            Self::Ring { is_on } => flag(2, u64::from(*is_on)),
+            Self::Ringing(ringing) => flag(
+                3,
+                match ringing {
+                    Ringing::Stopped => 0,
+                    Ringing::Started => 1,
+                    Ringing::NotAllowed => 2,
+                },
+            ),
+            Self::Notification(notification) => write(4, 6, |writer| {
+                writer.uint(1).text(cut(&notification.key, MAX_NAME_LEN));
+                writer.uint(2).text(cut(&notification.app, MAX_NAME_LEN));
+                writer.uint(3).text(cut(&notification.app_name, MAX_NAME_LEN));
+                writer.uint(4).text(cut(&notification.title, MAX_NAME_LEN));
+                writer.uint(5).text(cut(&notification.text, MAX_TEXT_LEN));
+                writer.uint(6).uint(u64::from(notification.can_reply));
+            }),
+            Self::NotificationGone { key } => name(5, key),
+            Self::Reply { key, text } => write(6, 2, |writer| {
+                writer.uint(1).text(cut(key, MAX_NAME_LEN)).uint(2).text(cut(text, MAX_TEXT_LEN));
+            }),
+            Self::MuteApp { app } => name(7, app),
+        }
+    }
+
+    /// Reads a message. A kind that this version does not know is `None`.
+    ///
+    /// # Errors
+    /// If it makes no sense.
+    pub fn decode(bytes: &[u8]) -> Result<Option<Self>> {
+        if bytes.len() > MAX_LEN {
+            return Err(Error::TooLarge);
+        }
+        let mut reader = Reader::new(bytes);
+        reader.array_of(2)?;
+        let kind = reader.uint()?;
+        match kind {
+            0 => return Err(Error::InvalidContent),
+            1..=7 => {}
+            _ => return Ok(None),
+        }
+        let mut map = reader.map()?;
+        let mut number = |reader: &mut Reader<'_>, key, max| {
+            reader.key(&mut map, key)?;
+            let value = reader.uint()?;
+            if value <= max { Ok(value) } else { Err(Error::InvalidContent) }
+        };
+        let message = if kind <= 3 {
+            let value = number(&mut reader, 1, if kind == 3 { 2 } else { 1 })?;
+            match (kind, value) {
+                (1, _) => Self::Call { is_active: value == 1 },
+                (2, _) => Self::Ring { is_on: value == 1 },
+                (_, 0) => Self::Ringing(Ringing::Stopped),
+                (_, 1) => Self::Ringing(Ringing::Started),
+                _ => Self::Ringing(Ringing::NotAllowed),
+            }
+        } else {
+            let mut text = |reader: &mut Reader<'_>, key, max| {
+                reader.key(&mut map, key)?;
+                let text = reader.text()?;
+                if text.len() <= max { Ok(text.to_owned()) } else { Err(Error::InvalidContent) }
+            };
+            let first = text(&mut reader, 1, MAX_NAME_LEN)?;
+            match kind {
+                4 => {
+                    let app = text(&mut reader, 2, MAX_NAME_LEN)?;
+                    let app_name = text(&mut reader, 3, MAX_NAME_LEN)?;
+                    let title = text(&mut reader, 4, MAX_NAME_LEN)?;
+                    let content = text(&mut reader, 5, MAX_TEXT_LEN)?;
+                    reader.key(&mut map, 6)?;
+                    let can_reply = match reader.uint()? {
+                        0 => false,
+                        1 => true,
+                        _ => return Err(Error::InvalidContent),
+                    };
+                    Self::Notification(Notification { key: first, app, app_name, title, text: content, can_reply })
+                }
+                5 => Self::NotificationGone { key: first },
+                6 => Self::Reply { key: first, text: text(&mut reader, 2, MAX_TEXT_LEN)? },
+                _ => Self::MuteApp { app: first },
+            }
+        };
+        reader.end(&map)?;
+        reader.finish()?;
+        Ok(Some(message))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn notification(text: &str) -> Message {
+        let name = |text: &str| text.to_owned();
+        Message::Notification(Notification {
+            key: name("0|chat|1"),
+            app: name("org.example.chat"),
+            app_name: name("Chat"),
+            title: name("Zoé"),
+            text: name(text),
+            can_reply: true,
+        })
+    }
+
+    #[test]
+    fn survives_encoding() {
+        let (key, app, text) = ("key".to_owned(), "app".to_owned(), "à plus".to_owned());
+        for message in [
+            Message::Call { is_active: true },
+            Message::Call { is_active: false },
+            Message::Ring { is_on: true },
+            Message::Ringing(Ringing::Stopped),
+            Message::Ringing(Ringing::Started),
+            Message::Ringing(Ringing::NotAllowed),
+            notification("hello"),
+            Message::NotificationGone { key: key.clone() },
+            Message::Reply { key, text },
+            Message::MuteApp { app },
+        ] {
+            assert_eq!(Message::decode(&message.encode()).unwrap(), Some(message));
+        }
+    }
+
+    #[test]
+    fn long_texts_are_cut_between_two_characters() {
+        let Ok(Some(Message::Notification(cut))) = Message::decode(&notification(&"é".repeat(9000)).encode()) else {
+            panic!("not a notification");
+        };
+        assert_eq!(cut.text, "é".repeat(MAX_TEXT_LEN / 2));
+    }
+
+    #[test]
+    fn ignores_later_kinds_and_refuses_nonsense() {
+        assert_eq!(Message::decode(&[0x82, 8, 0xa1, 1, 1]).unwrap(), None);
+        // An unknown value, a kind that cannot exist, something after the end, a missing key.
+        for bytes in
+            [&[0x82, 1, 0xa1, 1, 2][..], &[0x82, 0, 0xa0], &[0x82, 1, 0xa1, 1, 1, 0], &[0x82, 1, 0xa0], &[], &[0x82, 5]]
+        {
+            assert!(Message::decode(bytes).is_err(), "{bytes:?}");
+        }
+    }
+
+    #[test]
+    fn debug_output_hides_the_content() {
+        assert!(!format!("{:?}", notification("a secret")).contains("secret"));
+    }
+}

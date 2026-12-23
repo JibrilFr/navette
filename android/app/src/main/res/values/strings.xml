@@ -158,4 +158,22 @@
     <string name="start_again">Start again</string>
     <string name="start_again_title">Start again on this device?</string>
     <string name="start_again_text">Navette erases its keys and its exchanges on this device. Then link it to your devices again.</string>
+    <string name="with_computers">With your computers</string>
+    <string name="with_computers_detail">Calls, notifications, ringing</string>
+    <string name="with_computers_text">Everything is off until you turn it on. It works through your network, encrypted like your copies.</string>
+    <string name="pause_calls">Pause during calls</string>
+    <string name="pause_calls_detail">Music and videos stop on the computers when you get a call, and start again after</string>
+    <string name="can_ring">Ring from a computer</string>
+    <string name="can_ring_detail">To find this phone, even if it is silent</string>
+    <string name="share_notifications">Notifications on the computers</string>
+    <string name="share_notifications_detail">You choose the apps. You can answer from the computer when the app allows it</string>
+    <string name="choose_apps">Choose the apps</string>
+    <string name="choose_apps_detail">None is on at first</string>
+    <string name="needs_notification_access">Android must allow Navette to read the notifications. Tap to open its settings.</string>
+    <string name="new_apps">Turn on new apps automatically</string>
+    <string name="new_apps_detail">Also for the apps that you did not set below</string>
+    <string name="search_app">Search for an app</string>
+    <string name="channel_ringing">Find this phone</string>
+    <string name="ringing">A computer is looking for this phone</string>
+    <string name="stop_ringing">Stop</string>
 </resources>

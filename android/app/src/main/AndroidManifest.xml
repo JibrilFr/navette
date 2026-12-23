@@ -18,9 +18,24 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Scans the code of another device. The code can also be pasted. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Tells the computers that a call starts, never who calls. Only asked when the person turns it on. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- The phone vibrates when a computer makes it ring. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
     <uses-feature
         android:name="android.hardware.camera.any"
         android:required="false" />
+
+    <!-- Shows the list of apps whose notifications can be shared. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <!-- No backup at all: the device keys must never leave the device.
          enableOnBackInvokedCallback and localeConfig are ignored before Android 13, which is fine (tools:targetApi). -->
@@ -98,6 +113,21 @@
                 android:name="android.service.quicksettings.ACTIVE_TILE"
                 android:value="true" />
         </service>
+
+        <!-- Off until the person allows it in the settings of Android. -->
+        <service
+            android:name=".phone.PhoneNotifications"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".phone.StopRinging"
+            android:exported="false" />
 
         <receiver
             android:name=".platform.BootReceiver"

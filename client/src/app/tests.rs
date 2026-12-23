@@ -31,6 +31,7 @@ impl Platform for Nothing {
         Clock { wall: 1_800_000_000_000, steady: 0 }
     }
     fn changed(&self) {}
+    fn message(&self, _message: ReceivedMessage) {}
     fn clipboard(&self, _: ReceivedCopy) {}
     fn file(&self, _: IncomingFile) {}
     fn not_delivered(&self) {}

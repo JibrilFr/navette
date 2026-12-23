@@ -7,7 +7,7 @@ mod types;
 
 pub use types::*;
 
-use navette_client::app::{App, Config, Platform, ReceivedCopy};
+use navette_client::app::{App, Config, Platform, ReceivedCopy, ReceivedMessage};
 use navette_client::engine::Clock;
 use navette_client::storage::SecretStore;
 use std::sync::Arc;
@@ -98,6 +98,8 @@ pub trait AndroidPlatform: Send + Sync {
     fn changed(&self);
     /// Puts something on the clipboard.
     fn clipboard(&self, device: String, content: ExchangeContent, one_time: bool, sensitive: bool);
+    /// Does what another device asks, if the person allowed it.
+    fn message(&self, device_id: String, message: Message);
     /// Saves a file, then calls [`Navette::file_saved`] from another thread.
     fn file(&self, file: IncomingFile);
     /// An item could not reach every device.
@@ -115,6 +117,9 @@ impl Platform for Android {
     }
     fn clipboard(&self, copy: ReceivedCopy) {
         self.0.clipboard(copy.device, copy.content, copy.one_time, copy.sensitive);
+    }
+    fn message(&self, message: ReceivedMessage) {
+        self.0.message(message.device_id, message.message);
     }
     fn file(&self, file: navette_client::app::IncomingFile) {
         self.0.file(file.into());
@@ -293,6 +298,22 @@ impl Navette {
     /// If it cannot be sent.
     pub fn send_text(&self, text: String, devices: &[String]) -> Result<(), Failure> {
         self.0.send_text(text, devices)
+    }
+
+    /// See [`App::tell_computers`].
+    ///
+    /// # Errors
+    /// If this device has no network.
+    pub fn tell_computers(&self, message: Message) -> Result<bool, Failure> {
+        self.0.tell_computers(message)
+    }
+
+    /// See [`App::send_message`].
+    ///
+    /// # Errors
+    /// If the device is not connected.
+    pub fn send_message(&self, message: Message, device: &str) -> Result<(), Failure> {
+        self.0.send_message(message, device)
     }
 
     /// See [`App::max_file_len`].

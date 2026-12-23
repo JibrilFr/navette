@@ -2,7 +2,8 @@
 
 use super::{
     Clock, Content, Description, DeviceId, Engine, Error, Event, File, HOUR, ItemPacket, Kind, MAX_CONTENT_LEN,
-    MAX_LOCAL_LEN, MAX_RECIPIENTS, Outbox, Outcome, Packet, Result, SHORT_LIFETIME, Sent, Source, packets, to_u64,
+    MAX_LOCAL_LEN, MAX_MESSAGES, MAX_RECIPIENTS, MESSAGE_LIFETIME, Message, Outbox, Outcome, Packet, Purpose, Result,
+    SHORT_LIFETIME, Sent, Source, packets, to_u64,
 };
 
 impl Engine {
@@ -33,7 +34,7 @@ impl Engine {
     pub fn send_clipboard(&mut self, description: &Description, content: &[u8], clock: Clock) -> Result<Sent> {
         self.copied_here(clock);
         let recipients = self.clipboard_recipients();
-        self.send_item(description, Source::Bytes(content), &recipients, true, clock)
+        self.send_item(description, Source::Bytes(content), &recipients, Purpose::Clipboard, clock)
     }
 
     /// Sends something to these devices only.
@@ -47,7 +48,31 @@ impl Engine {
         recipients: &[DeviceId],
         clock: Clock,
     ) -> Result<Sent> {
-        self.send_item(description, source, recipients, false, clock)
+        self.send_item(description, source, recipients, Purpose::Direct, clock)
+    }
+
+    /// Sends a message to these devices. It is forgotten after a minute: it only makes sense for a moment.
+    ///
+    /// [`Event::Failed`] and [`Event::Expired`] only tell about an answer to a notification, which a person wrote.
+    ///
+    /// # Errors
+    /// If the storage fails, or if this device cannot send anything.
+    pub fn send_message(&mut self, message: &Message, recipients: &[DeviceId], clock: Clock) -> Result<Sent> {
+        let is_written = matches!(message, Message::Reply { .. });
+        let purpose = if is_written { Purpose::Direct } else { Purpose::Message };
+        let sent = self.send_item(
+            &Description::new(Kind::Message),
+            Source::Bytes(&message.encode()),
+            recipients,
+            purpose,
+            clock,
+        )?;
+        if !is_written {
+            self.messages.extend(&sent.items);
+            let excess = self.messages.len().saturating_sub(MAX_MESSAGES);
+            self.messages.drain(..excess);
+        }
+        Ok(sent)
     }
 
     pub(super) fn send_item(
@@ -55,7 +80,7 @@ impl Engine {
         description: &Description,
         source: Source<'_>,
         recipients: &[DeviceId],
-        is_clipboard: bool,
+        purpose: Purpose,
         clock: Clock,
     ) -> Result<Sent> {
         let state = self.membership.book().state();
@@ -63,11 +88,12 @@ impl Engine {
             return Err(navette_core::Error::NotAllowed.into());
         }
         let lifetime = state.retention_hours().saturating_mul(HOUR);
+        let lifetime = if description.kind == Kind::Message { MESSAGE_LIFETIME } else { lifetime };
         let length = match source {
             Source::Bytes(bytes) => to_u64(bytes.len()),
             Source::File(path) => std::fs::metadata(path)?.len(),
         };
-        let is_file = !is_clipboard && matches!(description.kind, Kind::File { .. });
+        let is_file = matches!(description.kind, Kind::File { .. });
         if length > if is_file { self.max_file_len(recipients, clock) } else { MAX_CONTENT_LEN } {
             return Err(navette_core::Error::TooLarge.into());
         }
@@ -113,10 +139,10 @@ impl Engine {
             };
             sent.items.push(packet.item().item_id());
             let devices: Vec<DeviceId> = keys.iter().map(navette_core::receive_key::RecipientKey::device_id).collect();
-            let content = Content::Item { packet, is_clipboard, confirmed: std::collections::BTreeSet::new() };
+            let content = Content::Item { packet, purpose, confirmed: std::collections::BTreeSet::new() };
             packets.push((id, devices, content, lifetime.min(left)));
         }
-        if is_clipboard {
+        if purpose == Purpose::Clipboard {
             self.outbox.replace_clipboard(recipients);
         }
         for (id, devices, content, lifetime) in packets {

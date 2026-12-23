@@ -487,7 +487,7 @@ The **content** carries everything about the item that the relay must not see:
 ```cddl
 content = [
   {
-    1: uint,                 ; kind: 0 text, 1 image, 2 file
+    1: uint,                 ; kind: 0 text, 1 image, 2 file, 3 message
     2: uint,                 ; flags: bit 0 one-time, bit 1 sensitive
     ? 3: tstr,               ; MIME type, at most 255 bytes
     ? 4: tstr,               ; file name (files only), 1 to 1 024 bytes
@@ -613,6 +613,36 @@ A device that was offline must not replay everything that was copied meanwhile. 
 On the local network, a sender only keeps its **latest** waiting text or image for each recipient, and every file. The
 relay cannot do this sorting, since it does not know what an item is. A malicious relay can lie about ages, and so
 choose which genuine item is considered the latest; it can already delay or drop items.
+
+### 5.8 Messages
+
+A message is an item of kind 3 that makes a device do something, once. It has no MIME type and no name. Its bytes are:
+
+```cddl
+message = [uint, {* uint => any}]     ; its kind, and what it says; at most 65 536 bytes
+```
+
+| Kind | Meaning | Content |
+|---|---|---|
+| 1 | a call starts or ends on this phone | `1`: 1 while it rings or someone talks, 0 after |
+| 2 | asks a phone to ring | `1`: 1 to ring, 0 to stop |
+| 3 | answers kind 2, and tells when the phone stops by itself | `1`: 0 stopped, 1 rings, 2 not allowed on the phone |
+| 4 | a notification appeared or changed on this phone | `1` key, `2` app identifier, `3` app name, `4` title, `5` text, `6` 1 if a text can answer it |
+| 5 | a notification is gone from this phone | `1` key |
+| 6 | answers a notification | `1` key, `2` text |
+| 7 | the notifications of an app are not wanted anymore | `1` app identifier |
+
+Texts are at most 8 192 bytes for the text of kinds 4 and 6, and 512 bytes for the others: a sender cuts them between two
+characters. A receiver MUST ignore a message whose kind it does not know.
+
+- A message is only sent to devices that are connected, and expires after 60 seconds. It never changes the clipboard, and
+  is not kept in the history.
+- For kinds 1, 2 and 3, a receiver ignores a message sent before the last one of the same kind that it used from this
+  sender (§5.7 gives the time).
+- A phone MUST NOT send kinds 1, 4 and 5, nor do what kind 2 asks, unless the person turned on that function **on the
+  phone**. They are all turned off at first, and each app is chosen for the notifications. A phone only answers a
+  notification that it shared itself, from an app that the person still shares. Computers follow what the phones say.
+- Texts of notifications come from strangers: a receiver shows them as plain text, never as markup.
 
 ## 6. Acknowledgements
 
