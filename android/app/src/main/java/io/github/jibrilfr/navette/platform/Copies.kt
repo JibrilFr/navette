@@ -24,7 +24,10 @@ class Copies {
     private val stopped = ConcurrentHashMap.newKeySet<String>()
     private val last = AtomicLong()
 
-    /** Copies at most [limit] bytes. Only large files are shown. */
+    /**
+     * Copies at most [limit] bytes. Only large files are shown. If the other app does not say how large a file is, what
+     * was already copied tells.
+     */
     fun copy(
         file: OutgoingFiles.Opened,
         device: String,
@@ -33,12 +36,12 @@ class Copies {
         limit: Long,
     ) {
         val id = PREFIX + last.incrementAndGet()
-        val length = file.length ?: 0
+        val length = maxOf(file.length ?: 0, 0)
         var told = 0L
         try {
             from.copyAtMost(to, limit) { done ->
                 if (stopped.remove(id)) throw StoppedByPerson()
-                if (length >= SHOWN_FROM && (told == 0L || done - told >= STEP)) {
+                if (maxOf(length, done) >= SHOWN_FROM && (told == 0L || done - told >= STEP)) {
                     told = done
                     tell(
                         Transfer(

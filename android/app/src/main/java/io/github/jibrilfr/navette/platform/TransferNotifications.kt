@@ -1,7 +1,7 @@
 package io.github.jibrilfr.navette.platform
 
 import android.content.Context
-import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import io.github.jibrilfr.navette.core.Transfer
 import io.github.jibrilfr.navette.ui.canStop
@@ -20,14 +20,9 @@ class TransferNotifications(
     private val context: Context,
     private val transfers: StateFlow<List<Followed>>,
 ) {
-    private val awake =
-        context
-            .getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "navette:transfer")
-            .apply { setReferenceCounted(false) }
-
-    /** What each notification says now. */
-    private val told = mutableMapOf<Int, Transfer>()
+    private val awake = wakeLock(context)
+    private val movement = Movement()
+    private val told = Told()
 
     suspend fun follow() =
         transfers.map { it.isNotEmpty() }.distinctUntilChanged().collectLatest { isActive ->
@@ -37,9 +32,10 @@ class TransferNotifications(
     private suspend fun followUntilEnd() {
         try {
             while (true) {
-                // Android takes it back by itself if this app stops, or if a transfer never ends.
-                awake.acquire(AWAKE)
-                tell(lasting(transfers.value, System.currentTimeMillis()))
+                val followed = transfers.value
+                // Android takes it back by itself if this app stops.
+                if (movement.isAlive(followed, SystemClock.elapsedRealtime())) awake.acquire(AWAKE)
+                tell(lasting(followed, System.currentTimeMillis()))
                 delay(PAUSE)
             }
         } finally {
@@ -49,13 +45,9 @@ class TransferNotifications(
     }
 
     private fun tell(lasting: List<Followed>) {
-        val keys = lasting.map(Followed::key).toSet()
-        for (gone in told.keys - keys) Notifications.hide(context, TRANSFER_ID, gone.toString())
-        told.keys.retainAll(keys)
-        for ((key, _, transfer) in lasting) {
-            if (told[key] == transfer) continue
-            told[key] = transfer
-            Notifications.show(context, TRANSFER_ID, notification(transfer), key.toString())
+        for (gone in told.gone(lasting)) Notifications.hide(context, TRANSFER_ID, gone.toString())
+        for (one in told.toTell(lasting, SystemClock.elapsedRealtime())) {
+            Notifications.show(context, TRANSFER_ID, notification(one.transfer), one.key.toString())
         }
     }
 
@@ -71,6 +63,7 @@ class TransferNotifications(
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setContentIntent(Notifications.open(context))
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setTimeoutAfter(FORGOTTEN)
         if (transfer.canStop) notification.addAction(NotificationActions.cancel(context, transfer.id))
@@ -85,10 +78,54 @@ class TransferNotifications(
         /** In milliseconds. */
         const val AWAKE = 30_000L
 
-        /** If this app stops, nothing else would take the notification away. */
+        /** If this app stops, nothing else would take the notification away. Until then, it is shown [AGAIN]. */
         const val FORGOTTEN = 60_000L
     }
 }
+
+/** What each notification says now, and since when. */
+internal class Told {
+    private val told = mutableMapOf<Int, Pair<Transfer, Long>>()
+
+    /** The keys of those that must leave, now that only these transfers last. */
+    fun gone(lasting: List<Followed>): Set<Int> {
+        val gone = told.keys - lasting.map(Followed::key).toSet()
+        told -= gone
+        return gone
+    }
+
+    /** Those that say something else now, or that Android would soon take away. */
+    fun toTell(
+        lasting: List<Followed>,
+        now: Long,
+    ): List<Followed> {
+        val changed =
+            lasting.filter { one ->
+                val (transfer, time) = told[one.key] ?: return@filter true
+                transfer != one.transfer || now - time >= AGAIN
+            }
+        changed.forEach { told[it.key] = it.transfer to now }
+        return changed
+    }
+}
+
+/** Notices when nothing moves anymore: the phone must not stay awake for a file that is stuck. */
+internal class Movement {
+    private var last = emptyList<Followed>()
+    private var movedAt = 0L
+
+    fun isAlive(
+        transfers: List<Followed>,
+        now: Long,
+    ): Boolean {
+        if (transfers != last) movedAt = now
+        last = transfers
+        return now - movedAt < LONGEST
+    }
+}
+
+/** In milliseconds. */
+private const val AGAIN = 30_000L
 
 /** The transfers that last. A notification for the others would leave before anyone could read it. */
 internal fun lasting(

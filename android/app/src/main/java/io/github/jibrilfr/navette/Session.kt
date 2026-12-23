@@ -33,6 +33,7 @@ import io.github.jibrilfr.navette.platform.SyncService
 import io.github.jibrilfr.navette.platform.TestRelay
 import io.github.jibrilfr.navette.platform.TransferNotifications
 import io.github.jibrilfr.navette.platform.Transfers
+import io.github.jibrilfr.navette.platform.awake
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -251,7 +252,8 @@ class Session(
 
         override fun file(file: IncomingFile) {
             scope.launch(Dispatchers.IO) {
-                val saved = ReceivedFiles.save(app, file)
+                // The core has the whole file: nothing else keeps the phone awake anymore.
+                val saved = awake(app) { ReceivedFiles.save(app, file) }
                 if (saved == null) {
                     // It stays in the core, and is given again at the next start.
                     ProblemNotifications.fileNotSaved(app, file)

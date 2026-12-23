@@ -32,9 +32,19 @@ class CopiesTest {
     @Test
     fun `a small file is not shown`() = copy(1024) { assertEquals(emptyList<Any>(), copies.shown.value) }
 
+    @Test
+    fun `a file of an unknown size is shown once it is large`() {
+        for (said in listOf(null, -1L, 0L, 1024L)) {
+            var isShown = false
+            copy(large, said) { isShown = isShown || copies.shown.value.isNotEmpty() }
+            assertTrue("$said", isShown)
+            copy(1024, said) { assertEquals(emptyList<Any>(), copies.shown.value) }
+        }
+    }
+
     @Test(expected = StoppedByPerson::class)
     fun `the person can stop it`() =
-        copy(large) {
+        copy(large, null) {
             val id =
                 copies.shown.value
                     .firstOrNull()
@@ -48,9 +58,10 @@ class CopiesTest {
     /** Copies zeros. [onRead] is called each time more is needed. */
     private fun copy(
         length: Long,
+        said: Long? = length,
         onRead: () -> Unit,
     ) {
-        val file = OutgoingFiles.Opened("film.mp4", null, length, null)
+        val file = OutgoingFiles.Opened("film.mp4", null, said, null)
         copies.copy(file, "PC", Zeros(length, onRead), nowhere, Long.MAX_VALUE)
     }
 

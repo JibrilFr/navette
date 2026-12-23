@@ -53,7 +53,7 @@ class Outbox(
             session.scope.async(Dispatchers.IO) {
                 val waiting =
                     try {
-                        open(files, devices.map(Device::name))
+                        awake(app) { open(files, devices.map(Device::name)) }
                     } finally {
                         isOpened.complete(Unit)
                     }
@@ -85,7 +85,7 @@ class Outbox(
         val names = devices.map(Device::name)
         val departure =
             waiting.fold(Departure()) { sum, (file, noted) ->
-                val one = sendOne(file.name, names) { copyAndSend(file, devices) }
+                val one = sendOne(file.name, names) { awake(app) { copyAndSend(file, devices) } }
                 // What did not leave is only told at the end.
                 if (one.unsent.isEmpty()) unfinished.forget(noted)
                 sum + one
