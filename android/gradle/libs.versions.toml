@@ -10,6 +10,12 @@ detekt = "2.0.0-alpha.8"
 compose-bom = "2026.12.00"
 activity-compose = "1.13.1"
 core-ktx = "1.20.0"
+lifecycle = "2.11.1"
+coroutines = "1.11.0"
+camera = "1.7.0"
+credentials = "1.6.0"
+zxing = "3.6.0"
+jna = "5.19.1"
 junit = "4.13.2"
 
 [libraries]
@@ -20,6 +26,14 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-rules-ktlint = { module = "io.nlopez.compose.rules:ktlint", version.ref = "compose-rules" }
+lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }
+camera-view = { module = "androidx.camera:camera-view", version.ref = "camera" }
+credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

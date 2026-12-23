@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Placeholder until the visual direction is decided. -->
-    <color name="launcher_background">#FF3A5A8C</color>
+    <!-- Used by Android itself. The colors of the screens come from ui/Theme.kt. -->
+    <color name="brand">#FF6B4A</color>
+    <color name="window">#FFF8F3</color>
 </resources>

@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Window theme before Compose draws; the app's colors come from ui/Theme.kt. -->
-    <style name="Theme.Navette" parent="android:Theme.Material.NoActionBar" />
+    <!-- Window themes before Compose draws; the app's colors come from ui/Theme.kt. -->
+    <style name="Theme.Navette" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+    </style>
+
+    <!-- Nothing is drawn behind what the activity shows. -->
+    <style name="Theme.Navette.Transparent" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

@@ -4,7 +4,7 @@
 // It needs `npm ci` in `server/`, cargo and openssl.
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { get } from "node:https";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const directory = mkdtempSync(join(tmpdir(), "navette-e2e-"));
 const [key, certificate] = [join(directory, "key.pem"), join(directory, "certificate.pem")];
+/** The certificate itself, to trust it. */
+let authority;
 const setupCode = "end-to-end-setup-code";
 
 function run(command, args, options = {}) {
@@ -32,7 +34,7 @@ const freePort = () =>
 
 const isReady = (port) =>
   new Promise((resolve) => {
-    get({ host: "localhost", port, path: "/v1/health", ca: readFileSync(certificate) }, (response) => {
+    get({ host: "localhost", port, path: "/v1/health", ca: authority }, (response) => {
       response.resume();
       resolve(response.statusCode === 200);
     }).on("error", () => resolve(false));
@@ -41,15 +43,15 @@ const isReady = (port) =>
 function createCertificate() {
   const subject = ["-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"];
   const curve = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"];
-  const authority = ["-addext", "basicConstraints=critical,CA:FALSE"];
-  const files = ["-keyout", key, "-out", certificate];
-  const env = { ...process.env, MSYS_NO_PATHCONV: "1" };
-  const status = run(
+  const usage = ["-addext", "basicConstraints=critical,CA:FALSE"];
+  const { status, stdout } = spawnSync(
     "openssl",
-    ["req", "-x509", "-nodes", "-days", "2", ...curve, ...subject, ...authority, ...files],
-    { env },
+    ["req", "-x509", "-nodes", "-days", "2", ...curve, ...subject, ...usage, "-keyout", key],
+    { env: { ...process.env, MSYS_NO_PATHCONV: "1" }, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
   );
   if (status !== 0) throw new Error("openssl failed");
+  authority = stdout;
+  writeFileSync(certificate, authority);
 }
 
 /** Starts a relay that never served, does something with it, then stops it. */

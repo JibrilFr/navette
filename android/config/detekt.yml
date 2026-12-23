@@ -4,6 +4,12 @@ naming:
     # Composable functions are named like classes (PascalCase).
     ignoreAnnotated: ["Composable"]
 complexity:
+  CyclomaticComplexMethod:
+    # A `when` that only chooses between simple cases is easy to read.
+    ignoreSimpleWhenEntries: true
+  LongMethod:
+    # Compose functions describe a tree: what matters is that each one stays about one thing.
+    ignoreAnnotated: ["Composable"]
   LongParameterList:
     ignoreDefaultParameters: true
 style:
