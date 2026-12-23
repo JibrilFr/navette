@@ -203,8 +203,9 @@ fn connect_exchanges(model: &Model<'_>, session: &Arc<Session>) {
         });
     });
     on!(model, session, on_forget_all, |session| {
-        ask(&session, |app| {
-            app.forget_exchanges(None);
+        session.run(|session| {
+            session.app()?.forget_exchanges(None);
+            session.forget_pictures();
             Ok(())
         });
     });

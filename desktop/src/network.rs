@@ -97,6 +97,7 @@ impl Session {
 
     fn leave_now(self: &Arc<Self>) -> Result<()> {
         self.app()?.leave()?;
+        self.forget_pictures();
         // They were those of this network.
         let _ = self.secrets.delete(WORDS);
         Ok(())

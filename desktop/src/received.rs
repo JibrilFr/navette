@@ -70,6 +70,12 @@ impl Session {
         });
     }
 
+    /// What was received must not be seen anymore: the notifications that show it go away, and their pictures.
+    pub(crate) fn forget_pictures(&self) {
+        self.board.remove_pictures();
+        clean(&self.directory);
+    }
+
     /// Puts a picture that was received on the clipboard.
     fn copy_picture(self: &Arc<Self>, path: &Path) {
         if self.place_picture(path).is_none() {
@@ -137,7 +143,7 @@ fn open(path: &Path) {
     }
 }
 
-/// The notifications of the last time are gone, and their pictures with them.
+/// Erases the pictures of the notifications that are gone.
 pub(crate) fn clean(directory: &Path) {
     // There may be none.
     let _ = fs::remove_dir_all(directory.join(THUMBNAILS));

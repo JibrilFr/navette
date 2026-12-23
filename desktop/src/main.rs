@@ -133,6 +133,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     clipboard::erase_one_time();
     toast::clean();
     session.stop_preparing();
+    received::clean(&session.directory);
     Ok(())
 }
 
