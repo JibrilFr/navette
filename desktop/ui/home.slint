@@ -1,0 +1,164 @@
+import { Theme } from "theme.slint";
+import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Notice, Separator, Soft } from "components.slint";
+import { Device, DeviceKind, LinkStep, Model, Problem, Screen } from "model.slint";
+import { Texts } from "texts.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export global Kinds {
+    public pure function icon(kind: DeviceKind) -> image {
+        if (kind == DeviceKind.phone) { return @image-url("images/phone.svg"); }
+        if (kind == DeviceKind.tablet) { return @image-url("images/tablet.svg"); }
+        if (kind == DeviceKind.laptop) { return @image-url("images/laptop.svg"); }
+        if (kind == DeviceKind.desktop) { return @image-url("images/desktop.svg"); }
+        return @image-url("images/device.svg");
+    }
+    public pure function name(device: Device) -> string {
+        return device.name == "" ? @tr("Unnamed device") : device.name;
+    }
+    public pure function state(device: Device) -> string {
+        if (device.is-this) { return @tr("This device"); }
+        if (device.is-connected) {
+            return device.receives-copies && device.sends-copies ? @tr("Connected") : @tr("Connected, clipboard partly shared");
+        }
+        if (!device.receives-copies || !device.sends-copies) { return @tr("Clipboard partly shared"); }
+        return device.seen == "" ? @tr("Not connected") : @tr("Last seen: {}", device.seen);
+    }
+}
+
+component SmallLink inherits Clickable {
+    in property <string> text;
+    in property <image> icon;
+    label: text;
+    height: 40px;
+    border-radius: 12px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 9px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                width: 19px;
+                height: 19px;
+            }
+        }
+        Label {
+            text: root.text;
+            font-weight: 500;
+            wrap: no-wrap;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component HomeScreen inherits Rectangle {
+    VerticalLayout {
+        padding: 32px;
+        padding-top: 24px;
+        padding-bottom: 16px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            Label {
+                text: @tr("Your devices");
+                font-size: 18px;
+                font-weight: 600;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Soft {
+                text: Model.link == LinkStep.local ? @tr("On the local network") : @tr("Over the Internet");
+                vertical-alignment: center;
+                wrap: no-wrap;
+            }
+        }
+
+        ScrollView {
+            horizontal-scrollbar-policy: always-off;
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 14px;
+                for problem in Model.problems: Rectangle {
+                    Notice { text: Texts.problem(problem); }
+                    if problem == Problem.conflict: Clickable {
+                        label: Texts.problem(problem);
+                        border-radius: 16px;
+                        clicked => { Model.screen = Screen.recover; }
+                    }
+                }
+                Frame {
+                    for device in Model.devices: VerticalLayout {
+                        LinkRow {
+                            text: Kinds.name(device);
+                            detail: Kinds.state(device);
+                            is-connected: device.is-connected && !device.is-this;
+                            is-boxed: true;
+                            icon: Kinds.icon(device.kind);
+                            clicked => {
+                                Model.device = device;
+                                Model.problem = Problem.none;
+                                Model.screen = Screen.device;
+                            }
+                        }
+                        Separator { }
+                    }
+                    LinkRow {
+                        text: @tr("Add a device");
+                        icon: @image-url("images/add.svg");
+                        has-arrow: false;
+                        clicked => { Model.invite(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    MainButton {
+                        text: @tr("Send a file");
+                        icon: @image-url("images/file.svg");
+                        horizontal-stretch: 1;
+                        is-enabled: Model.devices.length > 1 && !Model.is-busy;
+                        clicked => { Model.pick-files(""); }
+                    }
+                    MainButton {
+                        text: Model.was-sent ? @tr("Sent") : @tr("Send my last copy");
+                        icon: Model.was-sent ? @image-url("images/check.svg") : @image-url("images/copy.svg");
+                        horizontal-stretch: 1;
+                        is-main: false;
+                        is-enabled: Model.devices.length > 1 && !Model.is-busy;
+                        clicked => { Model.send-clipboard(); }
+                    }
+                }
+                if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+                if Model.files-sent-to != "": Notice {
+                    text: Texts.sent-to(Model.files-sent-to);
+                    is-problem: false;
+                }
+                if Model.devices.length > 1 && Model.problem == Problem.none: Soft {
+                    text: @tr("What you copy here goes to your devices by itself. To send files, drop them on this window.");
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            spacing: 14px;
+            SmallLink {
+                text: @tr("Recent exchanges");
+                icon: @image-url("images/recent.svg");
+                clicked => {
+                    Model.problem = Problem.none;
+                    Model.screen = Screen.history;
+                }
+            }
+            SmallLink {
+                text: @tr("Settings");
+                icon: @image-url("images/settings.svg");
+                clicked => {
+                    Model.problem = Problem.none;
+                    Model.screen = Screen.settings;
+                }
+            }
+        }
+    }
+}

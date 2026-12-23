@@ -1,0 +1,389 @@
+// The pieces that every screen uses.
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component Label inherits Text {
+    color: Theme.ink;
+    font-size: 15px;
+    wrap: word-wrap;
+}
+
+export component Soft inherits Label {
+    color: Theme.soft;
+    font-size: 14px;
+}
+
+export component Icon inherits Image {
+    width: 24px;
+    height: 24px;
+    colorize: Theme.ink;
+}
+
+// Something to click, that also works with the keyboard and with a screen reader.
+export component Clickable inherits Rectangle {
+    in property <string> label;
+    in property <bool> is-enabled: true;
+    out property <bool> has-hover: touch.has-hover;
+    out property <bool> is-pressed: touch.pressed;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: is-enabled;
+    accessible-action-default => { root.clicked(); }
+
+    @children
+
+    // Lightens what is under the mouse.
+    Rectangle {
+        border-radius: root.border-radius;
+        background: Theme.ink;
+        opacity: !root.is-enabled ? 0 : touch.pressed ? 0.10 : touch.has-hover ? 0.05 : 0;
+        animate opacity { duration: 120ms; }
+    }
+
+    Rectangle {
+        visible: scope.has-focus;
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+
+    scope := FocusScope {
+        enabled: root.is-enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainButton inherits Clickable {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> is-main: true;
+
+    label: text;
+    height: 48px;
+    min-width: 120px;
+    border-radius: 16px;
+    background: !root.is-enabled ? Theme.hollow : root.is-main ? Theme.action : Theme.hollow;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        padding-left: 18px;
+        padding-right: 18px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                width: 20px;
+                height: 20px;
+                colorize: root.is-main && root.is-enabled ? Theme.on-action : Theme.ink;
+                opacity: root.is-enabled ? 1 : 0.5;
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: 16px;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+            color: root.is-main && root.is-enabled ? Theme.on-action : Theme.ink;
+            opacity: root.is-enabled ? 1 : 0.5;
+        }
+    }
+}
+
+// A white frame around rows.
+export component Frame inherits Rectangle {
+    background: Theme.surface;
+    border-radius: 22px;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+    VerticalLayout {
+        padding: 1px;
+        @children
+    }
+}
+
+export component Separator inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+// A row with an icon, that opens something.
+export component LinkRow inherits Clickable {
+    in property <string> text;
+    in property <string> detail;
+    in property <image> icon;
+    in property <bool> is-boxed: false;
+    in property <bool> is-connected: false;
+    in property <bool> has-arrow: true;
+
+    label: detail == "" ? text : text + ", " + detail;
+    min-height: 60px;
+
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 16px;
+        padding-right: 20px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 46px;
+                height: 46px;
+                border-radius: 15px;
+                background: root.is-boxed ? Theme.hollow : transparent;
+                Icon { source: root.icon; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Label {
+                text: root.text;
+                font-size: 16px;
+                font-weight: 500;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+            if root.detail != "": HorizontalLayout {
+                spacing: 7px;
+                if root.is-connected: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: Theme.connected;
+                    }
+                }
+                Soft {
+                    text: root.detail;
+                    horizontal-stretch: 1;
+                    color: root.is-connected ? Theme.connected : Theme.soft;
+                }
+            }
+        }
+        if root.has-arrow: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("images/next.svg");
+                width: 18px;
+                height: 18px;
+                colorize: Theme.soft;
+            }
+        }
+    }
+}
+
+export component IconButton inherits Clickable {
+    in property <image> icon;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    Icon {
+        source: root.icon;
+        width: 20px;
+        height: 20px;
+    }
+}
+
+export component SwitchRow inherits Clickable {
+    in property <string> text;
+    in property <string> detail;
+    in property <bool> is-on;
+
+    label: text;
+    accessible-role: switch;
+    accessible-description: detail;
+    accessible-checkable: true;
+    accessible-checked: is-on;
+    min-height: 64px;
+
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                text: root.text;
+                font-weight: 500;
+            }
+            if root.detail != "": Soft { text: root.detail; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 46px;
+                height: 26px;
+                border-radius: 13px;
+                background: root.is-on ? Theme.action : Theme.hollow;
+                border-width: root.is-on ? 0px : 2px;
+                border-color: Theme.soft;
+                Rectangle {
+                    x: root.is-on ? parent.width - 22px : 5px;
+                    width: root.is-on ? 18px : 14px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: root.is-on ? Theme.on-action : Theme.soft;
+                    animate x, width { duration: 160ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+}
+
+export component CheckRow inherits Clickable {
+    in property <string> text;
+    in property <string> detail;
+    in property <bool> is-checked;
+
+    label: text;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: is-checked;
+    min-height: 48px;
+
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 7px;
+                background: root.is-checked ? Theme.action : transparent;
+                border-width: root.is-checked ? 0px : 2px;
+                border-color: Theme.soft;
+                if root.is-checked: Icon {
+                    source: @image-url("images/check.svg");
+                    width: 16px;
+                    height: 16px;
+                    colorize: Theme.on-action;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label { text: root.text; }
+            if root.detail != "": Soft { text: root.detail; }
+        }
+    }
+}
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> is-multiline: false;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+    spacing: 6px;
+
+    Soft { text: root.label; }
+    Rectangle {
+        height: root.is-multiline ? 84px : 46px;
+        border-radius: 14px;
+        background: Theme.surface;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.ink : Theme.soft;
+        clip: true;
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { input.focus(); }
+        }
+        input := TextInput {
+            x: 14px;
+            y: root.is-multiline ? 10px : 0;
+            width: parent.width - 28px;
+            height: parent.height - (root.is-multiline ? 20px : 0px);
+            vertical-alignment: root.is-multiline ? top : center;
+            single-line: !root.is-multiline;
+            wrap: root.is-multiline ? word-wrap : no-wrap;
+            color: Theme.ink;
+            font-size: 15px;
+            selection-background-color: Theme.soft;
+            selection-foreground-color: Theme.background;
+            accessible-label: root.label;
+            accepted => { root.accepted(); }
+        }
+    }
+}
+
+// A message that stands out, which can sometimes be clicked.
+export component Notice inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-problem: true;
+    border-radius: 16px;
+    background: Theme.hollow;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+    VerticalLayout {
+        padding: 14px;
+        Label {
+            text: root.text;
+            color: root.is-problem ? Theme.problem : Theme.ink;
+        }
+    }
+}
+
+// A screen with a title, that scrolls.
+export component Page inherits Rectangle {
+    in property <string> title;
+    in property <bool> has-back: true;
+    callback back();
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 20px;
+            padding-left: root.has-back ? 20px : 32px;
+            padding-bottom: 10px;
+            spacing: 8px;
+            if root.has-back: IconButton {
+                label: @tr("Back");
+                icon: @image-url("images/back.svg");
+                clicked => { root.back(); }
+            }
+            Label {
+                text: root.title;
+                font-size: 24px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                accessible-role: AccessibleRole.text;
+            }
+        }
+        ScrollView {
+            horizontal-scrollbar-policy: always-off;
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding: 32px;
+                padding-top: 6px;
+                spacing: 16px;
+                @children
+            }
+        }
+    }
+}

@@ -52,7 +52,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked
       - run: cargo doc --workspace --no-deps --locked
 
-  # The core and the bridge are tested on Linux and Windows; the Windows app is built on Windows.
+  # The core and the bridge are tested on Linux and Windows; the Windows app is tested on Windows.
   rust-test:
     name: Rust tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -71,7 +71,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: node core/tests/vectors/check.mjs
       - if: runner.os == 'Windows'
-        run: cargo build -p navette-desktop --locked
+        run: cargo test -p navette-desktop --locked
 
   # Known vulnerabilities, licenses and sources of every Rust dependency (deny.toml).
   rust-dependencies:

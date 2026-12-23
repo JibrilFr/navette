@@ -1,0 +1,81 @@
+// The sky and the shuttle, on the left of the window.
+import { Theme } from "theme.slint";
+import { LinkStep, Model } from "model.slint";
+
+export component Sky inherits Rectangle {
+    // The shuttle rests when no device is connected.
+    in property <bool> is-flying;
+    in property <string> headline;
+    clip: true;
+    background: @linear-gradient(37deg, Theme.sky-low 0%, Theme.sky-middle 50%, Theme.sky-high 100%);
+
+    Rectangle {
+        x: -root.width * 0.55;
+        y: root.height - self.height * 0.62;
+        width: root.width * 1.7;
+        height: self.width;
+        background: @radial-gradient(circle, Theme.glow.transparentize(0.15) 0%, Theme.glow.transparentize(1) 70%);
+    }
+
+    for star in [
+        { x: 0.12, y: 0.30, size: 2px }, { x: 0.82, y: 0.26, size: 3px }, { x: 0.50, y: 0.33, size: 2px },
+        { x: 0.93, y: 0.38, size: 2px }, { x: 0.20, y: 0.44, size: 2px }, { x: 0.90, y: 0.58, size: 2px },
+        { x: 0.42, y: 0.38, size: 2px }, { x: 0.70, y: 0.70, size: 2px },
+    ]: Rectangle {
+        x: root.width * star.x;
+        y: root.height * star.y;
+        width: star.size;
+        height: star.size;
+        border-radius: star.size / 2;
+        background: #FFFFFF;
+        opacity: 0.8;
+    }
+
+    property <length> lift: is-flying ? 0px : 46px;
+    animate lift { duration: 900ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    Path {
+        x: 0;
+        y: root.lift;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        fill: @linear-gradient(42deg, Theme.glow.transparentize(1) 0%, Theme.glow 60%, #FFF3CF 100%);
+        opacity: root.is-flying ? 0.9 : 0;
+        animate opacity { duration: 600ms; }
+        MoveTo { x: shuttle.x / 1px + 62; y: shuttle.y / 1px - root.lift / 1px + 130; }
+        LineTo { x: shuttle.x / 1px + 92; y: shuttle.y / 1px - root.lift / 1px + 160; }
+        LineTo { x: -20; y: shuttle.y / 1px - root.lift / 1px + 280; }
+        LineTo { x: -20; y: shuttle.y / 1px - root.lift / 1px + 236; }
+        Close { }
+    }
+
+    shuttle := Image {
+        x: (root.width - self.width) / 2 + 24px;
+        y: root.height * 0.36 + root.lift;
+        width: 224px;
+        height: 224px;
+        source: @image-url("images/shuttle.svg");
+    }
+
+    VerticalLayout {
+        alignment: start;
+        padding: 28px;
+        spacing: 10px;
+        Text {
+            text: "Navette";
+            color: #FFFFFF;
+            font-size: 18px;
+            font-weight: 500;
+        }
+        Text {
+            text: root.headline;
+            color: #FFFFFF;
+            font-size: 32px;
+            font-weight: 600;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+        }
+    }
+}

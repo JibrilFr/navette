@@ -13,6 +13,13 @@ name = "navette"
 path = "src/main.rs"
 
 [dependencies]
+dirs = "6"
+getrandom.workspace = true
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+jiff = "1.1"
+navette-client.workspace = true
+navette-core.workspace = true
+rfd = "0.18"
 # Skia renderer: on Windows it draws with Direct3D, measured as the smoothest option (see docs/adr, to come).
 slint = { version = "1.19.1", default-features = false, features = [
   "std",
@@ -20,10 +27,26 @@ slint = { version = "1.19.1", default-features = false, features = [
   "backend-winit",
   "renderer-skia",
   "accessibility",
+  "system-tray",
+  # The files dropped on the window: Slint does not give them yet.
+  "unstable-winit-030",
 ] }
+sys-locale = "0.3"
+tokio = { version = "1.55", default-features = false, features = ["io-util", "net", "rt", "time"] }
+zeroize.workspace = true
+
+# Windows only. All of them have a safe interface: this crate has no `unsafe` of its own.
+clipboard-win = { version = "5.5", features = ["monitor", "std"] }
+tauri-winrt-notification = "0.8"
+windows-dpapi = "0.2"
+windows-registry = "0.101"
+
+[dev-dependencies]
+tempfile = "3"
 
 [build-dependencies]
 slint-build = "1.19.1"
+winresource = "0.1"
 
 [lints]
 workspace = true

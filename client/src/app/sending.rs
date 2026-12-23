@@ -39,6 +39,15 @@ impl App {
         self.send_copy(content, is_sensitive, false)
     }
 
+    /// Something that Navette does not send by itself was put on the clipboard: older copies must not replace it.
+    ///
+    /// # Errors
+    /// If there is no network.
+    pub fn clipboard_changed(&self) -> Result<()> {
+        self.inner.shared().placed = None;
+        self.inner.send(|_, engine, clock| engine.copied_here(clock))
+    }
+
     /// Sends the clipboard because the person asked, even if it was already sent.
     ///
     /// # Errors
@@ -82,7 +91,8 @@ impl App {
     pub fn send_text(&self, text: String, devices: &[String]) -> Result<()> {
         let devices = devices.iter().map(|device| device_id(device)).collect::<Result<Vec<_>>>()?;
         let content = ExchangeContent::Text(text);
-        let description = Description::new(Kind::Text);
+        let one_time = is_code(&content);
+        let description = Description { one_time, ..Description::new(Kind::Text) };
         let names = self.names(&devices);
         let kind = ExchangeKind::of(&content, false);
         let (sent, content) = self.inner.run(move |engine, clock| {
@@ -91,7 +101,9 @@ impl App {
         if sent.items.is_empty() {
             return Err(Failure::NoRecipient);
         }
-        self.record(Exchange::new(self.inner.now(), true, names, kind), Some(&content));
+        if !one_time {
+            self.record(Exchange::new(self.inner.now(), true, names, kind), Some(&content));
+        }
         Ok(())
     }
 

@@ -1,0 +1,47 @@
+// Texts that depend on a value, or that the Rust side needs.
+import { Problem } from "model.slint";
+
+export global Texts {
+    public pure function problem(problem: Problem) -> string {
+        if (problem == Problem.unreachable) { return @tr("The relay cannot be reached. Check the connection and the address."); }
+        if (problem == Problem.not-a-relay) { return @tr("There is no Navette relay at this address."); }
+        if (problem == Problem.invalid-address) { return @tr("This address is not valid."); }
+        if (problem == Problem.no-setup-code) { return @tr("The relay has no setup code. Add SETUP_CODE on Cloudflare."); }
+        if (problem == Problem.not-set-up) { return @tr("This relay does not serve any network yet."); }
+        if (problem == Problem.refused) { return @tr("The relay refused. Check the setup code, and that the relay is not already used."); }
+        if (problem == Problem.removed) { return @tr("This device was removed from the network. Leave the network in the settings, then join it again."); }
+        if (problem == Problem.busy) { return @tr("The relay is not available for now. Try again later."); }
+        if (problem == Problem.other-device-left) { return @tr("The devices were not linked."); }
+        if (problem == Problem.invalid-code) { return @tr("This code is not valid."); }
+        if (problem == Problem.expired-code) { return @tr("This code has expired. Show a new one."); }
+        if (problem == Problem.invalid-words) { return @tr("These are not the words of this network."); }
+        if (problem == Problem.invalid-name) { return @tr("The name must have 1 to 64 characters."); }
+        if (problem == Problem.too-large) { return @tr("It is too large: 100 MB at most."); }
+        if (problem == Problem.too-many-items) { return @tr("Too many items are already waiting."); }
+        if (problem == Problem.no-recipient) { return @tr("No device can receive it."); }
+        if (problem == Problem.no-network) { return @tr("First link this device in Navette."); }
+        if (problem == Problem.not-found) { return @tr("It is not there anymore."); }
+        if (problem == Problem.not-allowed) { return @tr("This is not possible now."); }
+        if (problem == Problem.storage) { return @tr("Navette cannot save its data. Check the free space."); }
+        if (problem == Problem.conflict) { return @tr("Two devices removed each other. Click to settle it with your recovery words."); }
+        if (problem == Problem.wrong-recovery-key) { return @tr("The relay was taken over with other recovery words."); }
+        if (problem == Problem.relay-full) { return @tr("The relay is full. It will work again when your devices come back."); }
+        if (problem == Problem.needs-update) { return @tr("Another device has a newer version: update Navette."); }
+        if (problem == Problem.nothing-to-send) { return @tr("There is nothing to send."); }
+        if (problem == Problem.file-not-read) { return @tr("A file could not be read. Folders cannot be sent."); }
+        if (problem == Problem.none) { return ""; }
+        return @tr("Something unexpected happened.");
+    }
+
+    public pure function file-from(device: string) -> string { return @tr("File from {}", device); }
+    public pure function copy-from(device: string) -> string { return @tr("Copied from {}", device); }
+    public pure function file-not-saved() -> string { return @tr("A file could not be saved"); }
+    public pure function not-delivered() -> string { return @tr("Something could not reach all your devices"); }
+    public pure function menu-entry() -> string { return @tr("Send with Navette"); }
+    public pure function recovery-note(relay: string, words: string) -> string {
+        return @tr("Navette relay: {}", relay) + "\n" + @tr("Recovery words: {}", words);
+    }
+    public pure function sent-to(device: string) -> string { return @tr("Sent to {}", device); }
+    public pure function copy-sent() -> string { return @tr("Your copy was sent"); }
+    public pure function not-copied() -> string { return @tr("A copy that arrived could not be put on the clipboard"); }
+}

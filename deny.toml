@@ -5,12 +5,18 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+# Slint needs chrono, which has no known vulnerability but is not maintained anymore. To remove once Slint replaces it.
+ignore = [{ id = "RUSTSEC-2026-0543", reason = "only used by Slint, unmaintained but not vulnerable" }]
 
 [licenses]
 version = 2
 confidence-threshold = 0.9
 # The list of certificate authorities of Mozilla is data, not code: its license lets anyone share it.
-exceptions = [{ allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" }]
+# The Unlicense gives a work to the public domain: ksni is the Linux part of the icon that Slint puts near the clock.
+exceptions = [
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+  { allow = ["Unlicense"], crate = "ksni" },
+]
 # Licenses compatible with GPL-3.0-or-later.
 allow = [
   "GPL-3.0-or-later",

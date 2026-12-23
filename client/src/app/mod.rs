@@ -27,7 +27,7 @@ use navette_core::id::{DeviceId, ItemId};
 use navette_core::recovery::{RecoveryKeys, RecoveryWords};
 use navette_core::relay_url::RelayUrl;
 use qrcodegen::{QrCode, QrCodeEcc};
-use rustls::pki_types::CertificateDer;
+pub use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject as _;
 use state::Seen;
 use std::path::PathBuf;
