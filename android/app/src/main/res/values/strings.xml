@@ -267,6 +267,11 @@
         <item quantity="one">%1$d file received</item>
         <item quantity="other">%1$d files received</item>
     </plurals>
+    <string name="channel_photos">Requested photos</string>
+    <string name="photo_asked">%1$s asks for a photo</string>
+    <string name="take_photo">Take the photo</string>
+    <string name="photo_no_right">Allow the camera so that Navette can take the photo</string>
+    <string name="photo_no_app">No app can take a photo</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
         <item>Star</item>

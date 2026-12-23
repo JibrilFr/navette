@@ -95,4 +95,9 @@ class Answers(
 
     private fun wantsReason(right: Right) =
         right.permission != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, right.permission)
+
+    companion object {
+        /** In milliseconds. Nobody reads and answers a question so fast. */
+        const val INSTANT = 300L
+    }
 }

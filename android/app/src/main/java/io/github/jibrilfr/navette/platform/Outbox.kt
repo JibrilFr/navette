@@ -5,13 +5,18 @@ import android.net.Uri
 import android.system.ErrnoException
 import android.system.OsConstants
 import android.util.Log
+import android.widget.Toast
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.Failure
 import io.github.jibrilfr.navette.core.OutgoingFile
+import io.github.jibrilfr.navette.nameOf
+import io.github.jibrilfr.navette.outcome
 import io.github.jibrilfr.navette.ui.message
 import io.github.jibrilfr.navette.ui.names
+import io.github.jibrilfr.navette.ui.read
+import io.github.jibrilfr.navette.ui.sentence
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +24,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.io.IOException
 import kotlin.time.Duration
 
@@ -39,7 +45,8 @@ class Outbox(
     ): Deferred<Departure> {
         val opened = withContext(Dispatchers.IO) { OutgoingFiles.open(app, files) }
         return session.scope.async(Dispatchers.IO) {
-            opened.fold(Departure()) { sum, file -> sum + sendOne(file, devices) }
+            val names = devices.map(Device::name)
+            opened.fold(Departure()) { sum, file -> sum + sendOne(file.name, names) { copyAndSend(file, devices) } }
         }
     }
 
@@ -62,6 +69,27 @@ class Outbox(
         return departure
     }
 
+    /** Sends a photo to the computer that asked for it, then erases it: this app keeps none. */
+    fun sendPhoto(
+        photo: File,
+        device: String,
+    ) {
+        session.scope.launch(Dispatchers.IO) {
+            val names = listOf(session.nameOf(device))
+            val departure =
+                sendOne(photo.name, names) {
+                    try {
+                        depart(OutgoingFile(photo.path, photo.name, "image/jpeg"), listOf(device), names)
+                    } finally {
+                        photo.delete()
+                    }
+                }
+            if (departure.unsent.isNotEmpty()) ProblemNotifications.notSent(app, departure.unsent)
+            val said = session.outcome(departure.exchanges).sentence()?.let(app.resources::read) ?: return@launch
+            withContext(Dispatchers.Main) { Toast.makeText(app, said, Toast.LENGTH_LONG).show() }
+        }
+    }
+
     /** Stops a transfer, wherever it is. */
     suspend fun cancel(transfer: String) {
         if (copies.stop(transfer)) return
@@ -78,12 +106,13 @@ class Outbox(
     }
 
     private suspend fun sendOne(
-        file: OutgoingFiles.Opened,
-        devices: List<Device>,
+        name: String,
+        devices: List<String>,
+        leave: suspend () -> Departure,
     ): Departure {
-        val unsent = { reason: Int -> Departure(unsent = listOf(Unsent(file.name, devices.map(Device::name), reason))) }
+        val unsent = { reason: Int -> Departure(unsent = listOf(Unsent(name, devices, reason))) }
         return try {
-            copyAndSend(file, devices)
+            leave()
         } catch (failure: Failure) {
             unsent(failure.message())
         } catch (problem: IOException) {
@@ -112,11 +141,19 @@ class Outbox(
                     copies.copy(file, app.resources.names(names), from, to, limit + 1)
                 }
             }
-            val sent = session.ask { it.sendFiles(listOf(OutgoingFile(copy.path, file.name, file.type)), ids) }
-            return Departure(sent.exchanges, sent.failed.map { Unsent(it.name, names, it.failure.message()) })
+            return depart(OutgoingFile(copy.path, file.name, file.type), ids, names)
         } finally {
             copy.delete()
         }
+    }
+
+    private suspend fun depart(
+        file: OutgoingFile,
+        devices: List<String>,
+        names: List<String>,
+    ): Departure {
+        val sent = session.ask { it.sendFiles(listOf(file), devices) }
+        return Departure(sent.exchanges, sent.failed.map { Unsent(it.name, names, it.failure.message()) })
     }
 }
 

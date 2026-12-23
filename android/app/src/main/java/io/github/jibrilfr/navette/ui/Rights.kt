@@ -67,7 +67,7 @@ class Rights(
     internal fun answered() {
         val current = asked ?: return
         asked = null
-        wasInstant = SystemClock.elapsedRealtime() - current.time < INSTANT
+        wasInstant = SystemClock.elapsedRealtime() - current.time < Answers.INSTANT
         answers.answered(current.right, wasInstant)
         check()
         current.answer.complete(isGranted(current.right))
@@ -88,11 +88,6 @@ class Rights(
         val time: Long,
     ) {
         val answer = CompletableDeferred<Boolean>()
-    }
-
-    private companion object {
-        /** Nobody reads and answers a question so fast. */
-        const val INSTANT = 300L
     }
 }
 

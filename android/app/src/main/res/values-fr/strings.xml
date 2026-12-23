@@ -270,6 +270,11 @@
         <item quantity="many">%1$d fichiers reçus</item>
         <item quantity="other">%1$d fichiers reçus</item>
     </plurals>
+    <string name="channel_photos">Photos demandées</string>
+    <string name="photo_asked">%1$s attend une photo</string>
+    <string name="take_photo">Prendre la photo</string>
+    <string name="photo_no_right">Autorise l’appareil photo pour que Navette prenne la photo</string>
+    <string name="photo_no_app">Aucune appli ne peut prendre de photo</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
         <item>Étoile</item>

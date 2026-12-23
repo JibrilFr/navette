@@ -1,0 +1,64 @@
+package io.github.jibrilfr.navette.platform
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.app.NotificationCompat
+import androidx.core.content.FileProvider
+import androidx.core.net.toUri
+import io.github.jibrilfr.navette.R
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+/** The photos that a computer asks for. Nothing is taken unless the person does it. */
+object Photos {
+    private const val PHOTO_ID = 11
+
+    /** In milliseconds. Later, nobody waits for it anymore. */
+    private const val WAITED = 10 * 60 * 1000L
+
+    fun asked(
+        context: Context,
+        device: String,
+        name: String,
+    ) {
+        val from = name.ifEmpty { context.getString(R.string.device_without_name) }
+        val intent = PhotoActivity.intent(context, device)
+        val take = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        val notification =
+            Notifications
+                .builder(context, Notifications.PHOTOS)
+                .setContentTitle(context.getString(R.string.photo_asked, from))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(take)
+                .setTimeoutAfter(WAITED)
+                .addAction(NotificationCompat.Action(0, context.getString(R.string.take_photo), take))
+        Notifications.show(context, PHOTO_ID, notification, tag = device)
+    }
+
+    /** Until then, the notification stays: the person may first have to allow the camera. */
+    fun answered(
+        context: Context,
+        device: String,
+    ) = Notifications.hide(context, PHOTO_ID, device)
+
+    /** Where the camera app writes the next photo. One is taken at a time: what was left before is erased. */
+    fun next(context: Context): File {
+        val directory = File(context.cacheDir, "photos")
+        directory.deleteRecursively()
+        directory.mkdirs()
+        val now = DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss").format(LocalDateTime.now())
+        return File(directory, "Photo $now.jpg")
+    }
+
+    fun addressOf(
+        context: Context,
+        photo: File,
+    ): Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
+
+    internal fun dataOf(device: String) = "navette:$device".toUri()
+
+    internal fun deviceIn(intent: Intent) = intent.data?.schemeSpecificPart
+}

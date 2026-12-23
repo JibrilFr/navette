@@ -26,6 +26,7 @@ object Notifications {
     const val CONNECTION = "connection"
     const val FILES = "files"
     const val LINKS = "links"
+    const val PHOTOS = "photos"
     const val PROBLEMS = "problems"
     const val TRANSFERS = "on-the-way"
     const val CONNECTION_ID = 1
@@ -45,6 +46,8 @@ object Notifications {
                 channel(context, FILES, R.string.channel_files, NotificationManager.IMPORTANCE_DEFAULT),
                 transfers,
                 channel(context, LINKS, R.string.channel_links, NotificationManager.IMPORTANCE_DEFAULT),
+                // The person has just asked for it on the computer: they look for it now.
+                channel(context, PHOTOS, R.string.channel_photos, NotificationManager.IMPORTANCE_HIGH),
                 channel(context, PROBLEMS, R.string.channel_problems, NotificationManager.IMPORTANCE_DEFAULT),
                 RingingNotification.channel(context),
             ),

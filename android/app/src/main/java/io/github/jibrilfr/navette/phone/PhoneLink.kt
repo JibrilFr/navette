@@ -9,6 +9,8 @@ import io.github.jibrilfr.navette.core.Failure
 import io.github.jibrilfr.navette.core.Message
 import io.github.jibrilfr.navette.core.Ringing
 import io.github.jibrilfr.navette.devices
+import io.github.jibrilfr.navette.nameOf
+import io.github.jibrilfr.navette.platform.Photos
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -99,6 +101,7 @@ class PhoneLink(
                 is Message.Ring -> ring(device, message.isOn)
                 is Message.Reply -> reply(device, message)
                 is Message.MuteApp -> mute(message.app)
+                Message.AskPhoto -> Photos.asked(app, device, session.nameOf(device))
                 else -> Unit
             }
         } catch (problem: RuntimeException) {
