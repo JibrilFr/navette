@@ -52,6 +52,9 @@ export global Model {
     in property <[Problem]> problems;
     in property <[Exchange]> exchanges;
     in-out property <Device> device;
+    // The phone that rings to be found, and the one that may not ring.
+    in-out property <string> ringing-device;
+    in-out property <string> silent-device;
 
     in property <PairingStep> pairing;
     in property <Problem> pairing-problem;
@@ -94,6 +97,7 @@ export global Model {
     callback rename(string, string);
     callback remove(string);
     callback share(string, bool, bool);
+    callback ring(string, bool);
     callback send-clipboard();
     callback pick-files(string);
     callback send-files-to(string);

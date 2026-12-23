@@ -2,15 +2,18 @@
 
 use crate::clipboard::{self, Clip, Privacy, TripleCopy};
 use crate::instance::Order;
+use crate::phone::Phones;
 use crate::secrets::DpapiStore;
 use crate::ui::{MainWindow, Model, Problem, Screen};
 use crate::{downloads, integration, notify, show};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{
-    App, Config, Exchange, ExchangeContent, ExchangeKind, IncomingFile, OutgoingFile, Platform, ReceivedCopy, State,
+    App, Config, Exchange, ExchangeContent, ExchangeKind, IncomingFile, OutgoingFile, Platform, ReceivedCopy,
+    ReceivedMessage, State,
 };
 use navette_client::engine::Clock;
 use navette_client::storage::SecretStore;
+use navette_core::message::Message;
 use navette_core::words::Language;
 use slint::{ComponentHandle as _, Weak};
 use std::fs::{File, Metadata};
@@ -41,6 +44,8 @@ enum Event {
 struct Desktop {
     started: Instant,
     events: Sender<Event>,
+    /// Apart from the others: pausing a player can take long.
+    messages: Sender<ReceivedMessage>,
 }
 
 impl Platform for Desktop {
@@ -63,6 +68,10 @@ impl Platform for Desktop {
         let _ = self.events.send(Event::File(file));
     }
 
+    fn message(&self, message: ReceivedMessage) {
+        let _ = self.messages.send(message);
+    }
+
     fn not_delivered(&self) {
         let _ = self.events.send(Event::NotDelivered);
     }
@@ -79,6 +88,7 @@ pub(crate) struct Session {
     waiting: Mutex<Vec<PathBuf>>,
     /// What was asked before the core is open.
     early: Mutex<Option<Vec<Order>>>,
+    pub(crate) phones: Phones,
 }
 
 /// What the window shows. The dates are written differently the next day.
@@ -105,6 +115,7 @@ impl Session {
             shown: Mutex::default(),
             waiting: Mutex::default(),
             early: Mutex::new(Some(Vec::new())),
+            phones: Phones::default(),
         }))
     }
 
@@ -115,11 +126,12 @@ impl Session {
             // If Navette crashed, it could not do it in time.
             clipboard::erase_one_time();
             let (events, receiver) = channel();
+            let (messages, waiting) = channel();
             let secrets: Arc<dyn SecretStore> = this.secrets.clone();
             let config = Config {
                 directory,
                 secrets,
-                platform: Arc::new(Desktop { started: Instant::now(), events }),
+                platform: Arc::new(Desktop { started: Instant::now(), events, messages }),
                 keep_alive: KEEP_ALIVE,
                 local_network: true,
                 extra_certificates: test_certificate(),
@@ -143,6 +155,12 @@ impl Session {
             thread::spawn(move || watcher.watch_clipboard());
             let sleeper = Arc::clone(&this);
             thread::spawn(move || sleeper.watch_sleep());
+            let phones = Arc::clone(&this);
+            thread::spawn(move || {
+                for message in waiting {
+                    phones.phones.receive(&phones, message);
+                }
+            });
             this.follow(&receiver);
         });
     }
@@ -532,6 +550,19 @@ impl Session {
                 session.on_window(move |window| show::pairing_failed(window, problem));
             }
             result
+        });
+    }
+
+    /// Makes a phone ring to find it, or stops it. It answers with a message.
+    pub(crate) fn ring(self: &Arc<Self>, device: String, is_on: bool) {
+        self.on_window(|window| window.global::<Model>().set_silent_device("".into()));
+        self.run(move |session| {
+            let result = session.app()?.send_message(Message::Ring { is_on }, &device);
+            if !is_on {
+                // It stops by itself after a minute, even if it was not reached.
+                session.on_window(|window| window.global::<Model>().set_ringing_device("".into()));
+            }
+            Ok(result?)
         });
     }
 

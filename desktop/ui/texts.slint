@@ -43,6 +43,11 @@ export global Texts {
         return @tr("Navette relay: {}", relay) + "\n" + @tr("Recovery words: {}", words);
     }
     public pure function sent-to(device: string) -> string { return @tr("Sent to {}", device); }
+    public pure function app-on(app: string, device: string) -> string { return app + " · " + device; }
+    public pure function reply() -> string { return @tr("Reply"); }
+    public pure function send() -> string { return @tr("Send"); }
+    public pure function mute-app(app: string) -> string { return @tr("Do not show {} anymore", app); }
+    public pure function phone-not-reached() -> string { return @tr("The phone could not be reached"); }
     public pure function copy-sent() -> string { return @tr("Your copy was sent"); }
     public pure function not-copied() -> string { return @tr("A copy that arrived could not be put on the clipboard"); }
 }

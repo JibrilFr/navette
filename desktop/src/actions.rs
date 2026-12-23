@@ -136,6 +136,7 @@ fn connect_devices(model: &Model<'_>, session: &Arc<Session>) {
             app.share_clipboard(from, to, is_shared)
         });
     });
+    on!(model, session, on_ring, |session, device, is_on| session.ring(device.into(), is_on));
     on!(model, session, on_send_clipboard, |session| session.send_clipboard());
     on!(model, session, on_pick_files, |session, device| {
         session.pick_files(Some(String::from(device)).filter(|device| !device.is_empty()));
