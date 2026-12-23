@@ -53,7 +53,7 @@ class ShareActivity : ComponentActivity() {
         if (failed.isNotEmpty()) {
             sharing = Sharing.Failed(failed)
         } else if (savedInstanceState?.getBoolean(SENDING) == true) {
-            // The screen was turned meanwhile: it is sent only once, and a message tells the result.
+            // The screen was turned, or Android stopped the app: it is sent only once, and a message tells the result.
             finish()
             return
         }

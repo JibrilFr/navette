@@ -94,6 +94,7 @@ class Session(
         }
 
     fun start() {
+        outbox.tellInterrupted()
         scope.launch(Dispatchers.IO) { open() }
         // One at a time, in the order they arrived: the last one must stay on the clipboard.
         scope.launch {

@@ -227,6 +227,7 @@
     <string name="sending_goes_on">L’envoi continue en arrière-plan</string>
     <string name="file_not_sent">%1$s n’est pas parti vers %2$s</string>
     <string name="file_unreadable">Android n’a pas réussi à le lire.</string>
+    <string name="file_interrupted">Android a arrêté Navette avant son départ. Envoie-le à nouveau.</string>
     <string name="close">Fermer</string>
     <string name="clipboard_not_shared">Le presse-papier n’est pas partagé</string>
     <string name="clipboard_not_shared_help">Le presse-papier n’est pas partagé. Change-le sur la page d’un appareil</string>

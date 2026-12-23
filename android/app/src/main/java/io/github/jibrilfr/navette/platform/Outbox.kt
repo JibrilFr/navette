@@ -18,6 +18,7 @@ import io.github.jibrilfr.navette.ui.names
 import io.github.jibrilfr.navette.ui.read
 import io.github.jibrilfr.navette.ui.sentence
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -34,6 +35,10 @@ class Outbox(
     private val session: Session,
 ) {
     val copies = Copies()
+    private val unfinished = Unfinished(File(app.noBackupFilesDir, "unfinished"))
+
+    /** Says which files did not leave before Android stopped the app. It comes first when the app starts. */
+    fun tellInterrupted() = ProblemNotifications.notSent(app, unfinished.take())
 
     /**
      * Sends these files. They are opened before this returns: Android can then take back the right to read them.
@@ -43,11 +48,50 @@ class Outbox(
         files: List<Uri>,
         devices: List<Device>,
     ): Deferred<Departure> {
-        val opened = withContext(Dispatchers.IO) { OutgoingFiles.open(app, files) }
-        return session.scope.async(Dispatchers.IO) {
-            val names = devices.map(Device::name)
-            opened.fold(Departure()) { sum, file -> sum + sendOne(file.name, names) { copyAndSend(file, devices) } }
+        val isOpened = CompletableDeferred<Unit>()
+        val sending =
+            session.scope.async(Dispatchers.IO) {
+                val waiting =
+                    try {
+                        open(files, devices.map(Device::name))
+                    } finally {
+                        isOpened.complete(Unit)
+                    }
+                sendAll(waiting, devices)
+            }
+        try {
+            isOpened.await()
+        } catch (left: CancellationException) {
+            tellLater(sending)
+            throw left
         }
+        return sending
+    }
+
+    /** All of them are noted first: opening a file can take long, if it is not on the phone. */
+    private fun open(
+        files: List<Uri>,
+        devices: List<String>,
+    ): List<Waiting> =
+        files
+            .map { OutgoingFiles.describe(app, it) }
+            .map { it to unfinished.note(it.name, devices) }
+            .map { (file, noted) -> Waiting(OutgoingFiles.open(app, file), noted) }
+
+    private suspend fun sendAll(
+        waiting: List<Waiting>,
+        devices: List<Device>,
+    ): Departure {
+        val names = devices.map(Device::name)
+        val departure =
+            waiting.fold(Departure()) { sum, (file, noted) ->
+                val one = sendOne(file.name, names) { copyAndSend(file, devices) }
+                // What did not leave is only told at the end.
+                if (one.unsent.isEmpty()) unfinished.forget(noted)
+                sum + one
+            }
+        waiting.forEach { unfinished.forget(it.noted) }
+        return departure
     }
 
     /**
@@ -76,6 +120,7 @@ class Outbox(
     ) {
         session.scope.launch(Dispatchers.IO) {
             val names = listOf(session.nameOf(device))
+            val noted = unfinished.note(photo.name, names)
             val departure =
                 sendOne(photo.name, names) {
                     try {
@@ -84,6 +129,7 @@ class Outbox(
                         photo.delete()
                     }
                 }
+            unfinished.forget(noted)
             if (departure.unsent.isNotEmpty()) ProblemNotifications.notSent(app, departure.unsent)
             val said = session.outcome(departure.exchanges).sentence()?.let(app.resources::read) ?: return@launch
             withContext(Dispatchers.Main) { Toast.makeText(app, said, Toast.LENGTH_LONG).show() }
@@ -155,6 +201,12 @@ class Outbox(
         val sent = session.ask { it.sendFiles(listOf(file), devices) }
         return Departure(sent.exchanges, sent.failed.map { Unsent(it.name, names, it.failure.message()) })
     }
+
+    /** A file that did not leave yet, and where that is [noted]. */
+    private data class Waiting(
+        val file: OutgoingFiles.Opened,
+        val noted: File?,
+    )
 }
 
 internal fun IOException.isStorageFull() = (cause as? ErrnoException)?.errno == OsConstants.ENOSPC

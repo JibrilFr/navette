@@ -9,6 +9,13 @@ import java.io.InputStream
 
 /** Files that another app shares. The core needs a path, so each one is copied, sent, then erased. */
 object OutgoingFiles {
+    /** What another app says of a file. */
+    class Described(
+        val uri: Uri,
+        val name: String,
+        val length: Long? = null,
+    )
+
     /** A file that was opened: it can still be read once the activity that received it is closed. */
     class Opened(
         val name: String,
@@ -19,17 +26,23 @@ object OutgoingFiles {
         val input: InputStream? = null,
     )
 
+    fun describe(
+        context: Context,
+        uri: Uri,
+    ): Described {
+        val (name, length) = answer { if (isForeign(context, uri)) query(context, uri) else null } ?: Pair(null, null)
+        return Described(uri, name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file", length)
+    }
+
     fun open(
         context: Context,
-        uris: List<Uri>,
-    ): List<Opened> =
-        uris.map { uri ->
-            val fallback = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
-            // Another app answers here: whatever it does wrong must not stop this one.
-            runCatching { if (isForeign(context, uri)) openOne(context, uri, fallback) else null }
-                .onFailure { Log.w("Navette", "file not opened: ${it::class.simpleName}") }
-                .getOrNull() ?: Opened(fallback)
-        }
+        file: Described,
+    ): Opened {
+        val resolver = context.contentResolver
+        val input = answer { if (isForeign(context, file.uri)) resolver.openInputStream(file.uri) else null }
+        val type = if (input == null) null else answer { resolver.getType(file.uri) }
+        return Opened(file.name, type, file.length, input)
+    }
 
     /** Where the next file is copied. */
     fun newCopy(context: Context) = File(directory(context).apply { mkdirs() }, System.nanoTime().toString())
@@ -48,35 +61,26 @@ object OutgoingFiles {
     ) = uri.scheme == "content" &&
         uri.authority?.substringAfterLast('@')?.startsWith(context.packageName) == false
 
-    private fun openOne(
-        context: Context,
-        uri: Uri,
-        fallback: String,
-    ): Opened {
-        val (name, length) = describe(context, uri)
-        val input =
-            runCatching { context.contentResolver.openInputStream(uri) }
-                .onFailure { Log.w("Navette", "file not read: ${it::class.simpleName}") }
-                .getOrNull()
-        return Opened(name ?: fallback, context.contentResolver.getType(uri), length, input)
-    }
+    /** Another app answers here: whatever it does wrong must not stop this one. */
+    private fun <T> answer(question: () -> T?): T? =
+        runCatching(question)
+            .onFailure { Log.w("Navette", "file not opened: ${it::class.simpleName}") }
+            .getOrNull()
 
-    private fun describe(
+    private fun query(
         context: Context,
         uri: Uri,
-    ): Pair<String?, Long?> {
+    ): Pair<String?, Long?>? {
         val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-        val described =
-            context.contentResolver.query(uri, columns, null, null, null)?.use { row ->
-                // Some apps answer with other columns than those that were asked.
-                val name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val length = row.getColumnIndex(OpenableColumns.SIZE)
-                val isThere = row.moveToFirst()
-                Pair(
-                    if (isThere && name >= 0 && !row.isNull(name)) row.getString(name) else null,
-                    if (isThere && length >= 0 && !row.isNull(length)) row.getLong(length) else null,
-                )
-            }
-        return described ?: Pair(null, null)
+        return context.contentResolver.query(uri, columns, null, null, null)?.use { row ->
+            // Some apps answer with other columns than those that were asked.
+            val name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val length = row.getColumnIndex(OpenableColumns.SIZE)
+            val isThere = row.moveToFirst()
+            Pair(
+                if (isThere && name >= 0 && !row.isNull(name)) row.getString(name) else null,
+                if (isThere && length >= 0 && !row.isNull(length)) row.getLong(length) else null,
+            )
+        }
     }
 }
