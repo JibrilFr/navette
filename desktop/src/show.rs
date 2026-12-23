@@ -40,10 +40,10 @@ pub(crate) fn home(window: &MainWindow) {
 }
 
 /// Changes only the rows that differ: the others keep the focus of the keyboard.
-pub(crate) fn update<T: Clone + PartialEq + 'static>(
+pub(crate) fn update<T: Clone + PartialEq + 'static, K: PartialEq>(
     current: &ModelRc<T>,
     new: Vec<T>,
-    key: impl Fn(&T) -> SharedString,
+    key: impl Fn(&T) -> K,
 ) -> Option<ModelRc<T>> {
     let Some(rows) = current.as_any().downcast_ref::<VecModel<T>>() else {
         return Some(ModelRc::new(VecModel::from(new)));

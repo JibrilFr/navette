@@ -108,7 +108,7 @@ impl Session {
         let (transfers, first) = lock(&self.outgoing.moves).update(now, transfers, is_over);
         let (mut lines, second) = lock(&self.outgoing.sendings).lines(now, |id| app.exchange(id));
         // A large file has its own place, with its progress.
-        lines.retain(|line| !line.ids.iter().all(|id| transfers.iter().any(|transfer| transfer.id == *id)));
+        lines.retain(|(_, line)| !line.ids.iter().all(|id| transfers.iter().any(|transfer| transfer.id == *id)));
         self.on_window(move |window| {
             moves::show(window, &transfers);
             sent::show(window, &lines);

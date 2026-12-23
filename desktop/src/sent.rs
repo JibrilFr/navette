@@ -46,11 +46,11 @@ pub(crate) fn delivery(texts: &Texts<'_>, delivery: &Delivery) -> Shown {
 }
 
 /// Shows how far everything that the person sent went.
-pub(crate) fn show(window: &MainWindow, lines: &[Line]) {
+pub(crate) fn show(window: &MainWindow, lines: &[(i32, Line)]) {
     let (model, texts) = (window.global::<Model>(), window.global::<Texts>());
     let lines: Vec<_> = lines
         .iter()
-        .map(|line| {
+        .map(|(place, line)| {
             let (name, count) = match &line.subject {
                 Subject::Copy => ("", 0),
                 Subject::File(name) => (name.as_str(), 1),
@@ -58,6 +58,7 @@ pub(crate) fn show(window: &MainWindow, lines: &[Line]) {
             };
             let (start, end) = names::split(name);
             ui::Sending {
+                place: *place,
                 ids: line.ids.join(" ").into(),
                 count,
                 name: name.into(),
@@ -67,9 +68,7 @@ pub(crate) fn show(window: &MainWindow, lines: &[Line]) {
             }
         })
         .collect();
-    // The same line keeps its place when a file leaves it or joins it.
-    let first = |line: &ui::Sending| line.ids.split(' ').next().unwrap_or_default().into();
-    if let Some(lines) = show::update(&model.get_sendings(), lines, first) {
+    if let Some(lines) = show::update(&model.get_sendings(), lines, |line| line.place) {
         model.set_sendings(lines);
     }
 }

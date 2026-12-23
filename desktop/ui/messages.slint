@@ -226,6 +226,8 @@ export component OutCard inherits Opening {
     }
 }
 
+enum SendingButton { none, resend, cancel, close }
+
 // How far something that was just sent went.
 export component SendingRow inherits Opening {
     in property <Sending> sending;
@@ -240,62 +242,92 @@ export component SendingRow inherits Opening {
     accessible-live-region: polite;
     comes-into-view: true;
 
-    HorizontalLayout {
-        padding: 12px;
-        padding-left: 14px;
-        padding-right: 10px;
-        spacing: 12px;
+    // The button that has the keyboard can go away: the keyboard stays on the line, just before the others.
+    property <bool> can-resend: sending.delivery.can-resend;
+    property <bool> can-cancel: step == DeliveryStep.waiting || step == DeliveryStep.stored;
+    property <bool> can-close: step != DeliveryStep.sending;
+    property <SendingButton> held: none;
+    property <bool> is-held-gone: (held == SendingButton.resend && !can-resend) || (held == SendingButton.cancel && !can-cancel)
+        || (held == SendingButton.close && !can-close);
+    changed is-held-gone => {
+        if (root.is-held-gone) {
+            root.held = SendingButton.none;
+            line.focus();
+        }
+    }
+    function hold(button: SendingButton, has-focus: bool) {
+        if (has-focus) { root.held = button; } else if (root.held == button) { root.held = SendingButton.none; }
+    }
+
+    line := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
         Rectangle {
-            width: 20px;
-            if root.step == DeliveryStep.arrived: Mark {
-                source: @image-url("images/check.svg");
-                colorize: Theme.connected;
-            }
-            if root.is-problem: Mark {
-                source: @image-url("images/close.svg");
-                colorize: Theme.problem;
-            }
-            if root.step != DeliveryStep.arrived && !root.is-problem: Mark {
-                source: root.step == DeliveryStep.sending ? @image-url("images/send.svg") : @image-url("images/recent.svg");
-                colorize: Theme.soft;
-            }
+            visible: line.has-focus;
+            border-radius: 16px;
+            border-width: 2px;
+            border-color: Theme.ink;
         }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Name {
-                start: root.sending.count == 1 ? root.sending.name-start : root.title;
-                end: root.sending.name-end;
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 14px;
+            padding-right: 10px;
+            spacing: 12px;
+            Rectangle {
+                width: 20px;
+                if root.step == DeliveryStep.arrived: Mark {
+                    source: @image-url("images/check.svg");
+                    colorize: Theme.connected;
+                }
+                if root.is-problem: Mark {
+                    source: @image-url("images/close.svg");
+                    colorize: Theme.problem;
+                }
+                if root.step != DeliveryStep.arrived && !root.is-problem: Mark {
+                    source: root.step == DeliveryStep.sending ? @image-url("images/send.svg") : @image-url("images/recent.svg");
+                    colorize: Theme.soft;
+                }
             }
-            SilentSoft {
-                text: root.state;
-                color: root.step == DeliveryStep.arrived ? Theme.connected : root.is-problem ? Theme.problem : Theme.soft;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Name {
+                    start: root.sending.count == 1 ? root.sending.name-start : root.title;
+                    end: root.sending.name-end;
+                }
+                SilentSoft {
+                    text: root.state;
+                    color: root.step == DeliveryStep.arrived ? Theme.connected : root.is-problem ? Theme.problem : Theme.soft;
+                }
             }
-        }
-        if root.sending.delivery.can-resend: VerticalLayout {
-            alignment: center;
-            SmallButton {
-                text: Texts.resend();
-                label: Texts.resend() + ", " + root.title;
-                clicked => { Model.resend(root.sending.ids); }
+            if root.can-resend: VerticalLayout {
+                alignment: center;
+                SmallButton {
+                    text: Texts.resend();
+                    label: Texts.resend() + ", " + root.title;
+                    clicked => { Model.resend(root.sending.ids); }
+                    changed has-focus => { root.hold(SendingButton.resend, self.has-focus); }
+                }
             }
-        }
-        if root.step == DeliveryStep.waiting || root.step == DeliveryStep.stored: VerticalLayout {
-            alignment: center;
-            SmallButton {
-                text: @tr("Cancel");
-                label: @tr("Cancel {}", root.title);
-                clicked => { Model.cancel(root.sending.ids); }
+            if root.can-cancel: VerticalLayout {
+                alignment: center;
+                SmallButton {
+                    text: @tr("Cancel");
+                    label: @tr("Cancel {}", root.title);
+                    clicked => { Model.cancel(root.sending.ids); }
+                    changed has-focus => { root.hold(SendingButton.cancel, self.has-focus); }
+                }
             }
-        }
-        if root.step != DeliveryStep.sending: VerticalLayout {
-            alignment: center;
-            IconButton {
-                label: @tr("Close");
-                icon: @image-url("images/close.svg");
-                width: 34px;
-                height: 34px;
-                clicked => { Model.dismiss(root.sending.ids); }
+            if root.can-close: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    label: @tr("Close");
+                    icon: @image-url("images/close.svg");
+                    width: 34px;
+                    height: 34px;
+                    clicked => { Model.dismiss(root.sending.ids); }
+                    changed has-focus => { root.hold(SendingButton.close, self.has-focus); }
+                }
             }
         }
     }

@@ -61,6 +61,8 @@ export struct Exchange {
 
 // Something that the person just sent.
 export struct Sending {
+    // The same as long as the line is there, even when it is sent again.
+    place: int,
     ids: string,
     // The number of files, or 0 for the clipboard.
     count: int,
