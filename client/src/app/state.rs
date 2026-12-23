@@ -344,6 +344,10 @@ impl Inner {
             (Problem::Removed, is_removed),
             (Problem::NeedsUpdate, state.needs_update()),
         ];
+        if is_removed {
+            // The relay may have said it first.
+            problems.retain(|problem| *problem != Problem::Refused);
+        }
         for (problem, is_there) in found {
             problems.retain(|other| *other != problem);
             if is_there {

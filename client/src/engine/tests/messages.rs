@@ -44,11 +44,17 @@ fn a_late_message_is_forgotten_in_silence_but_not_an_answer() {
     world.devices[0].events.clear();
     say(&mut world, 0, 1, &CALL);
     let reply = Message::Reply { key: "key".to_owned(), text: "on my way".to_owned() };
-    let sent = say(&mut world, 0, 1, &reply);
-    world.wait(MESSAGE_LIFETIME + 1);
-    let failed = |event: &&Event| matches!(event, Event::Failed(_) | Event::Expired(_));
-    let failures: Vec<_> = world.devices[0].events.iter().filter(failed).collect();
-    assert_eq!(failures, [&Event::Expired(sent.items[0])]);
+    let failed = |event: &&Event| matches!(event, Event::ReplyLost | Event::Failed(_) | Event::Expired(_));
+    for is_restarted in [false, true] {
+        say(&mut world, 0, 1, &reply);
+        if is_restarted {
+            world.restart(0);
+        }
+        world.wait(MESSAGE_LIFETIME + 1);
+        let failures: Vec<_> = world.devices[0].events.iter().filter(failed).collect();
+        assert_eq!(failures, [&Event::ReplyLost]);
+        world.devices[0].events.clear();
+    }
 }
 
 #[test]

@@ -27,6 +27,8 @@ const REMOVED_FOR: u64 = 7 * 24 * HOUR;
 const MAX_ANSWERS: usize = 4_096;
 /// How long before sending again a packet that the other device had no room for.
 const POSTPONED_FOR: u64 = 60_000;
+/// How long the other device can take to verify a file. If its connection is lost meanwhile, this is known sooner.
+const VERIFICATION_TIME: u64 = 10 * 60_000;
 
 /// A packet that is leaving.
 #[derive(Debug)]
@@ -49,6 +51,8 @@ pub(super) struct Link {
     leaving: Vec<Leaving>,
     /// Sent, but not confirmed.
     awaiting: BTreeSet<PacketId>,
+    /// Those of them that the other device is verifying, and until when it can be busy.
+    verifying: BTreeMap<PacketId, u64>,
     /// The other device had no room for them, until this time.
     postponed: BTreeMap<PacketId, u64>,
     /// How many bytes of these packets the other device has, from an earlier connection.
@@ -60,13 +64,11 @@ pub(super) struct Link {
 }
 
 impl Link {
-    fn is_expecting(&self) -> bool {
-        !self.leaving.is_empty() || !self.awaiting.is_empty()
-    }
-
     /// When it is considered silent, if it should answer.
     fn silent_at(&self) -> Option<u64> {
-        self.is_expecting().then(|| self.heard.max(self.moved).saturating_add(SILENCE))
+        let soon = self.heard.max(self.moved).saturating_add(SILENCE);
+        let answers = self.awaiting.iter().map(|packet| self.verifying.get(packet).map_or(soon, |at| soon.max(*at)));
+        answers.chain((!self.leaving.is_empty()).then_some(soon)).min()
     }
 
     fn answers(&self, clock: Clock) -> bool {
@@ -112,9 +114,6 @@ impl Engine {
     pub fn can_link(&self, hello: &Hello, clock: Clock) -> bool {
         let (book, device) = (self.membership.book(), hello.device());
         let Ok(is_active) = hello.verify(book) else { return false };
-        if self.is_removed() {
-            return false;
-        }
         if device == self.own_id() || is_active {
             return is_active && device != self.own_id();
         }
@@ -166,6 +165,7 @@ impl Engine {
             control: VecDeque::new(),
             leaving: Vec::new(),
             awaiting: BTreeSet::new(),
+            verifying: BTreeMap::new(),
             postponed: BTreeMap::new(),
             had: BTreeMap::new(),
             said_caught_up: false,
@@ -184,7 +184,7 @@ impl Engine {
     /// If the storage fails.
     pub fn link_closed(&mut self, device: DeviceId, clock: Clock) -> Result<()> {
         let Some(link) = self.links.remove(&device) else { return Ok(()) };
-        self.inbox.forget_link(device);
+        self.inbox.forget_link(device, link.is_active);
         self.forget_passing();
         if link.is_active {
             self.event(Event::ConnectedDevices);
@@ -243,6 +243,7 @@ impl Engine {
         }
         // What the relay confirmed meanwhile is not expected anymore.
         link.awaiting.retain(|packet| self.outbox.is_for(*packet, device));
+        link.verifying.retain(|packet, _| link.awaiting.contains(packet));
         link.postponed.retain(|_, time| clock.steady < *time);
         let is_wanted = |packet| !link.awaiting.contains(&packet) && !link.postponed.contains_key(&packet);
         let next = self.outbox.next_for(device, is_wanted, |packet| link.position(packet));
@@ -298,6 +299,10 @@ impl Engine {
             Frame::Have { packet, position } => {
                 if !self.outbox.is_for(packet, device) {
                     link.control.push_back(Frame::Cancelled(packet));
+                } else if link.awaiting.contains(&packet) {
+                    if self.outbox.describe(packet, clock).is_some_and(|(_, length)| length == position) {
+                        link.verifying.insert(packet, clock.steady.saturating_add(VERIFICATION_TIME));
+                    }
                 } else if link.sent(packet, 0).is_none() {
                     link.had.insert(packet, position);
                 }
@@ -313,7 +318,7 @@ impl Engine {
                     }
                     Err(Error::Io(_)) => {
                         self.inbox.remove(key);
-                        self.no_space(device, packet, 0);
+                        self.no_space(key, 0);
                         return Ok(());
                     }
                     Err(error) => return Err(error),
@@ -396,15 +401,26 @@ impl Engine {
             self.inbox.go_on(key, age, (position, length), max_count, clock)?
         };
         match started {
-            Start::Done if self.refused_len.is_some_and(|refused| length >= refused) => {
-                self.refused_len = None;
-                self.event(Event::SpaceAgain);
-            }
-            Start::Done => {}
+            Start::Done => self.has_space(length),
             Start::TooMany => link.control.push_back(Frame::Postponed(packet)),
-            Start::NoSpace => self.no_space(device, packet, length),
+            Start::NoSpace => self.no_space(key, length),
         }
         Ok(())
+    }
+
+    /// The disk has room for a packet of this length.
+    pub(super) fn has_space(&mut self, length: u64) {
+        if self.refused_len.is_some_and(|refused| length >= refused) {
+            self.refused_len = None;
+            self.event(Event::SpaceAgain);
+        }
+    }
+
+    /// Tells the other device that this packet is complete, but takes time to verify.
+    pub(super) fn say_verifying(&mut self, key: Key, length: u64) {
+        if let Some(link) = self.links.get_mut(&key.sender).filter(|_| key.route == Route::Local) {
+            link.control.push_back(Frame::Have { packet: key.packet, position: length });
+        }
     }
 
     /// Asks the other device to send this packet again later.
@@ -414,12 +430,10 @@ impl Engine {
         }
     }
 
-    /// The disk has no room for this packet.
-    pub(super) fn no_space(&mut self, device: DeviceId, packet: PacketId, length: u64) {
+    /// The disk has no room for this packet: it comes again later.
+    pub(super) fn no_space(&mut self, key: Key, length: u64) {
         self.refused_len = Some(self.refused_len.map_or(length, |other| other.min(length)));
-        if let Some(link) = self.links.get_mut(&device) {
-            link.control.push_back(Frame::Postponed(packet));
-        }
+        self.postpone(key);
         self.event(Event::NoSpace);
     }
 

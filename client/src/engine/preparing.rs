@@ -12,9 +12,13 @@ use std::path::{Path, PathBuf};
 
 /// A file that is erased unless it is kept.
 #[derive(Debug)]
-pub(super) struct Body(PathBuf);
+pub(super) struct Body(pub(super) PathBuf);
 
 impl Body {
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+
     pub(super) fn keep(mut self) {
         self.0 = PathBuf::new();
     }

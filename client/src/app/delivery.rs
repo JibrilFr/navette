@@ -69,6 +69,8 @@ struct Target {
     item: ItemId,
     /// The relay has the item.
     is_stored: bool,
+    /// One of the two devices was removed: it cannot be sent again.
+    is_gone: bool,
 }
 
 /// What is followed of something that was sent.
@@ -92,14 +94,18 @@ pub(super) enum Step {
     Refused(DeviceId),
     Replaced,
     Cancelled,
+    /// This device, or the one it goes to, was removed.
+    Gone(DeviceId),
     Lost,
 }
 
 impl Sending {
     /// Follows what was just sent to these devices.
     pub(super) fn new(engine: &Engine, sent: &Sent, devices: &[(DeviceId, String)]) -> Self {
-        let target =
-            |(id, name): &(DeviceId, String), item| Target { id: *id, name: name.clone(), item, is_stored: false };
+        let target = |(id, name): &(DeviceId, String), item| {
+            let (is_stored, is_gone) = (false, false);
+            Target { id: *id, name: name.clone(), item, is_stored, is_gone }
+        };
         let awaited: Vec<(ItemId, Vec<DeviceId>)> =
             sent.items.iter().map(|item| (*item, engine.awaited(*item))).collect();
         let (mut waiting, mut missed) = (Vec::new(), Vec::new());
@@ -124,7 +130,9 @@ impl Sending {
     pub(super) fn update(&mut self, item: ItemId, step: Step) -> bool {
         let is_about = |target: &Target| {
             let is_for = |device| target.id == device;
-            target.item == item && !matches!(step, Step::Delivered(device) | Step::Refused(device) if !is_for(device))
+            let is_other =
+                matches!(step, Step::Delivered(device) | Step::Refused(device) | Step::Gone(device) if !is_for(device));
+            target.item == item && !is_other
         };
         if !self.waiting.iter().any(is_about) {
             return false;
@@ -133,7 +141,7 @@ impl Sending {
             self.waiting.iter_mut().filter(|target| target.item == item).for_each(|target| target.is_stored = true);
             return true;
         }
-        let (ended, waiting) = std::mem::take(&mut self.waiting).into_iter().partition(is_about);
+        let (mut ended, waiting): (Vec<_>, _) = std::mem::take(&mut self.waiting).into_iter().partition(is_about);
         self.waiting = waiting;
         match step {
             Step::Delivered(_) => self.has_arrived = true,
@@ -141,6 +149,12 @@ impl Sending {
             Step::Replaced => self.is_replaced = true,
             Step::Cancelled => self.is_cancelled = true,
             Step::Lost => self.missed.extend(ended),
+            Step::Gone(_) => {
+                for target in &mut ended {
+                    target.is_gone = true;
+                }
+                self.missed.extend(ended);
+            }
             Step::Stored => {}
         }
         true
@@ -153,7 +167,7 @@ impl Sending {
 
     /// The devices that will not get it.
     pub(super) fn missed(&self) -> Vec<DeviceId> {
-        self.missed.iter().map(|target| target.id).collect()
+        self.missed.iter().filter(|target| !target.is_gone).map(|target| target.id).collect()
     }
 
     pub(super) fn delivery(&self, connected: &[DeviceId], has_content: bool) -> Delivery {
@@ -167,18 +181,23 @@ impl Sending {
             let is_stored = waiting.iter().all(|target| target.is_stored);
             return Delivery::Waiting { devices: names(&waiting), is_stored };
         }
-        let all = |targets: &Vec<Target>| targets.iter().map(|target| target.name.clone()).collect();
         if self.is_cancelled {
             return Delivery::Cancelled;
         }
-        if !self.missed.is_empty() {
+        let (gone, missed): (Vec<&Target>, Vec<&Target>) = self.missed.iter().partition(|target| target.is_gone);
+        if !missed.is_empty() {
             let can_resend = has_content || self.source.as_ref().is_some_and(|(path, _)| path.exists());
-            return Delivery::Missed { devices: all(&self.missed), can_resend };
+            return Delivery::Missed { devices: names(&missed), can_resend };
         }
         if !self.refused.is_empty() {
-            return Delivery::Refused { devices: all(&self.refused) };
+            return Delivery::Refused { devices: names(&self.refused.iter().collect::<Vec<_>>()) };
         }
-        if self.is_replaced && !self.has_arrived { Delivery::Replaced } else { Delivery::Arrived }
+        match (self.has_arrived, self.is_replaced) {
+            (false, true) => Delivery::Replaced,
+            // What happened to the others matters more.
+            (false, false) if !gone.is_empty() => Delivery::Missed { devices: names(&gone), can_resend: false },
+            _ => Delivery::Arrived,
+        }
     }
 
     pub(super) fn write(&self, writer: &mut Writer) {
@@ -188,7 +207,7 @@ impl Sending {
             writer.array(targets.len());
             for target in targets {
                 writer.array(4).bytes(target.id.as_bytes()).text(&target.name).bytes(target.item.as_bytes());
-                writer.uint(u64::from(target.is_stored));
+                writer.uint(u64::from(target.is_stored) | if target.is_gone { 2 } else { 0 });
             }
         }
         for flag in [self.has_arrived, self.is_replaced, self.is_cancelled] {
@@ -210,7 +229,8 @@ impl Sending {
             let read = |reader: &mut Reader<'_>| -> Result<Target> {
                 reader.array_of(4)?;
                 let (id, name) = (DeviceId(reader.fixed()?), reader.text()?.to_owned());
-                Ok(Target { id, name, item: ItemId(reader.fixed()?), is_stored: reader.uint()? == 1 })
+                let (item, flags) = (ItemId(reader.fixed()?), reader.uint()?);
+                Ok(Target { id, name, item, is_stored: flags & 1 != 0, is_gone: flags & 2 != 0 })
             };
             (0..reader.array()?).map(|_| read(reader)).collect()
         };
@@ -226,5 +246,47 @@ impl Sending {
             Some((path, Some(reader.text()?.to_owned()).filter(|mime_type| !mime_type.is_empty())))
         };
         Ok(Self { waiting, missed, refused, has_arrived, is_replaced, is_cancelled, source })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ITEM: ItemId = ItemId([1; 16]);
+
+    fn sending(count: u8) -> Sending {
+        let target = |number: u8| Target {
+            id: DeviceId([number; 16]),
+            name: format!("device {number}"),
+            item: ITEM,
+            is_stored: false,
+            is_gone: false,
+        };
+        Sending { waiting: (0..count).map(target).collect(), ..Sending::default() }
+    }
+
+    #[test]
+    fn a_device_that_was_removed_only_matters_if_it_was_the_only_one() {
+        let [first, second] = [0, 1].map(|number| DeviceId([number; 16]));
+        let mut one = sending(1);
+        assert!(one.update(ITEM, Step::Gone(first)));
+        let missed = Delivery::Missed { devices: vec!["device 0".to_owned()], can_resend: false };
+        assert!(one.delivery(&[], true) == missed && one.missed().is_empty());
+
+        let mut two = sending(2);
+        assert!(two.update(ITEM, Step::Gone(first)) && !two.update(ITEM, Step::Gone(first)));
+        let waiting = Delivery::Waiting { devices: vec!["device 1".to_owned()], is_stored: false };
+        assert_eq!(two.delivery(&[], true), waiting);
+        let mut writer = Writer::new();
+        two.write(&mut writer);
+        let mut read = Sending::read(&mut Reader::new(&writer.into_bytes())).unwrap();
+        assert!(read == two);
+        read.update(ITEM, Step::Lost);
+        assert!(
+            read.missed() == [second] && matches!(read.delivery(&[], true), Delivery::Missed { can_resend: true, .. })
+        );
+        two.update(ITEM, Step::Delivered(second));
+        assert_eq!(two.delivery(&[], true), Delivery::Arrived);
     }
 }

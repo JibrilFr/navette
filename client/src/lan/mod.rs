@@ -35,6 +35,8 @@ const MAX_SERVICES: usize = 64;
 const STABLE_AFTER: Duration = Duration::from_mins(1);
 const FIRST_RETRY: Duration = Duration::from_secs(3);
 const LAST_RETRY: Duration = Duration::from_mins(5);
+/// For a device that was removed: someone may undo it.
+const REMOVED_RETRY: Duration = Duration::from_mins(30);
 /// One of the two devices waits a little, so that they do not call each other at the same moment.
 const POLITENESS: Duration = Duration::from_millis(1_500);
 /// Two connections opened within this time crossed each other. A later one replaces the first, which must be dead.
@@ -207,7 +209,7 @@ impl Lan {
             service.is_calling = true;
             called.insert(device);
             let growing = FIRST_RETRY.saturating_mul(2_u32.saturating_pow(failures)).min(LAST_RETRY);
-            service.call_at = Instant::now() + growing;
+            service.call_at = Instant::now() + if engine.is_removed() { REMOVED_RETRY } else { growing };
             self.failures.insert(device, (failures.saturating_add(1), service.call_at));
             self.next_link += 1;
             let call =
