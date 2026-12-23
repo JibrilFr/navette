@@ -2,7 +2,21 @@
 
 Kotlin, Jetpack Compose and Material 3. No Google Play Services: the app is meant for F-Droid too.
 
-Requires JDK 25 and the Android SDK (platform 37.2).
+Requires JDK 25, the Android SDK (platform 37.2) with NDK 30.0.16248370, and Rust:
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+```
+
+Gradle builds the Rust core and writes its Kotlin side (`buildCoreDebug`, `generateBindingsDebug`): there is nothing to
+run by hand.
+
+| Folder      | What is inside                                                                       |
+| ----------- | ------------------------------------------------------------------------------------ |
+| `ui/`       | the screens. Every color is in `Palette.kt`                                          |
+| `platform/` | what Android does: clipboard, files, notifications, service, tile, share menu, keys  |
+| `Session`   | runs the core, shared by all of them                                                 |
 
 ```sh
 ./gradlew ktlintCheck detekt   # formatting and static analysis
@@ -23,4 +37,15 @@ GRADLE_USER_HOME=/tmp/gradle-clean ./gradlew --refresh-dependencies --no-configu
 Use an empty Gradle home as above: with a warm cache, Gradle leaves some metadata files out. `aapt2` is
 platform-specific: keep the Linux and macOS entries next to the one Gradle writes for your system.
 
-Status: skeleton (a single placeholder screen).
+## Try it with a relay on your computer
+
+`node scripts/end-to-end.mjs --serve` starts a relay and shows its port, its setup code and its certificate. A
+development build trusts the certificate that you put in its files:
+
+```sh
+adb reverse tcp:PORT tcp:PORT
+adb push certificate.pem /data/local/tmp/test-relay.pem
+adb shell run-as io.github.jibrilfr.navette.dev sh -c 'mkdir -p files; cp /data/local/tmp/test-relay.pem files/'
+```
+
+Then use the address `localhost:PORT`.

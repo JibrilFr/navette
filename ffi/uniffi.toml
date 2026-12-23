@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "io.github.jibrilfr.navette.core"
+android = true
+android_cleaner = true

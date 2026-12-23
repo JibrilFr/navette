@@ -101,7 +101,7 @@ try {
   createCertificate();
   if (process.argv.includes("--serve")) {
     await withRelay("serve", async (variables) => {
-      console.log(JSON.stringify(variables));
+      process.stdout.write(`${JSON.stringify(variables)}\n`);
       await new Promise((resolve) => process.stdin.once("data", resolve).once("end", resolve));
       process.stdin.destroy();
     });

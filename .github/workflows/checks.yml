@@ -149,7 +149,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Accept the Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-      - run: ./gradlew ktlintCheck detekt testDebugUnitTest lintDebug assembleDebug
+      - name: Install the Android NDK, that builds the Rust core
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null'
+      - run: rustup toolchain install
+        working-directory: .
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: android
+      - name: Install the Android targets and cargo-ndk
+        working-directory: .
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo ndk --version || cargo install cargo-ndk --version 4.1.2 --locked
+      - run: ./gradlew ktlintCheck detekt testDebugUnitTest lintDebug assembleDebug assembleRelease
       - name: Keep the reports on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

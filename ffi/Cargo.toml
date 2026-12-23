@@ -11,9 +11,19 @@ publish.workspace = true
 [lib]
 crate-type = ["lib", "cdylib"]
 
+# Writes the Kotlin side: see `generateBindings` in android/app/build.gradle.kts.
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
 [dependencies]
+navette-client.workspace = true
 navette-core.workspace = true
 uniffi = "0.33.0"
+zeroize.workspace = true
 
 [lints]
 workspace = true

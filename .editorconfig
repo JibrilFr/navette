@@ -19,6 +19,8 @@ trim_trailing_whitespace = false
 end_of_line = crlf
 
 [*.{kt,kts}]
+# The palette is not in Material, and every screen reads it.
+compose_allowed_composition_locals = LocalPalette
 max_line_length = 120
 # Composable functions are named like classes (PascalCase), as Compose's own guidelines ask.
 ktlint_function_naming_ignore_when_annotated_with = Composable

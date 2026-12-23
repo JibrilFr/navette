@@ -51,7 +51,8 @@ impl App {
         if content.bytes().is_empty() {
             return Ok(false);
         }
-        let one_time = one_time || is_code(&content);
+        // What a password manager marks must not stay on the other devices either.
+        let one_time = one_time || sensitive || is_code(&content);
         let (kind, mime_type) = match &content {
             ExchangeContent::Text(_) => (Kind::Text, None),
             ExchangeContent::Image { mime_type, .. } => (Kind::Image, Some(mime_type.clone())),
