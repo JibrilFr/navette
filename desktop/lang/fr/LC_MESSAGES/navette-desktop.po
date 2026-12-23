@@ -1279,6 +1279,10 @@ msgctxt "TransferCard"
 msgid "Cancel {}"
 msgstr "Annuler {}"
 
+msgctxt "TransferCard"
+msgid "To {}"
+msgstr "Pour {}"
+
 msgctxt "PauseCard"
 msgid "What you copy stays here, and what arrives waits in the recent exchanges."
 msgstr "Ce que tu copies reste ici, et ce qui arrive attend dans les échanges récents."
