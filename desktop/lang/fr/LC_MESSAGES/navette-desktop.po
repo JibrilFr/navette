@@ -1068,7 +1068,7 @@ msgid "{} did not get it"
 msgstr "{} ne l’a pas reçu"
 
 msgctxt "Texts"
-msgid "{} did not want it"
+msgid "Refused by {}"
 msgstr "Refusé par {}"
 
 msgctxt "Texts"

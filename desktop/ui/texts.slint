@@ -64,7 +64,7 @@ export global Texts {
         if (delivery.step == DeliveryStep.missed) {
             return delivery.are-several ? @tr("Several" => "{} did not get it", delivery.devices) : @tr("{} did not get it", delivery.devices);
         }
-        if (delivery.step == DeliveryStep.refused) { return @tr("{} did not want it", delivery.devices); }
+        if (delivery.step == DeliveryStep.refused) { return @tr("Refused by {}", delivery.devices); }
         if (delivery.step == DeliveryStep.cancelled) { return @tr("Cancelled"); }
         return "";
     }
