@@ -51,6 +51,8 @@ pub(super) struct Link {
     awaiting: BTreeSet<PacketId>,
     /// The other device had no room for them, until this time.
     postponed: BTreeMap<PacketId, u64>,
+    /// How many bytes of these packets the other device has, from an earlier connection.
+    had: BTreeMap<PacketId, u64>,
     said_caught_up: bool,
     has_caught_up: bool,
     /// Packets that came before it was known.
@@ -73,6 +75,18 @@ impl Link {
 
     pub(super) fn is_catching_up(&self, clock: Clock) -> bool {
         self.is_active && !self.has_caught_up && clock.steady < self.opened.saturating_add(CATCH_UP_TIME)
+    }
+
+    /// How many bytes of this packet were sent, or that the other device had.
+    fn position(&self, packet: PacketId) -> u64 {
+        let leaving = self.leaving.iter().find(|leaving| leaving.packet == packet);
+        leaving.map_or_else(|| self.had.get(&packet).copied().unwrap_or(0), |leaving| leaving.position)
+    }
+
+    /// The same, for a packet that is on its way now.
+    pub(super) fn sent(&self, packet: PacketId, length: u64) -> Option<u64> {
+        let is_leaving = self.leaving.iter().any(|leaving| leaving.packet == packet);
+        if self.awaiting.contains(&packet) { Some(length) } else { is_leaving.then(|| self.position(packet)) }
     }
 
     fn next_time(&self, clock: Clock) -> Option<u64> {
@@ -98,6 +112,9 @@ impl Engine {
     pub fn can_link(&self, hello: &Hello, clock: Clock) -> bool {
         let (book, device) = (self.membership.book(), hello.device());
         let Ok(is_active) = hello.verify(book) else { return false };
+        if self.is_removed() {
+            return false;
+        }
         if device == self.own_id() || is_active {
             return is_active && device != self.own_id();
         }
@@ -150,6 +167,7 @@ impl Engine {
             leaving: Vec::new(),
             awaiting: BTreeSet::new(),
             postponed: BTreeMap::new(),
+            had: BTreeMap::new(),
             said_caught_up: false,
             has_caught_up: false,
             held: Vec::new(),
@@ -192,6 +210,9 @@ impl Engine {
                 Ok(true) if link.is_active => continue,
                 Ok(true) => {
                     link.is_active = true;
+                    for (packet, position) in self.inbox.kept_from(device) {
+                        link.control.push_back(Frame::Have { packet, position });
+                    }
                     let held = std::mem::take(&mut link.held);
                     let keys = Packet::Announcements(self.membership.own_announcements()?);
                     self.send_packet(&keys, &[device], SHORT_LIFETIME, clock)?;
@@ -222,23 +243,26 @@ impl Engine {
         }
         // What the relay confirmed meanwhile is not expected anymore.
         link.awaiting.retain(|packet| self.outbox.is_for(*packet, device));
-        let position = |packet: PacketId| {
-            let leaving = link.leaving.iter().find(|leaving| leaving.packet == packet);
-            leaving.map_or(0, |leaving| leaving.position)
-        };
         link.postponed.retain(|_, time| clock.steady < *time);
         let is_wanted = |packet| !link.awaiting.contains(&packet) && !link.postponed.contains_key(&packet);
-        let next = self.outbox.next_for(device, is_wanted, position);
+        let next = self.outbox.next_for(device, is_wanted, |packet| link.position(packet));
         if link.is_active && !link.said_caught_up && next.is_none_or(|(_, rank)| rank == Rank::File) {
             link.said_caught_up = true;
             return Ok(Some(Frame::CaughtUp.encode()));
         }
-        let Some((packet, _)) = next else { return Ok(None) };
+        let Some((packet, rank)) = next else { return Ok(None) };
+        if rank == Rank::File && !link.has_caught_up && clock.steady < link.opened.saturating_add(CATCH_UP_TIME) {
+            // The other device is about to tell what it already has.
+            return Ok(None);
+        }
         link.moved = clock.steady;
         let Some(at) = link.leaving.iter().position(|leaving| leaving.packet == packet) else {
-            link.leaving.push(Leaving { packet, position: 0 });
             let (age, length) = self.outbox.describe(packet, clock).unwrap_or_default();
-            return Ok(Some(Frame::Start { packet, age, length }.encode()));
+            let position = link.had.remove(&packet).filter(|position| *position < length).unwrap_or(0);
+            link.leaving.push(Leaving { packet, position });
+            let start = Frame::Start { packet, age, length };
+            let frame = if position == 0 { start } else { Frame::Continue { packet, age, length, position } };
+            return Ok(Some(frame.encode()));
         };
         let Some(leaving) = link.leaving.get_mut(at) else { return Ok(None) };
         let Ok((bytes, is_last)) = self.outbox.read(packet, leaving.position, PIECE_LEN) else {
@@ -267,30 +291,15 @@ impl Engine {
             return Err(navette_core::Error::TooLarge.into());
         }
         match frame {
-            Frame::Start { packet, age, length } => {
-                let max = if link.is_active {
-                    padded_len(MAX_LOCAL_LEN.saturating_add(4096)).unwrap_or(RELAY_MAX_PADDED_LEN)
-                } else {
-                    MAX_SMALL
-                };
-                if length == 0 || length > max {
-                    return Err(navette_core::Error::TooLarge.into());
-                }
-                let max_count = match (link.is_active, length <= MAX_SMALL) {
-                    (true, false) => MAX_INCOMING,
-                    // Items that wait for an entry of the book must not keep it out.
-                    (true, true) => 2 * MAX_INCOMING,
-                    (false, _) => MAX_FROM_STRANGER + link.held.len(),
-                };
-                let key = Key { sender: device, packet, route: Route::Local };
-                match self.inbox.start(key, age, length, max_count, clock)? {
-                    Start::Done if self.refused_len.is_some_and(|refused| length >= refused) => {
-                        self.refused_len = None;
-                        self.event(Event::SpaceAgain);
-                    }
-                    Start::Done => {}
-                    Start::TooMany => link.control.push_back(Frame::Postponed(packet)),
-                    Start::NoSpace => self.no_space(device, packet, length),
+            Frame::Start { packet, age, length } => self.packet_starts(device, packet, age, (0, length), clock),
+            Frame::Continue { packet, age, length, position } => {
+                self.packet_starts(device, packet, age, (position, length), clock)
+            }
+            Frame::Have { packet, position } => {
+                if !self.outbox.is_for(packet, device) {
+                    link.control.push_back(Frame::Cancelled(packet));
+                } else if link.sent(packet, 0).is_none() {
+                    link.had.insert(packet, position);
                 }
                 Ok(())
             }
@@ -298,7 +307,10 @@ impl Engine {
                 let key = Key { sender: device, packet, route: Route::Local };
                 match self.inbox.piece(key, &bytes, clock) {
                     Ok(true) => {}
-                    Ok(false) => return Ok(()),
+                    Ok(false) => {
+                        self.describe(key, clock);
+                        return Ok(());
+                    }
                     Err(Error::Io(_)) => {
                         self.inbox.remove(key);
                         self.no_space(device, packet, 0);
@@ -317,6 +329,16 @@ impl Engine {
                 }
                 self.open_packet(key, false, clock)
             }
+            // They are for the connection itself.
+            Frame::Ping | Frame::Pong => Ok(()),
+            frame => self.answered(device, &frame, clock),
+        }
+    }
+
+    /// Another device answers what this one sent.
+    fn answered(&mut self, device: DeviceId, frame: &Frame, clock: Clock) -> Result<()> {
+        let Some(link) = self.links.get_mut(&device) else { return Ok(()) };
+        match *frame {
             Frame::Taken(packet) => {
                 link.awaiting.remove(&packet);
                 link.leaving.retain(|leaving| leaving.packet != packet);
@@ -339,8 +361,56 @@ impl Engine {
                 link.has_caught_up = true;
                 self.place_candidate(clock)
             }
-            // They are for the connection itself.
-            Frame::Ping | Frame::Pong => Ok(()),
+            _ => Ok(()),
+        }
+    }
+
+    /// A packet comes from this position.
+    fn packet_starts(
+        &mut self,
+        device: DeviceId,
+        packet: PacketId,
+        age: u64,
+        (position, length): (u64, u64),
+        clock: Clock,
+    ) -> Result<()> {
+        let Some(link) = self.links.get_mut(&device) else { return Ok(()) };
+        let max = if link.is_active {
+            padded_len(MAX_LOCAL_LEN.saturating_add(4096)).unwrap_or(RELAY_MAX_PADDED_LEN)
+        } else {
+            MAX_SMALL
+        };
+        if length == 0 || length > max {
+            return Err(navette_core::Error::TooLarge.into());
+        }
+        let max_count = match (link.is_active, length <= MAX_SMALL) {
+            (true, false) => MAX_INCOMING,
+            // Items that wait for an entry of the book must not keep it out.
+            (true, true) => 2 * MAX_INCOMING,
+            (false, _) => MAX_FROM_STRANGER + link.held.len(),
+        };
+        let key = Key { sender: device, packet, route: Route::Local };
+        let started = if position == 0 {
+            self.inbox.start(key, age, length, max_count, clock)?
+        } else {
+            self.inbox.go_on(key, age, (position, length), max_count, clock)?
+        };
+        match started {
+            Start::Done if self.refused_len.is_some_and(|refused| length >= refused) => {
+                self.refused_len = None;
+                self.event(Event::SpaceAgain);
+            }
+            Start::Done => {}
+            Start::TooMany => link.control.push_back(Frame::Postponed(packet)),
+            Start::NoSpace => self.no_space(device, packet, length),
+        }
+        Ok(())
+    }
+
+    /// Asks the other device to send this packet again later.
+    pub(super) fn postpone(&mut self, key: Key) {
+        if let Some(link) = self.links.get_mut(&key.sender).filter(|_| key.route == Route::Local) {
+            link.control.push_back(Frame::Postponed(key.packet));
         }
     }
 

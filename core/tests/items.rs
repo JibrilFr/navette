@@ -310,6 +310,10 @@ fn an_acknowledgement_only_counts_for_its_item_and_its_author() {
     assert_eq!((ack.recipient(), ack.outcome()), (receiver.id(), Outcome::Superseded));
     ack.verify(&sender.book, &first).unwrap();
     assert!(ack.verify(&sender.book, &second).is_err());
+    let refusal = Ack::refuse(receiver.keys.identity(), &first, NOW);
+    let refusal = Ack::decode(&refusal.encode()).unwrap();
+    refusal.verify(&sender.book, &first).unwrap();
+    assert_eq!(refusal.outcome(), Outcome::Refused);
     // A device that was not a recipient.
     let foreign = Ack::new(stranger.keys.identity(), &accepted, NOW, Outcome::Kept);
     assert!(matches!(foreign.verify(&sender.book, &first), Err(Error::InvalidRecipients)));

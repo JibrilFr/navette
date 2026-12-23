@@ -1,13 +1,15 @@
 //! What happens in the synchronisation, for the app.
 
+use super::delivery::Step;
 use super::history::{Exchange, ExchangeContent, ExchangeKind};
-use super::state::{LinkState, Problem};
+use super::state::{Failure, LinkState, Problem};
+use super::transfers::Meters;
 use super::{IncomingFile, Inner, Message, ReceivedCopy, ReceivedMessage, hex};
 use crate::Error;
-use crate::engine::{Clock, Engine, Event, ReceivedFile};
+use crate::engine::{Clock, Engine, Event, ReceivedFile, Transfer};
 use crate::relay::{Command, Host, Link};
 use navette_core::content::{Description, Kind};
-use navette_core::id::DeviceId;
+use navette_core::id::{DeviceId, ItemId};
 use navette_core::message::Notification;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -16,6 +18,8 @@ use tokio::sync::mpsc;
 /// How much later than its follower a message can arrive: it is forgotten after a minute.
 const OVERTAKING: u64 = 2 * 60 * 1000;
 const MAX_SUBJECTS: usize = 1024;
+/// How many refusals of the relay in a row are not a matter of time: they take about 15 seconds.
+const MANY_REFUSALS: u32 = 5;
 
 /// What a message replaces.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -55,11 +59,14 @@ pub(super) struct AppHost {
     commands: mpsc::WeakUnboundedSender<Command>,
     /// When the last message of each kind was sent, for those that tell a state.
     latest: Latest,
+    /// How many times in a row the relay did not accept this device.
+    refusals: u32,
+    meters: Meters,
 }
 
 impl AppHost {
     pub(super) fn new(inner: Arc<Inner>, commands: mpsc::WeakUnboundedSender<Command>) -> Self {
-        Self { inner, commands, latest: Latest::default() }
+        Self { inner, commands, latest: Latest::default(), refusals: 0, meters: Meters::default() }
     }
 
     fn received_message(&mut self, sender: DeviceId, created_at: u64, message: Message) {
@@ -71,7 +78,11 @@ impl AppHost {
             Message::Notification(Notification { key, .. }) | Message::NotificationGone { key } => {
                 Some(Subject::Notification(key.clone()))
             }
-            Message::Reply { .. } | Message::MuteApp { .. } | Message::ReplyFailed { .. } => None,
+            Message::Reply { .. }
+            | Message::MuteApp { .. }
+            | Message::ReplyFailed { .. }
+            | Message::Link { .. }
+            | Message::AskPhoto => None,
         };
         if subject.is_some_and(|subject| !self.latest.accepts(sender, subject, created_at)) {
             return;
@@ -104,32 +115,59 @@ impl Host for AppHost {
             }
             Event::Message { sender, created_at, message } => self.received_message(sender, created_at, message),
             Event::File(file) => self.later(move |inner, engine| inner.received_file(engine, &file)),
-            Event::Failed(_) | Event::Expired(_) => self.inner.config.platform.not_delivered(),
+            Event::Failed(item) | Event::Expired(item) => {
+                let exchange = self.inner.followed(item, Step::Lost);
+                self.inner.config.platform.not_delivered(exchange);
+            }
+            Event::Missed(item) => drop(self.inner.followed(item, Step::Lost)),
+            Event::Replaced(item) => drop(self.inner.followed(item, Step::Replaced)),
+            Event::Stored(item) => drop(self.inner.followed(item, Step::Stored)),
+            Event::Refused { item, device } => {
+                let exchange = self.inner.followed(item, Step::Refused(device));
+                self.inner.config.platform.not_delivered(exchange);
+            }
+            Event::Delivered { item, device, .. } => drop(self.inner.followed(item, Step::Delivered(device))),
             Event::WrongGeneration => self.inner.add_problem(Problem::WrongRecoveryKey),
             Event::RelayFull => self.inner.add_problem(Problem::RelayFull),
             Event::NoSpace => self.inner.add_problem(Problem::Storage),
             Event::SpaceAgain => {
                 self.inner.update_network(|network| network.problems.retain(|problem| *problem != Problem::Storage));
             }
-            Event::Stored(_) | Event::Delivered { .. } => {}
         }
     }
 
     fn link(&mut self, link: Link) {
         let link = LinkState::from(link);
+        match link {
+            LinkState::Connected => self.refusals = 0,
+            LinkState::Waiting(Failure::Refused | Failure::Removed) => self.refusals = self.refusals.saturating_add(1),
+            _ => {}
+        }
+        // A device that was just paired can come before the relay knows it: the first refusals mean nothing.
+        let is_refused = self.refusals >= MANY_REFUSALS;
         self.inner.update_network(|network| {
             network.link = link;
             if link == LinkState::Connected {
                 // They are found again if they are still there.
                 let is_temporary = |problem: &Problem| {
-                    matches!(problem, Problem::RelayFull | Problem::Storage | Problem::WrongRecoveryKey)
+                    matches!(
+                        problem,
+                        Problem::RelayFull | Problem::Storage | Problem::WrongRecoveryKey | Problem::Refused
+                    )
                 };
                 network.problems.retain(|problem| !is_temporary(problem));
+            }
+            if is_refused && !network.problems.contains(&Problem::Refused) {
+                network.problems.push(Problem::Refused);
             }
         });
         if !matches!(link, LinkState::Connected) {
             self.later(|inner, engine| inner.refresh(engine));
         }
+    }
+
+    fn transfers(&mut self, transfers: Vec<Transfer>) {
+        self.inner.moving(transfers, &mut self.meters);
     }
 
     fn storage_failed(&mut self, _error: Error) {
@@ -138,6 +176,18 @@ impl Host for AppHost {
 }
 
 impl Inner {
+    /// Something happened to an item. Returns the exchange it belongs to, if it is still known.
+    pub(super) fn followed(&self, item: ItemId, step: Step) -> Option<Exchange> {
+        let mut shared = self.shared();
+        let connected = shared.seen.connected.clone();
+        let changed = shared.history.update(&self.storage, item, step, &connected);
+        drop(shared);
+        if changed.is_some() {
+            self.config.platform.changed();
+        }
+        changed
+    }
+
     /// The name of a device, as it is shown.
     pub(super) fn name_of(&self, device: DeviceId) -> String {
         let id = hex(device.as_bytes());
@@ -162,7 +212,7 @@ impl Inner {
         shared.placed = Some(content.digest());
         if !description.one_time {
             let kind = ExchangeKind::of(&content, description.sensitive);
-            shared.history.add(&self.storage, Exchange::new(now, false, device.clone(), kind), Some(&content));
+            shared.history.add(&self.storage, Exchange::new(now, false, device.clone(), kind), Some(&content), None);
         }
         drop(shared);
         let (one_time, sensitive) = (description.one_time, description.sensitive);

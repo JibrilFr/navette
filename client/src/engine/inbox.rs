@@ -1,18 +1,21 @@
 //! What this device is receiving: the parts of each packet go to a file, then items are opened.
 
 use super::Clock;
-use super::outbox::{PacketId, empty, to_u64};
+use super::outbox::{PacketId, to_u64};
+use crate::packets::DESCRIBED_FROM;
 use crate::storage::Storage;
 use crate::{Error, Result};
 use navette_core::cbor::{Reader, Writer};
 use navette_core::id::BookHead;
 use navette_core::id::{DeviceId, ItemId};
+use navette_core::item::SealedItem;
 use navette_core::packet::Packet;
 use navette_core::relay_frame::{PART_LEN, Part};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const RECEIVED: &str = "received";
 /// The largest packet has this many parts (`docs/protocol.md` §8.5).
@@ -26,6 +29,12 @@ pub(super) const MAX_FROM_STRANGER: usize = 16;
 const FREE_SPACE: u64 = 64 * 1024 * 1024;
 /// A packet whose parts stop coming is forgotten after this time.
 const STALLED_AFTER: u64 = 3_600_000;
+/// The start of a packet is kept from this length when a direct connection is lost, so that it can go on later.
+const KEPT_FROM: u64 = 1024 * 1024;
+/// How long it is kept. The sender does not keep the packet longer.
+const KEPT_FOR: Duration = Duration::from_hours(24);
+/// How many of them are kept.
+const MAX_KEPT: usize = 16;
 
 /// How a packet comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,6 +96,37 @@ struct Incoming {
     last_part: u64,
     /// It is complete, but the book has to be synchronised first.
     waiting: Option<Waiting>,
+    /// It is complete, and this item is being opened apart.
+    opening: Option<ItemId>,
+    /// Its start came from an earlier connection.
+    is_resumed: bool,
+    description: Described,
+}
+
+impl Incoming {
+    fn new(count: u64, received: u64, file: Option<File>, age: u64, clock: Clock) -> Self {
+        Self {
+            count,
+            received,
+            file,
+            copied_at: i128::from(clock.steady) - i128::from(age),
+            last_part: clock.steady,
+            waiting: None,
+            opening: None,
+            is_resumed: received > 0,
+            description: Described::NotYet,
+        }
+    }
+}
+
+/// What is known of a packet before it is complete.
+#[derive(Debug)]
+pub(super) enum Described {
+    NotYet,
+    /// The name of the file, if it has one.
+    File(Box<SealedItem>, Option<String>),
+    /// It is not a file, or makes no sense.
+    Nothing,
 }
 
 /// What happened to a packet that starts.
@@ -117,15 +157,17 @@ pub(super) struct Inbox {
     incoming: PathBuf,
     received: PathBuf,
     packets: BTreeMap<Key, Incoming>,
+    /// The packets whose start is kept, since a direct connection was lost.
+    kept: BTreeSet<Key>,
     files: Vec<ReceivedFile>,
 }
 
 impl Inbox {
     pub(super) fn load(storage: &Storage, incoming: PathBuf, received: PathBuf) -> Result<Self> {
-        // The relay sends again what was not confirmed.
-        empty(&incoming)?;
         fs::create_dir_all(&received)?;
-        let mut inbox = Self { incoming, received, packets: BTreeMap::new(), files: Vec::new() };
+        fs::create_dir_all(&incoming)?;
+        let mut inbox = Self { incoming, received, packets: BTreeMap::new(), kept: BTreeSet::new(), files: Vec::new() };
+        inbox.find_kept()?;
         if let Some(stored) = storage.read(RECEIVED)? {
             let mut reader = Reader::new(&stored);
             for _ in 0..reader.array()? {
@@ -142,6 +184,20 @@ impl Inbox {
             }
         }
         Ok(inbox)
+    }
+
+    /// Finds the packets whose start was kept. The others are erased: the relay sends again what was not confirmed.
+    fn find_kept(&mut self) -> Result<()> {
+        for file in fs::read_dir(&self.incoming)? {
+            let file = file?;
+            let is_large = file.metadata()?.len() >= KEPT_FROM;
+            let key = file.file_name().to_str().and_then(kept_key);
+            match key.filter(|_| is_large && is_recent(&file.path()) && self.kept.len() < MAX_KEPT) {
+                Some(key) => _ = self.kept.insert(key),
+                None => fs::remove_file(file.path())?,
+            }
+        }
+        Ok(())
     }
 
     fn read_file(&self, reader: &mut Reader<'_>) -> Result<ReceivedFile> {
@@ -211,7 +267,8 @@ impl Inbox {
         if part.index == 0 {
             if let Some(known) = self.packets.get(&key).filter(|known| known.count == part.count) {
                 // After a cut, it goes on from where it was.
-                return Ok(if known.waiting.is_some() { Next::Wait } else { Next::Request(known.received) });
+                let is_complete = known.waiting.is_some() || known.opening.is_some();
+                return Ok(if is_complete { Next::Wait } else { Next::Request(known.received) });
             }
             if self.packets.keys().filter(|key| key.route == Route::Relay).count() >= MAX_INCOMING {
                 return Ok(Next::Wait);
@@ -229,14 +286,7 @@ impl Inbox {
             self.remove(key);
             return Err(error.into());
         }
-        let packet = self.packets.entry(key).or_insert_with(|| Incoming {
-            count: part.count,
-            received: 0,
-            file: None,
-            copied_at: i128::from(clock.steady) - i128::from(part.age),
-            last_part: clock.steady,
-            waiting: None,
-        });
+        let packet = self.packets.entry(key).or_insert_with(|| Incoming::new(part.count, 0, None, part.age, clock));
         packet.received += 1;
         packet.last_part = clock.steady;
         Ok(if packet.received == packet.count { Next::Complete } else { Next::Request(packet.received) })
@@ -244,30 +294,68 @@ impl Inbox {
 
     /// A packet starts on a direct connection.
     pub(super) fn start(&mut self, key: Key, age: u64, length: u64, max_count: usize, clock: Clock) -> Result<Start> {
-        if self.packets.contains_key(&key) {
-            return Err(navette_core::Error::InvalidContent.into());
+        if let Some(refusal) = self.cannot_start(key, length.saturating_mul(2), length, max_count)? {
+            return Ok(refusal);
+        }
+        self.kept.remove(&key);
+        let file = File::create(self.path(key))?;
+        self.packets.insert(key, Incoming::new(length, 0, Some(file), age, clock));
+        Ok(Start::Done)
+    }
+
+    /// A packet goes on from this position, on another direct connection than the one that started it.
+    pub(super) fn go_on(
+        &mut self,
+        key: Key,
+        age: u64,
+        (position, length): (u64, u64),
+        max_count: usize,
+        clock: Clock,
+    ) -> Result<Start> {
+        let needed = length.saturating_mul(2).saturating_sub(position);
+        if let Some(refusal) = self.cannot_start(key, needed, length, max_count)? {
+            return Ok(refusal);
+        }
+        if !self.kept.remove(&key) || position == 0 || position >= length || self.length(key).ok() != Some(position) {
+            // It starts again from the beginning later.
+            self.remove(key);
+            return Ok(Start::TooMany);
+        }
+        let file = OpenOptions::new().append(true).open(self.path(key))?;
+        self.packets.insert(key, Incoming::new(length, position, Some(file), age, clock));
+        Ok(Start::Done)
+    }
+
+    /// Why a packet of this length cannot start on a direct connection.
+    fn cannot_start(&mut self, key: Key, needed: u64, length: u64, max_count: usize) -> Result<Option<Start>> {
+        if let Some(known) = self.packets.get(&key) {
+            // While it is opened, the connection can be lost and come back.
+            let is_opening = known.opening.is_some();
+            return if is_opening { Ok(Some(Start::TooMany)) } else { Err(navette_core::Error::InvalidContent.into()) };
         }
         let is_same_link = |other: &&Key| other.route == Route::Local && other.sender == key.sender;
         if self.packets.keys().filter(is_same_link).count() >= max_count {
-            return Ok(Start::TooMany);
+            return Ok(Some(Start::TooMany));
         }
         // Its content is written next to it once it is verified. Small packets make room rather than take it: they say
         // what was received or removed.
-        let kept = if length > super::MAX_SMALL { FREE_SPACE } else { 0 };
-        let needed = length.saturating_mul(2).saturating_add(kept);
-        if fs4::available_space(&self.incoming).is_ok_and(|available| available < needed) {
-            return Ok(Start::NoSpace);
+        let spared = if length > super::MAX_SMALL { FREE_SPACE } else { 0 };
+        let needed = needed.saturating_add(spared);
+        let is_full = |inbox: &Self| fs4::available_space(&inbox.incoming).is_ok_and(|available| available < needed);
+        if is_full(self) {
+            for other in self.kept.clone() {
+                if other != key {
+                    self.remove(other);
+                }
+            }
         }
-        let packet = Incoming {
-            count: length,
-            received: 0,
-            file: Some(File::create(self.path(key))?),
-            copied_at: i128::from(clock.steady) - i128::from(age),
-            last_part: clock.steady,
-            waiting: None,
-        };
-        self.packets.insert(key, packet);
-        Ok(Start::Done)
+        Ok(is_full(self).then_some(Start::NoSpace))
+    }
+
+    /// The packets of this device whose start is here, and how many bytes of them.
+    pub(super) fn kept_from(&self, sender: DeviceId) -> Vec<(PacketId, u64)> {
+        let keys = self.kept.iter().filter(|key| key.sender == sender);
+        keys.filter_map(|key| Some((key.packet, self.length(*key).ok()?))).collect()
     }
 
     /// Stores a piece of it. Returns whether it is complete.
@@ -296,12 +384,71 @@ impl Inbox {
         Ok(matches!(packet, Ok(Packet::BookSync(_) | Packet::ClearEntries(_) | Packet::SealedEntries(_))))
     }
 
-    /// The direct connection is closed: the other device sends again what was not confirmed.
+    /// The direct connection is closed: the other device sends again what was not confirmed. The start of a large packet
+    /// is kept, and what is being opened goes on.
     pub(super) fn forget_link(&mut self, device: DeviceId) {
-        let is_gone = |key: &Key| key.sender == device && key.route == Route::Local;
-        for key in self.packets.keys().copied().filter(is_gone).collect::<Vec<_>>() {
+        let is_gone = |(key, packet): &(&Key, &Incoming)| {
+            key.sender == device && key.route == Route::Local && packet.opening.is_none()
+        };
+        let is_kept = |packet: &Incoming| packet.received >= KEPT_FROM && packet.received < packet.count;
+        let gone: Vec<_> = self.packets.iter().filter(is_gone).map(|(key, packet)| (*key, is_kept(packet))).collect();
+        for (key, is_kept) in gone {
+            if is_kept && self.kept.len() < MAX_KEPT {
+                self.packets.remove(&key);
+                self.kept.insert(key);
+            } else {
+                self.remove(key);
+            }
+        }
+    }
+
+    /// Whether the start of a packet came from an earlier connection.
+    pub(super) fn is_resumed(&self, key: Key) -> bool {
+        self.packets.get(&key).is_some_and(|packet| packet.is_resumed)
+    }
+
+    pub(super) fn set_opening(&mut self, key: Key, item: ItemId) {
+        if let Some(packet) = self.packets.get_mut(&key) {
+            packet.opening = Some(item);
+            packet.waiting = None;
+        }
+    }
+
+    pub(super) fn is_item_opening(&self, item: ItemId) -> bool {
+        self.packets.values().any(|packet| packet.opening == Some(item))
+    }
+
+    pub(super) fn forget_opening(&mut self) {
+        let is_opening = |(_, packet): &(&Key, &Incoming)| packet.opening.is_some();
+        for key in self.packets.iter().filter(is_opening).map(|(key, _)| *key).collect::<Vec<_>>() {
             self.remove(key);
         }
+    }
+
+    /// How many bytes came of a packet that nothing is known of yet, if there are enough to describe it.
+    pub(super) fn can_describe(&self, key: Key) -> bool {
+        self.packets.get(&key).is_some_and(|packet| {
+            let unit = if key.route == Route::Local { 1 } else { to_u64(PART_LEN) };
+            let is_large = packet.count.saturating_mul(unit) > super::MAX_SMALL;
+            let is_enough = packet.received.saturating_mul(unit) >= DESCRIBED_FROM;
+            matches!(packet.description, Described::NotYet) && is_large && is_enough
+        })
+    }
+
+    pub(super) fn set_description(&mut self, key: Key, description: Described) {
+        if let Some(packet) = self.packets.get_mut(&key) {
+            packet.description = description;
+        }
+    }
+
+    /// The files that are coming: where from, what they are, how many bytes came and how many there are.
+    pub(super) fn coming(&self) -> impl Iterator<Item = (Key, &SealedItem, Option<&str>, u64, u64)> {
+        self.packets.iter().filter_map(|(key, packet)| {
+            let Described::File(item, name) = &packet.description else { return None };
+            let unit = if key.route == Route::Local { 1 } else { to_u64(PART_LEN) };
+            let (received, count) = (packet.received.saturating_mul(unit), packet.count.saturating_mul(unit));
+            Some((*key, &**item, name.as_deref(), received, count))
+        })
     }
 
     pub(super) fn copied_at(&self, key: Key) -> i128 {
@@ -342,14 +489,21 @@ impl Inbox {
 
     pub(super) fn remove(&mut self, key: Key) {
         self.packets.remove(&key);
+        self.kept.remove(&key);
         // If this fails, the next start removes the file.
         let _ = fs::remove_file(self.path(key));
     }
 
     /// Forgets the packets whose parts stopped coming.
     pub(super) fn forget_stalled(&mut self, clock: Clock) {
+        for key in self.kept.clone() {
+            if !is_recent(&self.path(key)) {
+                self.remove(key);
+            }
+        }
         let is_stalled = |packet: &Incoming| {
-            packet.waiting.is_none() && clock.steady >= packet.last_part.saturating_add(STALLED_AFTER)
+            let is_expected = packet.waiting.is_none() && packet.opening.is_none();
+            is_expected && clock.steady >= packet.last_part.saturating_add(STALLED_AFTER)
         };
         let stalled: Vec<Key> =
             self.packets.iter().filter(|(_, packet)| is_stalled(packet)).map(|(key, _)| *key).collect();
@@ -362,8 +516,22 @@ impl Inbox {
         let time = |packet: &Incoming| {
             packet.waiting.map_or(packet.last_part.saturating_add(STALLED_AFTER), |waiting| waiting.deadline)
         };
-        self.packets.values().map(time).min()
+        self.packets.values().filter(|packet| packet.opening.is_none()).map(time).min()
     }
+}
+
+/// Whether the start of a packet can still be useful.
+fn is_recent(path: &Path) -> bool {
+    let written = fs::metadata(path).and_then(|metadata| metadata.modified());
+    // The clock may have been changed since.
+    written.is_ok_and(|time| time.elapsed().unwrap_or_default() < KEPT_FOR)
+}
+
+/// Reads the name that [`Inbox::path`] gives to the packets of direct connections.
+fn kept_key(name: &str) -> Option<Key> {
+    let (sender, packet) = name.strip_suffix("-local")?.split_once('-')?;
+    let bytes = |text: &str| crate::app::from_hex(text).ok();
+    Some(Key { sender: DeviceId(bytes(sender)?), packet: bytes(packet)?, route: Route::Local })
 }
 
 /// The heads of other devices that were already checked: asking the relay again would teach nothing.

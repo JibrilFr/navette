@@ -11,6 +11,7 @@ use navette_core::receive_key::{Announcement, EPOCH_MS, ReceiveKey, RecipientKey
 use navette_core::replay::ReplayGuard;
 use navette_core::rng;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use zeroize::Zeroizing;
 
 const DEVICE_KEYS: &str = "device-keys";
@@ -69,7 +70,7 @@ pub fn erase(storage: &Storage) -> Result<()> {
 #[derive(Debug)]
 pub struct Membership {
     storage: Storage,
-    keys: DeviceKeys,
+    keys: Arc<DeviceKeys>,
     book: Book,
     secrets: GroupSecrets,
     receive_keys: Vec<ReceiveKey>,
@@ -86,7 +87,7 @@ impl Membership {
     /// # Errors
     /// If the storage fails, or if the device is not in the book.
     pub fn join(storage: Storage, book: Book, secrets: GroupSecrets, now: u64) -> Result<Self> {
-        let keys = device_keys(&storage)?;
+        let keys = Arc::new(device_keys(&storage)?);
         book.active_device(keys.device_id())?;
         let mut membership = Self {
             storage,
@@ -121,7 +122,7 @@ impl Membership {
             entries.push(Entry::decode(reader.bytes()?)?);
         }
         let book = Book::from_entries(&entries)?;
-        let keys = device_keys(&storage)?;
+        let keys = Arc::new(device_keys(&storage)?);
         let secrets = load_secrets(&storage)?;
         let receive_keys = load_receive_keys(&storage)?;
         let stored = storage.read(ANNOUNCEMENTS)?.ok_or(Error::Damaged)?;
@@ -143,7 +144,7 @@ impl Membership {
 
     /// The keys of this device.
     #[must_use]
-    pub fn keys(&self) -> &DeviceKeys {
+    pub fn keys(&self) -> &Arc<DeviceKeys> {
         &self.keys
     }
 

@@ -3,51 +3,25 @@
 use super::inbox::Waiting;
 use super::links::CATCH_UP_TIME;
 use super::{
-    AcceptedItem, AckOutcome, BOOK_WAIT, Candidate, Clock, Engine, Event, HOUR, Key, Kind, Message, Output,
-    ReceivedFile, Route, SHORT_LIFETIME, Zeroizing, inbox, packets, relay_frame,
+    AcceptedItem, AckOutcome, BOOK_WAIT, Clock, Engine, Event, HOUR, Key, MAX_SMALL_ITEM, Output, Route,
+    SHORT_LIFETIME, inbox, packets, relay_frame,
 };
-use crate::storage::sync_directory;
 use crate::{Error, Result};
 use navette_core::book::Entry;
 use navette_core::id::DeviceId;
 use navette_core::packet::{Packet, is_item};
-use navette_core::padding::RELAY_MAX_PADDED_LEN;
 use navette_core::relay_frame::Part;
 use std::fs::{self, File};
-use std::io::{Read as _, Write};
-
-/// Items up to this length are opened in memory, so that a short secret is never written anywhere in clear.
-const IN_MEMORY: u64 = 16 * 1024 * 1024;
-/// The largest packet that is not an item.
-const MAX_SMALL: u64 = 8 * 1024 * 1024;
-
-/// Where the content of an item goes while it is verified.
-enum Opened {
-    Memory(Zeroizing<Vec<u8>>),
-    File(File),
-}
-
-impl Write for Opened {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        match self {
-            Self::Memory(content) => content.write(bytes),
-            Self::File(file) => file.write(bytes),
-        }
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        match self {
-            Self::Memory(_) => Ok(()),
-            Self::File(file) => file.sync_all(),
-        }
-    }
-}
+use std::io::Read as _;
 
 impl Engine {
     pub(super) fn receive_part(&mut self, part: &Part, clock: Clock) -> Result<()> {
         let key = Key { sender: part.sender, packet: part.packet_id, route: Route::Relay };
         match self.inbox.part(part, clock)? {
-            inbox::Next::Request(index) => self.send(relay_frame::request_part(key.sender, key.packet, index)),
+            inbox::Next::Request(index) => {
+                self.describe(key, clock);
+                self.send(relay_frame::request_part(key.sender, key.packet, index));
+            }
             inbox::Next::Complete => self.open_packet(key, false, clock)?,
             inbox::Next::Drop => self.say_received(key),
             inbox::Next::Wait => {}
@@ -66,8 +40,21 @@ impl Engine {
     /// Uses a complete packet, then confirms it. What is refused is confirmed too, so that it does not come again.
     pub(super) fn open_packet(&mut self, key: Key, has_waited: bool, clock: Clock) -> Result<()> {
         let result = self.use_packet(key, has_waited, clock);
+        self.packet_used(key, result, clock)
+    }
+
+    /// Ends what [`Self::open_packet`] started. `result` says whether the packet is finished.
+    pub(super) fn packet_used(&mut self, key: Key, result: Result<bool>, clock: Clock) -> Result<()> {
         match result {
             Ok(false) => return Ok(()),
+            // Its start came from an earlier connection, and may be damaged: it comes again entirely.
+            Err(Error::Core(error))
+                if self.inbox.is_resumed(key) && !matches!(error, navette_core::Error::Replayed) =>
+            {
+                self.inbox.remove(key);
+                self.postpone(key);
+                return Ok(());
+            }
             Ok(true) | Err(Error::Core(_)) => {}
             Err(Error::Io(_)) if key.route == Route::Local => {
                 self.inbox.remove(key);
@@ -87,7 +74,7 @@ impl Engine {
     }
 
     /// The packet must not come again.
-    fn say_received(&mut self, key: Key) {
+    pub(super) fn say_received(&mut self, key: Key) {
         match key.route {
             Route::Relay => self.send(relay_frame::delivered(key.sender, key.packet)),
             Route::Local => self.say_taken(key.sender, key.packet),
@@ -100,7 +87,7 @@ impl Engine {
         let mut start = Vec::new();
         File::open(&path)?.take(2).read_to_end(&mut start)?;
         if !is_item(&start) {
-            if length > MAX_SMALL {
+            if length > MAX_SMALL_ITEM {
                 return Err(navette_core::Error::TooLarge.into());
             }
             let packet = Packet::decode(&fs::read(path)?)?;
@@ -123,89 +110,7 @@ impl Engine {
             return Ok(false);
         }
         self.heads.insert(head);
-        self.open_item(key, length, clock)?;
-        Ok(true)
-    }
-
-    fn open_item(&mut self, key: Key, length: u64, clock: Clock) -> Result<()> {
-        let packet = self.inbox.path(key);
-        let item_id = packets::read_item(&packet)?.item_id();
-        let path = self.inbox.file_path(item_id);
-        if self.inbox.files().iter().any(|file| file.item == item_id) {
-            return Err(navette_core::Error::Replayed.into());
-        }
-        let mut output = if length <= IN_MEMORY {
-            Opened::Memory(Zeroizing::new(Vec::with_capacity(usize::try_from(length).unwrap_or_default())))
-        } else {
-            Opened::File(File::create(&path)?)
-        };
-        let inbox = &mut self.inbox;
-        let mut file = None;
-        let opened = packets::open_item(
-            &mut self.membership,
-            &packet,
-            &mut output,
-            if key.route == Route::Local { u64::MAX } else { RELAY_MAX_PADDED_LEN },
-            clock.wall,
-            |storage, item, output| {
-                let Kind::File { name } = &item.description().kind else {
-                    // Only files can be larger than what the relay takes.
-                    let is_message = item.description().kind == Kind::Message;
-                    let is_small = length <= if is_message { MAX_SMALL } else { RELAY_MAX_PADDED_LEN };
-                    return if is_small { Ok(()) } else { Err(navette_core::Error::TooLarge.into()) };
-                };
-                if let Opened::Memory(content) = output {
-                    let mut file = File::create(&path)?;
-                    file.write_all(content)?;
-                    file.sync_all()?;
-                }
-                sync_directory(path.parent().ok_or(Error::Damaged)?)?;
-                let mime_type = item.description().mime_type.clone();
-                let (sender, name) = (item.sender(), name.clone());
-                let received = ReceivedFile { item: item_id, sender, name, mime_type, path: path.clone() };
-                inbox.add_file(storage, received.clone())?;
-                file = Some(received);
-                Ok(())
-            },
-        );
-        let accepted = match opened {
-            Ok(accepted) => accepted,
-            Err(error) => {
-                drop(output);
-                self.inbox.remove_file(self.membership.storage(), item_id)?;
-                return Err(error);
-            }
-        };
-        if let Some(file) = file {
-            self.event(Event::File(file));
-            return self.acknowledge(&accepted, AckOutcome::Kept, clock);
-        }
-        let content = match output {
-            Opened::Memory(content) => content,
-            Opened::File(file) => {
-                drop(file);
-                let content = Zeroizing::new(fs::read(&path)?);
-                fs::remove_file(&path)?;
-                content
-            }
-        };
-        if accepted.description().kind == Kind::Message {
-            // A later version can say something that this one does not understand.
-            if let Ok(Some(message)) = Message::decode(&content) {
-                let (sender, created_at) = (accepted.sender(), accepted.created_at());
-                self.event(Event::Message { sender, created_at, message });
-            }
-            return self.acknowledge(&accepted, AckOutcome::Kept, clock);
-        }
-        let candidate =
-            Candidate { received_at: clock.steady, copied_at: self.inbox.copied_at(key), item: accepted, content };
-        // If two copies have the same time, the last one received wins.
-        let is_later = self.candidate.as_ref().is_none_or(|other| candidate.copied_at >= other.copied_at);
-        let superseded = if is_later { self.candidate.replace(candidate) } else { Some(candidate) };
-        if let Some(superseded) = superseded {
-            self.acknowledge(&superseded.item, AckOutcome::Superseded, clock)?;
-        }
-        self.place_candidate(clock)
+        self.open_item(key, length, clock)
     }
 
     fn has_connection(&self) -> bool {
@@ -245,7 +150,7 @@ impl Engine {
         self.flush(clock)
     }
 
-    fn acknowledge(&mut self, item: &AcceptedItem, outcome: AckOutcome, clock: Clock) -> Result<()> {
+    pub(super) fn acknowledge(&mut self, item: &AcceptedItem, outcome: AckOutcome, clock: Clock) -> Result<()> {
         let ack = packets::acknowledge(&self.membership, item, outcome, clock.wall);
         let lifetime = self.membership.book().state().retention_hours().saturating_mul(HOUR);
         self.send_packet(&Packet::Ack(ack), &[item.sender()], lifetime, clock)
@@ -261,14 +166,21 @@ impl Engine {
         match packet {
             Packet::Ack(ack) => {
                 if self.outbox.confirm(&ack, self.membership.book()) {
-                    let is_kept = ack.outcome() == AckOutcome::Kept;
-                    self.event(Event::Delivered { item: ack.item_id(), device: ack.recipient(), is_kept });
+                    let (item, device) = (ack.item_id(), ack.recipient());
+                    self.event(match ack.outcome() {
+                        AckOutcome::Kept => Event::Delivered { item, device, is_kept: true },
+                        AckOutcome::Superseded => Event::Delivered { item, device, is_kept: false },
+                        AckOutcome::Refused => Event::Refused { item, device },
+                    });
                 }
                 Ok(())
             }
             Packet::BookSync(heads) => {
                 if heads.iter().any(|head| self.membership.book().entry(*head).is_none()) {
                     self.fetch_book();
+                }
+                if self.membership.book().state().is_removed(sender) {
+                    return self.tell_removal(sender, &heads, clock);
                 }
                 let is_member = self.others().contains(&sender) || self.links.contains_key(&sender);
                 if is_member { self.send_entries_after(&heads, &[sender], clock) } else { Ok(()) }

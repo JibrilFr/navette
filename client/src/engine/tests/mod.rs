@@ -2,6 +2,7 @@ mod failures;
 mod links;
 mod messages;
 mod relay;
+mod transfers;
 
 use super::*;
 use relay::World;
@@ -95,6 +96,11 @@ fn a_later_copy_replaces_the_one_that_waits() {
         world.wait(10);
     }
     assert_eq!(world.waiting(1), 1);
+    let replaced = |world: &World| {
+        let is_replaced = |event: &&Event| matches!(event, Event::Replaced(_));
+        world.devices[0].events.iter().filter(is_replaced).count()
+    };
+    assert_eq!(replaced(&world), 2);
     // Offline too, only the last one is sent afterwards.
     world.disconnect(0);
     for text in ["four", "five"] {

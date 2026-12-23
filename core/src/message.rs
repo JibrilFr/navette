@@ -87,6 +87,13 @@ pub enum Message {
         /// Its identifier.
         key: String,
     },
+    /// The person sent this link: it can be opened here, only if they ask for it here too.
+    Link {
+        /// The link: see [`link`].
+        url: String,
+    },
+    /// Asks a phone for a photo, which it sends as a file.
+    AskPhoto,
 }
 
 impl fmt::Debug for Message {
@@ -100,8 +107,23 @@ impl fmt::Debug for Message {
             Self::Reply { .. } => "Reply(<redacted>)",
             Self::MuteApp { .. } => "MuteApp",
             Self::ReplyFailed { .. } => "ReplyFailed",
+            Self::Link { .. } => "Link(<redacted>)",
+            Self::AskPhoto => "AskPhoto",
         })
     }
+}
+
+/// The web address that a text is, if it is nothing else.
+#[must_use]
+pub fn link(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let has_scheme = |scheme: &str| {
+        let start = text.get(..scheme.len());
+        start.is_some_and(|start| start.eq_ignore_ascii_case(scheme)) && text.len() > scheme.len()
+    };
+    let is_plain = !text.contains(|c: char| c.is_whitespace() || c.is_control());
+    let is_link = (has_scheme("https://") || has_scheme("http://")) && is_plain && text.len() <= MAX_TEXT_LEN;
+    is_link.then_some(text)
 }
 
 /// Cuts a text between two characters.
@@ -155,6 +177,10 @@ impl Message {
             }),
             Self::MuteApp { app } => name(7, app),
             Self::ReplyFailed { key } => name(8, key),
+            Self::Link { url } => write(9, 1, |writer| {
+                writer.uint(1).text(cut(url, MAX_TEXT_LEN));
+            }),
+            Self::AskPhoto => write(10, 0, |_| {}),
         }
     }
 
@@ -171,7 +197,7 @@ impl Message {
         let kind = reader.uint()?;
         match kind {
             0 => return Err(Error::InvalidContent),
-            1..=8 => {}
+            1..=10 => {}
             _ => return Ok(None),
         }
         let mut map = reader.map()?;
@@ -189,13 +215,15 @@ impl Message {
                 (_, 1) => Self::Ringing(Ringing::Started),
                 _ => Self::Ringing(Ringing::NotAllowed),
             }
+        } else if kind == 10 {
+            Self::AskPhoto
         } else {
             let mut text = |reader: &mut Reader<'_>, key, max| {
                 reader.key(&mut map, key)?;
                 let text = reader.text()?;
                 if text.len() <= max { Ok(text.to_owned()) } else { Err(Error::InvalidContent) }
             };
-            let first = text(&mut reader, 1, MAX_NAME_LEN)?;
+            let first = text(&mut reader, 1, if kind == 9 { MAX_TEXT_LEN } else { MAX_NAME_LEN })?;
             match kind {
                 4 => {
                     let app = text(&mut reader, 2, MAX_NAME_LEN)?;
@@ -213,7 +241,10 @@ impl Message {
                 5 => Self::NotificationGone { key: first },
                 6 => Self::Reply { key: first, text: text(&mut reader, 2, MAX_TEXT_LEN)? },
                 7 => Self::MuteApp { app: first },
-                _ => Self::ReplyFailed { key: first },
+                8 => Self::ReplyFailed { key: first },
+                // Nothing else can be opened: an address can make another app do something.
+                _ if link(&first) == Some(&first) => Self::Link { url: first },
+                _ => return Err(Error::InvalidContent),
             }
         };
         reader.end(&map)?;
@@ -253,6 +284,8 @@ mod tests {
             Message::Reply { key: key.clone(), text },
             Message::ReplyFailed { key },
             Message::MuteApp { app },
+            Message::Link { url: "https://example.org/é?a=b".to_owned() },
+            Message::AskPhoto,
         ] {
             assert_eq!(Message::decode(&message.encode()).unwrap(), Some(message));
         }
@@ -268,13 +301,33 @@ mod tests {
 
     #[test]
     fn ignores_later_kinds_and_refuses_nonsense() {
-        assert_eq!(Message::decode(&[0x82, 9, 0xa1, 1, 1]).unwrap(), None);
+        assert_eq!(Message::decode(&[0x82, 11, 0xa1, 1, 1]).unwrap(), None);
         // An unknown value, a kind that cannot exist, something after the end, a missing key.
         for bytes in
             [&[0x82, 1, 0xa1, 1, 2][..], &[0x82, 0, 0xa0], &[0x82, 1, 0xa1, 1, 1, 0], &[0x82, 1, 0xa0], &[], &[0x82, 5]]
         {
             assert!(Message::decode(bytes).is_err(), "{bytes:?}");
         }
+    }
+
+    #[test]
+    fn only_a_web_address_is_a_link() {
+        for (text, expected) in [
+            (" https://example.org/a \n", Some("https://example.org/a")),
+            ("HTTP://example.org", Some("HTTP://example.org")),
+            ("https://", None),
+            ("see https://example.org", None),
+            ("https://example.org two", None),
+            ("javascript:alert(1)", None),
+            ("intent://example.org", None),
+            ("file:///etc/passwd", None),
+            ("é", None),
+            ("", None),
+        ] {
+            assert_eq!(link(text), expected, "{text}");
+        }
+        assert_eq!(link(&format!("https://{}", "a".repeat(MAX_TEXT_LEN))), None);
+        assert!(Message::decode(&Message::Link { url: "file:///a".to_owned() }.encode()).is_err());
     }
 
     #[test]

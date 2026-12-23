@@ -5,6 +5,7 @@
 //! the screen, nor from [`Platform`].
 
 mod account;
+mod delivery;
 mod history;
 mod host;
 mod pairing;
@@ -12,10 +13,13 @@ mod sending;
 mod state;
 #[cfg(test)]
 mod tests;
+mod transfers;
 
+pub use delivery::Delivery;
 pub use history::{Exchange, ExchangeContent, ExchangeKind};
-pub use sending::OutgoingFile;
+pub use sending::{FailedFile, OutgoingFile, SentFiles};
 pub use state::{Device, Failure, LinkState, Network, Pairing, Problem, State};
+pub use transfers::{Transfer, TransferStage};
 
 use crate::engine::{Clock, Engine};
 use crate::membership::Membership;
@@ -38,6 +42,7 @@ use std::time::Duration;
 use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+use transfers::Preparing;
 
 /// The result of what the person asked.
 pub type Result<T> = std::result::Result<T, Failure>;
@@ -105,8 +110,9 @@ pub trait Platform: Send + Sync {
     fn message(&self, message: ReceivedMessage);
     /// Saves a file.
     fn file(&self, file: IncomingFile);
-    /// An item could not reach every device.
-    fn not_delivered(&self);
+    /// Something sent will not reach every device: see [`Exchange::delivery`]. Without an exchange, it was an answer to
+    /// a notification.
+    fn not_delivered(&self, exchange: Option<Exchange>);
 }
 
 /// How to start.
@@ -158,6 +164,9 @@ struct Shared {
     state: State,
     seen: Seen,
     history: History,
+    /// The large files that are encrypted, then those that travel.
+    preparing: Vec<Arc<Preparing>>,
+    moving: Vec<Transfer>,
     /// The digest of the last thing put on the clipboard: the platform says that it was copied.
     placed: Option<[u8; 32]>,
     uses_local_network: bool,
@@ -209,6 +218,8 @@ impl App {
             state: State::default(),
             seen: Seen::load(&storage),
             history: History::load(&storage, now),
+            preparing: Vec::new(),
+            moving: Vec::new(),
             placed: None,
             uses_local_network: config.local_network,
             draft: None,
@@ -227,7 +238,8 @@ impl App {
     /// What to show now.
     #[must_use]
     pub fn state(&self) -> State {
-        self.inner.shared().state.clone()
+        let state = self.inner.shared().state.clone();
+        State { transfers: self.transfers(), ..state }
     }
 
     /// The network of the device changed, or it was woken up: checks the connection, or opens it at once.
@@ -307,7 +319,7 @@ impl App {
     pub fn history(&self) -> Vec<Exchange> {
         let mut shared = self.inner.shared();
         shared.history.forget_old(&self.inner.storage, self.inner.config.platform.clock().wall);
-        shared.history.list()
+        shared.history.list(&shared.seen.connected)
     }
 
     /// The text or the image of an exchange, to copy it again.
@@ -362,6 +374,7 @@ impl Inner {
         let (commands, receiver) = mpsc::unbounded_channel();
         let host = host::AppHost::new(Arc::clone(self), commands.downgrade());
         self.refresh(&engine);
+        self.shared().history.reconcile(&self.storage, &engine);
         for file in engine.files().to_vec() {
             self.received_file(&mut engine, &file);
         }
@@ -401,7 +414,7 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-fn from_hex(text: &str) -> Result<[u8; 16]> {
+pub(crate) fn from_hex(text: &str) -> Result<[u8; 16]> {
     let mut bytes = [0; 16];
     if text.len() != 32 {
         return Err(Failure::NotFound);

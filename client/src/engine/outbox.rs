@@ -15,7 +15,7 @@ use navette_core::relay_frame::{self, PART_LEN, PacketStart, Refusal};
 use navette_core::rng;
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub(super) type PacketId = [u8; 16];
 
@@ -83,6 +83,8 @@ pub(super) struct Packet {
     lifetime: u64,
     content: Content,
     progress: Progress,
+    /// How many parts the relay has, while it is in flight.
+    parts: u64,
 }
 
 /// What goes first on a direct connection.
@@ -241,6 +243,7 @@ impl Outbox {
             lifetime,
             content,
             progress,
+            parts: 0,
         });
     }
 
@@ -261,6 +264,26 @@ impl Outbox {
         }
     }
 
+    /// The person does not want to send this item anymore.
+    pub(super) fn withdraw(&mut self, item: ItemId) {
+        let is_it = |packet: &Packet| packet.item().is_some_and(|sealed| sealed.item_id() == item);
+        while let Some(position) = self.packets.iter().position(is_it) {
+            let packet = self.remove(position);
+            self.withdrawn.extend(packet.map(|packet| packet.id));
+        }
+    }
+
+    /// The items from this length that did not reach every device: their packet, their length, and how many bytes the
+    /// relay has if they go there now.
+    pub(super) fn leaving(&self, min_length: u64) -> impl Iterator<Item = (ItemId, PacketId, u64, Option<u64>)> {
+        let packets = self.packets.iter().filter(move |packet| packet.length() >= min_length);
+        packets.filter(|packet| packet.progress != Progress::Stored).filter_map(|packet| {
+            let at_relay = packet.parts.saturating_mul(to_u64(PART_LEN)).min(packet.length());
+            let at_relay = (packet.progress == Progress::InFlight).then_some(at_relay);
+            Some((packet.item()?.item_id(), packet.body, packet.length(), at_relay))
+        })
+    }
+
     fn remove(&mut self, position: usize) -> Option<Packet> {
         let packet = (position < self.packets.len()).then(|| self.packets.remove(position))?;
         // If this fails, the next start removes the file.
@@ -268,16 +291,32 @@ impl Outbox {
         Some(packet)
     }
 
-    /// Forgets the previous copies, now that `recipients` get a later one.
-    pub(super) fn replace_clipboard(&mut self, recipients: &[DeviceId]) {
+    /// The recipients of an item that did not confirm it yet.
+    pub(super) fn awaited(&self, item: ItemId) -> Vec<DeviceId> {
+        let mut awaited = Vec::new();
+        for packet in &self.packets {
+            if let Content::Item { packet: sealed, confirmed, .. } = &packet.content
+                && sealed.item().item_id() == item
+            {
+                awaited.extend(packet.recipients.iter().filter(|device| !confirmed.contains(device)));
+            }
+        }
+        awaited
+    }
+
+    /// Forgets the previous copies, now that `recipients` get a later one. Returns them.
+    pub(super) fn replace_clipboard(&mut self, recipients: &[DeviceId]) -> Vec<ItemId> {
+        let mut replaced = Vec::new();
         while let Some(position) = self.packets.iter().position(|packet| {
             matches!(&packet.content, Content::Item { purpose: Purpose::Clipboard, .. })
                 && packet.recipients.iter().all(|recipient| recipients.contains(recipient))
         }) {
             if let Some(packet) = self.remove(position) {
                 self.withdrawn.push(packet.id);
+                replaced.extend(packet.item().map(SealedItem::item_id));
             }
         }
+        replaced
     }
 
     /// The connection is lost: what was in flight starts again at the next one.
@@ -360,6 +399,7 @@ impl Outbox {
                 in_flight += 1;
                 if let Some(packet) = self.packets.get_mut(position) {
                     packet.progress = Progress::InFlight;
+                    packet.parts = 0;
                 }
             }
             position += 1;
@@ -390,6 +430,7 @@ impl Outbox {
         let Some(position) = self.in_flight(id) else { return Outcome::Nothing };
         let Some(packet) = self.packets.get_mut(position) else { return Outcome::Nothing };
         packet.skipped.extend(skipped);
+        packet.parts = parts;
         let Some(packet) = self.packets.get(position) else { return Outcome::Nothing };
         if parts < packet.part_count() {
             return match self.part(packet, parts, clock) {
@@ -624,17 +665,10 @@ fn read_packet(reader: &mut Reader<'_>) -> Result<Packet> {
         lifetime,
         content,
         progress,
+        parts: 0,
     })
 }
 
 pub(super) fn to_u64(length: usize) -> u64 {
     u64::try_from(length).unwrap_or(u64::MAX)
-}
-
-/// Removes everything in a directory, and creates it if needed.
-pub(super) fn empty(directory: &Path) -> Result<()> {
-    if directory.exists() {
-        fs::remove_dir_all(directory)?;
-    }
-    Ok(fs::create_dir_all(directory)?)
 }

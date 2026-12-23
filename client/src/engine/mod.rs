@@ -6,12 +6,15 @@
 mod inbox;
 mod links;
 mod network;
+mod opening;
 mod outbox;
+mod preparing;
 mod receiving;
 mod sending;
 mod session;
 #[cfg(test)]
 mod tests;
+mod transfers;
 
 use crate::membership::{Membership, next_renewal};
 use crate::packets::{self, ItemPacket};
@@ -37,9 +40,14 @@ use session::{OrderEnd, Orders, Session};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use zeroize::Zeroizing;
 
 pub use inbox::ReceivedFile;
+pub use opening::LargeItem;
+pub use preparing::{Preparation, Prepared};
+pub use transfers::Transfer;
 
 const HOUR: u64 = 3_600_000;
 /// How long the relay keeps what only matters to connected devices: the others read the stored book when they connect.
@@ -60,6 +68,8 @@ pub const MAX_CONTENT_LEN: u64 = 100 * 1024 * 1024;
 pub const MAX_LOCAL_LEN: u64 = 4 * 1024 * 1024 * 1024;
 /// The largest packet that is not an item.
 const MAX_SMALL: u64 = 2 * 1024 * 1024;
+/// The largest message.
+const MAX_SMALL_ITEM: u64 = 8 * 1024 * 1024;
 
 /// The time, as the platform gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +81,6 @@ pub struct Clock {
 }
 
 /// What the app must do.
-#[derive(Clone, PartialEq, Eq)]
 pub enum Output {
     /// Send this frame to the relay.
     Send(Vec<u8>),
@@ -79,6 +88,8 @@ pub enum Output {
     CloseLink(DeviceId),
     /// Something happened.
     Event(Event),
+    /// Call [`LargeItem::run`] on another thread, then give it to [`Engine::opened`].
+    Open(Box<LargeItem>),
 }
 
 /// Something to show, or to do outside.
@@ -123,10 +134,21 @@ pub enum Event {
         /// It was used.
         is_kept: bool,
     },
+    /// The person did not want the item on this device.
+    Refused {
+        /// The item.
+        item: ItemId,
+        /// The device.
+        device: DeviceId,
+    },
     /// The item could not be sent in time.
     Failed(ItemId),
     /// The relay had the item, but at least one device did not come for it in time.
     Expired(ItemId),
+    /// A copy did not reach a device that was away. Without a relay this is normal: there is nobody to tell.
+    Missed(ItemId),
+    /// A later copy replaced this one before it reached every device.
+    Replaced(ItemId),
     /// The recovery key of the relay is not the one of this network: the person must check it.
     WrongGeneration,
     /// The relay has no more room for the book, or for more devices.
@@ -143,6 +165,7 @@ impl std::fmt::Debug for Output {
             Self::Send(frame) => write!(f, "Send({} bytes)", frame.len()),
             Self::CloseLink(device) => write!(f, "CloseLink({device:?})"),
             Self::Event(event) => event.fmt(f),
+            Self::Open(item) => item.fmt(f),
         }
     }
 }
@@ -158,8 +181,11 @@ impl std::fmt::Debug for Event {
             Self::Message { sender, message, .. } => write!(f, "Message({sender:?}, {message:?})"),
             Self::Stored(item) => write!(f, "Stored({item:?})"),
             Self::Delivered { item, device, is_kept } => write!(f, "Delivered({item:?}, {device:?}, {is_kept})"),
+            Self::Refused { item, device } => write!(f, "Refused({item:?}, {device:?})"),
             Self::Failed(item) => write!(f, "Failed({item:?})"),
             Self::Expired(item) => write!(f, "Expired({item:?})"),
+            Self::Missed(item) => write!(f, "Missed({item:?})"),
+            Self::Replaced(item) => write!(f, "Replaced({item:?})"),
             Self::WrongGeneration => f.write_str("WrongGeneration"),
             Self::RelayFull => f.write_str("RelayFull"),
             Self::NoSpace => f.write_str("NoSpace"),
@@ -214,6 +240,8 @@ pub struct Engine {
     clipboard_at: i128,
     /// When to replace a stale group secret, if nobody else did.
     renew_at: Option<u64>,
+    /// Tells the items that are being opened to stop.
+    is_stopped: Arc<AtomicBool>,
     output: VecDeque<Output>,
 }
 
@@ -247,6 +275,7 @@ impl Engine {
             messages: VecDeque::new(),
             clipboard_at: i128::MIN,
             renew_at: None,
+            is_stopped: Arc::default(),
             output: VecDeque::new(),
         };
         engine.membership.renew_receive_keys(clock.wall)?;
@@ -276,7 +305,14 @@ impl Engine {
     pub fn connected_devices(&self) -> Vec<DeviceId> {
         let connected = self.session.iter().flat_map(|session| &session.connected).copied();
         let all: BTreeSet<_> = connected.chain(self.linked_devices()).collect();
-        all.into_iter().filter(|&device| self.membership.book().active_device(device).is_ok()).collect()
+        let is_active = |device: &DeviceId| self.membership.book().active_device(*device).is_ok();
+        if self.is_removed() { Vec::new() } else { all.into_iter().filter(is_active).collect() }
+    }
+
+    /// The devices that did not confirm this item yet, while it is followed.
+    #[must_use]
+    pub fn awaited(&self, item: ItemId) -> Vec<DeviceId> {
+        self.outbox.awaited(item)
     }
 
     /// Whether the relay has every change made on this device: nothing is lost by leaving it.

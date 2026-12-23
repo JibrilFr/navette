@@ -65,6 +65,7 @@ fn an_absent_device_gets_the_latest_copy_and_every_file() {
     let failures = |event: &&Event| matches!(event, Event::Failed(_) | Event::Expired(_));
     let events: Vec<_> = world.devices[0].events.iter().filter(failures).collect();
     assert_eq!(events, [&Event::Failed(file)]);
+    assert!(world.devices[0].events.iter().any(|event| matches!(event, Event::Missed(_))));
 }
 
 #[test]
@@ -116,6 +117,36 @@ fn a_removed_device_is_disconnected() {
     world.wait(15_000);
     assert!(!world.is_linked(0, 2));
     assert_eq!((world.pasted(1), world.pasted(2)), (vec!["secret".to_owned()], vec![]));
+}
+
+#[test]
+fn a_removed_device_learns_it_and_nothing_else() {
+    let mut world = local_world(3);
+    world.unlink(2);
+    let (kept, removed) = (world.devices[1].id, world.devices[2].id);
+    change(&mut world, 0, Operation::Rename(kept, "before".to_owned()));
+    change(&mut world, 0, Operation::Remove(removed));
+    world.wait(RENEWAL_DELAY);
+    change(&mut world, 0, Operation::Rename(kept, "after".to_owned()));
+    world.run();
+    copy(&mut world, 2, "still there");
+    assert!(world.engine(2).awaited(ItemId([0; 16])).is_empty() && !world.engine(2).is_removed());
+
+    // Another device than the one that removed it tells it.
+    assert!(world.link(1, 2));
+    world.run();
+    assert!(world.engine(2).is_removed() && world.engine(2).connected_devices().is_empty());
+    let state = world.engine(2).membership().book().state().clone();
+    assert_eq!(state.active_device(kept).and_then(|device| device.name()), Some("before"));
+    assert_eq!((world.pasted(0), world.pasted(1)), (vec![], vec![]));
+    // It does not send anything anymore, and does not come back.
+    let clock = world.clock();
+    assert_eq!(world.engine(2).clipboard_recipients(), []);
+    assert!(world.engine(2).send_to(&TEXT, Source::Bytes(b"a"), &[kept], clock).is_err());
+    world.unlink(2);
+    assert!(!world.link(1, 2));
+    world.restart(2);
+    assert!(world.engine(2).is_removed());
 }
 
 #[test]
@@ -319,12 +350,22 @@ fn a_full_relay_does_not_keep_a_linked_device_awake() {
 
 #[test]
 fn nothing_is_lost_with_links_1() {
-    nothing_is_lost_with_links(1..=20);
+    nothing_is_lost_with_links(1..=10);
 }
 
 #[test]
 fn nothing_is_lost_with_links_2() {
-    nothing_is_lost_with_links(21..=40);
+    nothing_is_lost_with_links(11..=20);
+}
+
+#[test]
+fn nothing_is_lost_with_links_3() {
+    nothing_is_lost_with_links(21..=30);
+}
+
+#[test]
+fn nothing_is_lost_with_links_4() {
+    nothing_is_lost_with_links(31..=40);
 }
 
 fn nothing_is_lost_with_links(seeds: std::ops::RangeInclusive<u64>) {
@@ -354,7 +395,8 @@ fn nothing_is_lost_with_links(seeds: std::ops::RangeInclusive<u64>) {
                 }
                 7 => {
                     let others: Vec<usize> = (0..3).filter(|&other| other != number).collect();
-                    let length = below(700_000);
+                    // Some are large enough to go on from where they stopped.
+                    let length = below(if step % 4 == 0 { 3_000_000 } else { 500_000 });
                     send_file(&mut world, number, &others, &vec![7; length]);
                     files += 2;
                 }

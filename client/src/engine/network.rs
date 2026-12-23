@@ -107,6 +107,25 @@ impl Engine {
         Ok(())
     }
 
+    /// Tells a device that it was removed. It does not have the secret made since: it reads this on a direct connection
+    /// only, which is encrypted, and learns nothing that came after its removal.
+    pub(super) fn tell_removal(&mut self, device: DeviceId, heads: &[EntryId], clock: Clock) -> Result<()> {
+        if !self.links.contains_key(&device) {
+            return Ok(());
+        }
+        let entries: Vec<_> = self.membership.book().removals_for(device, heads).into_iter().cloned().collect();
+        for entries in split(entries, |entry| entry.encoded().len()) {
+            self.send_packet(&Packet::ClearEntries(entries), &[device], SHORT_LIFETIME, clock)?;
+        }
+        Ok(())
+    }
+
+    /// Whether another device removed this one: it has nothing to say to the others anymore.
+    #[must_use]
+    pub fn is_removed(&self) -> bool {
+        self.membership.book().state().is_removed(self.own_id())
+    }
+
     /// Brings the group secret and the relay in line with the book.
     pub(super) fn settle(&mut self, clock: Clock) -> Result<()> {
         self.heads.insert(self.membership.book().head());
