@@ -1,6 +1,5 @@
 package io.github.jibrilfr.navette.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -12,19 +11,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.jibrilfr.navette.Creation
-import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Device
-import io.github.jibrilfr.navette.core.Pairing
 import io.github.jibrilfr.navette.platform.Followed
 import io.github.jibrilfr.navette.platform.Right
 
@@ -49,9 +43,7 @@ fun NavetteRoot(
         onPauseOrDispose {}
     }
     val current = destination(asked, view)
-    val isBusy =
-        view.pairing != Pairing.None || creation != Creation.None || asked !in listOf(Screens.HOME, Screens.JOIN)
-    OnScanned(session, scanned, view.network != null, isBusy) { asked = Screens.JOIN }
+    OnScanned(session, view, asked) { asked = Screens.JOIN }
     // A screen that cannot be shown anymore does not come back by itself later.
     LaunchedEffect(view.network == null) {
         if (view.network == null && current == Screens.WELCOME) asked = Screens.HOME
@@ -85,28 +77,4 @@ private fun BoxScope.Told(
         }
     if (sharing != null) ShareSheet(sharing.updated(devices), courier::send, courier::forget)
     SnackbarHost(courier.messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
-}
-
-/** Another app scanned a code: it is only useful to a device without a network. */
-@Composable
-private fun OnScanned(
-    session: Session,
-    scanned: String?,
-    hasNetwork: Boolean,
-    isBusy: Boolean,
-    onJoin: () -> Unit,
-) {
-    val join by rememberUpdatedState(onJoin)
-    val context = LocalContext.current
-    LaunchedEffect(scanned) {
-        if (scanned != null && hasNetwork) {
-            session.scanned.value = null
-            Toast.makeText(context, R.string.already_linked, Toast.LENGTH_LONG).show()
-        } else if (scanned != null && isBusy) {
-            // A link must not interrupt what the person does: it can be scanned again.
-            session.scanned.value = null
-        } else if (scanned != null) {
-            join()
-        }
-    }
 }

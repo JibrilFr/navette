@@ -74,6 +74,21 @@ class ScreensTest {
     }
 
     @Test
+    fun `a scanned code waits until the network was read`() {
+        assertEquals(Scanned.WAITING, scanned(Screens.HOME, View(Shown())))
+        assertEquals(Scanned.ALREADY_LINKED, scanned(Screens.HOME, linked))
+        assertEquals(Scanned.JOINING, scanned(Screens.HOME, alone))
+    }
+
+    @Test
+    fun `a scanned code does not interrupt what the person does`() {
+        assertEquals(Scanned.IGNORED, scanned(Screens.WAY, alone))
+        assertEquals(Scanned.IGNORED, scanned(Screens.HOME, alone.copy(creation = Creation.Running)))
+        assertEquals(Scanned.IGNORED, scanned(Screens.JOIN, view(null, Pairing.Opening)))
+        assertEquals(Scanned.JOINING, scanned(Screens.JOIN, alone))
+    }
+
+    @Test
     fun `the flame says whether something can leave`() {
         assertEquals(Flame.FULL, flameOf(network(device("1", isConnected = true))))
         assertEquals(Flame.SMALL, flameOf(network(device("1"))))
