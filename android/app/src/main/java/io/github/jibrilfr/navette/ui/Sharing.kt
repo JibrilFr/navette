@@ -17,3 +17,11 @@ sealed interface Sharing {
         val files: List<Unsent>,
     ) : Sharing
 }
+
+/** The devices come and go while the person chooses: what is said of them must stay true. */
+internal fun Sharing.updated(now: List<Device>): Sharing =
+    if (this is Sharing.Choosing) {
+        Sharing.Choosing(devices.mapNotNull { device -> now.find { it.id == device.id } })
+    } else {
+        this
+    }

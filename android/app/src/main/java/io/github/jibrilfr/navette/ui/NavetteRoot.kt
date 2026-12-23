@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jibrilfr.navette.Creation
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
+import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.Pairing
 import io.github.jibrilfr.navette.platform.Followed
 import io.github.jibrilfr.navette.platform.Right
@@ -66,20 +67,23 @@ fun NavetteRoot(
             Screen(Place(screen, rememberWhile(screen == current, view), passage), kit)
         }
         HomeWindows(rights, shown.state?.let { it.network != null }, seen == Screens.HOME)
-        Told(courier)
+        Told(courier, view.network?.devices.orEmpty())
     }
 }
 
 /** Over every screen: what the person must choose or know about what they send. */
 @Composable
-private fun BoxScope.Told(courier: Courier) {
+private fun BoxScope.Told(
+    courier: Courier,
+    devices: List<Device>,
+) {
     val sharing =
         when {
             courier.unsent.isNotEmpty() -> Sharing.Failed(courier.unsent)
             courier.picked.isNotEmpty() -> Sharing.Choosing(courier.others())
             else -> null
         }
-    if (sharing != null) ShareSheet(sharing, courier::send, courier::forget)
+    if (sharing != null) ShareSheet(sharing.updated(devices), courier::send, courier::forget)
     SnackbarHost(courier.messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
 }
 

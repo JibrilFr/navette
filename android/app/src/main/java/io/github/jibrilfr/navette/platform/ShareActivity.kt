@@ -15,6 +15,7 @@ import androidx.core.content.edit
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.os.BundleCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.jibrilfr.navette.NavetteApp
 import io.github.jibrilfr.navette.R
@@ -27,6 +28,7 @@ import io.github.jibrilfr.navette.ui.Sharing
 import io.github.jibrilfr.navette.ui.message
 import io.github.jibrilfr.navette.ui.read
 import io.github.jibrilfr.navette.ui.sentence
+import io.github.jibrilfr.navette.ui.updated
 import io.github.jibrilfr.navette.ui.usesSystemColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -53,7 +55,15 @@ class ShareActivity : ComponentActivity() {
             finish()
             return
         }
-        setContent { NavetteTheme(usesSystemColors(this)) { ShareSheet(sharing, ::send, ::finish) } }
+        setContent {
+            val shown by session.shown.collectAsStateWithLifecycle()
+            val devices =
+                shown.state
+                    ?.network
+                    ?.devices
+                    .orEmpty()
+            NavetteTheme(usesSystemColors(this)) { ShareSheet(sharing.updated(devices), ::send, ::finish) }
+        }
         if (failed.isEmpty()) lifecycleScope.launch { start() }
     }
 
