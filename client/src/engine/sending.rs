@@ -1,8 +1,8 @@
 //! What the engine sends to the other devices.
 
 use super::{
-    Clock, Content, Description, DeviceId, Engine, Event, File, HOUR, ItemPacket, MAX_CONTENT_LEN, MAX_RECIPIENTS,
-    Outbox, Outcome, Packet, Result, Sent, Source, packets, to_u64,
+    Clock, Content, Description, DeviceId, Engine, Error, Event, File, HOUR, ItemPacket, MAX_CONTENT_LEN,
+    MAX_RECIPIENTS, Outbox, Outcome, Packet, Result, Sent, Source, packets, to_u64,
 };
 
 impl Engine {
@@ -26,7 +26,6 @@ impl Engine {
     pub fn send_clipboard(&mut self, description: &Description, content: &[u8], clock: Clock) -> Result<Sent> {
         self.copied_here(clock);
         let recipients = self.clipboard_recipients();
-        self.outbox.replace_clipboard(&recipients);
         self.send_item(description, Source::Bytes(content), &recipients, true, clock)
     }
 
@@ -65,8 +64,19 @@ impl Engine {
             return Err(navette_core::Error::TooLarge.into());
         }
         let (keys, unreachable) = self.membership.recipients(recipients, clock.wall);
+        // A device that was away for days has keys that expire sooner than the item: it gets an item of its own, which
+        // is not kept longer than it could be opened.
+        let end = clock.wall.saturating_add(lifetime);
+        let (lasting, ending): (Vec<_>, Vec<_>) = keys.into_iter().partition(|key| key.not_after() >= end);
+        let groups: Vec<_> = lasting.chunks(MAX_RECIPIENTS).chain(ending.chunks(1)).collect();
+        if !self.outbox.has_room_for(groups.len()) {
+            return Err(Error::TooManyItems);
+        }
         let mut sent = Sent { items: Vec::new(), unreachable };
-        for keys in keys.chunks(MAX_RECIPIENTS) {
+        let mut packets: Vec<(_, Vec<DeviceId>, Content, u64)> = Vec::new();
+        let mut added = Vec::new();
+        for keys in groups {
+            let left = keys.iter().map(|key| key.not_after().saturating_sub(clock.wall)).min().unwrap_or(0);
             let id = Outbox::new_id()?;
             let body = self.outbox.body(id);
             let mut file;
@@ -87,16 +97,31 @@ impl Engine {
                 Ok(packet) => packet,
                 Err(error) => {
                     let _ = std::fs::remove_file(body);
+                    for (id, ..) in packets {
+                        let _ = std::fs::remove_file(self.outbox.body(id));
+                    }
                     return Err(error);
                 }
             };
             sent.items.push(packet.item().item_id());
-            let devices = keys.iter().map(navette_core::receive_key::RecipientKey::device_id).collect();
+            let devices: Vec<DeviceId> = keys.iter().map(navette_core::receive_key::RecipientKey::device_id).collect();
             let content = Content::Item { packet, is_clipboard, confirmed: std::collections::BTreeSet::new() };
+            packets.push((id, devices, content, lifetime.min(left)));
+        }
+        if is_clipboard {
+            self.outbox.replace_clipboard(recipients);
+        }
+        for (id, devices, content, lifetime) in packets {
+            added.push(id);
             self.outbox.add(id, devices, content, lifetime, clock);
         }
-        self.outbox.save(self.membership.storage())?;
-        self.flush(clock)?;
+        if let Err(error) = self.outbox.save(self.membership.storage()) {
+            // The person will try again: it must not be sent twice.
+            self.outbox.cancel(&added);
+            return Err(error);
+        }
+        // The item is safe. If something fails now, it is sent at the next occasion.
+        let _ = self.flush(clock);
         Ok(sent)
     }
 
@@ -122,24 +147,24 @@ impl Engine {
         if !expired.is_empty() {
             self.outbox.save(self.membership.storage())?;
         }
-        for item in expired {
-            self.event(Event::Failed(item));
+        for (item, was_stored) in expired {
+            self.event(if was_stored { Event::Expired(item) } else { Event::Failed(item) });
         }
         // Before that, the relay may not allow the recipients yet, and the book of this device may be old.
         if self.session.as_ref().is_none_or(|session| session.synchronisations == 0) {
             return Ok(());
         }
-        let (frames, failed) = self.outbox.next(clock);
-        if !frames.is_empty() || !failed.is_empty() {
-            self.outbox.save(self.membership.storage())?;
-        }
+        let (frames, failed) = self.outbox.next(self.membership.book().state(), clock);
+        // What is in flight must be sent, even if the storage fails.
+        let saved =
+            if frames.is_empty() && failed.is_empty() { Ok(()) } else { self.outbox.save(self.membership.storage()) };
         for frame in frames {
             self.send(frame);
         }
         for item in failed {
             self.event(Event::Failed(item));
         }
-        Ok(())
+        saved
     }
 
     pub(super) fn sent(&mut self, outcome: Outcome, clock: Clock) -> Result<()> {
@@ -148,7 +173,12 @@ impl Engine {
                 self.send(frame);
                 return Ok(());
             }
-            Outcome::Stored(item) => self.event(Event::Stored(item)),
+            Outcome::Stored(item) => {
+                self.outbox.save(self.membership.storage())?;
+                self.outbox.erase_body(item);
+                self.event(Event::Stored(item));
+                return self.flush(clock);
+            }
             Outcome::Failed(item) => self.event(Event::Failed(item)),
             Outcome::Nothing => {}
         }

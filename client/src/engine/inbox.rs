@@ -25,7 +25,7 @@ const STALLED_AFTER: u64 = 3_600_000;
 pub(super) type Key = (DeviceId, PacketId);
 
 /// A file received and accepted, that the app has not taken yet.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ReceivedFile {
     /// The item.
     pub item: ItemId,
@@ -37,6 +37,12 @@ pub struct ReceivedFile {
     pub mime_type: Option<String>,
     /// Where its content is, until [`super::Engine::file_taken`].
     pub path: PathBuf,
+}
+
+impl std::fmt::Debug for ReceivedFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ReceivedFile({:?}, {:?}, <redacted>)", self.item, self.sender)
+    }
 }
 
 #[derive(Debug)]

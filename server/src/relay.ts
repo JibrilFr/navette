@@ -192,9 +192,9 @@ export class Relay extends DurableObject<Env> {
     if (connection(socket).isClosed || socket.readyState !== WebSocket.OPEN) return;
 
     const previous = this.#online.get(toHex(device));
-    if (previous) this.#close(previous, Close.replaced);
     update(socket, { device, origin: "" });
     this.#online.set(toHex(device), socket);
+    if (previous) this.#close(previous, Close.replaced);
     send(
       socket,
       frame(
@@ -206,6 +206,18 @@ export class Relay extends DurableObject<Env> {
       ),
     );
     this.#sendWaiting(device);
+    // The others know it already if it only replaced its connection.
+    this.#tellConnected(previous ? [socket] : this.#online.values());
+  }
+
+  /** Tells devices which other ones are connected. */
+  #tellConnected(sockets: Iterable<WebSocket>): void {
+    const connected = [...this.#online].map(([id, socket]) => ({ id, device: connection(socket).device }));
+    for (const socket of sockets) {
+      const own = toHex(connection(socket).device ?? new Uint8Array());
+      const others = connected.flatMap(({ id, device }) => (device && id !== own ? [device] : []));
+      send(socket, frame(Frame.connected, new Map([[1, others]])));
+    }
   }
 
   // --- What an authenticated device sends ---
@@ -310,6 +322,12 @@ export class Relay extends DurableObject<Env> {
       send(socket, frame(Frame.orderRefused, new Map(fields.map((value, at) => [at + 1, value]))));
       return;
     }
+    // An order that changes nothing does not count: otherwise, devices that check the list would disturb each other.
+    // Sent again later, it still changes nothing, or its sequence is too old.
+    if (isAllow === (this.#store.deviceKey(target) !== undefined)) {
+      send(socket, frame(Frame.orderAccepted, new Map([[1, claim.sequence]])));
+      return;
+    }
     if (key) this.#store.allow(target, key);
     else this.#store.revoke(target);
     const accepted = this.#store.nextSequence();
@@ -404,7 +422,7 @@ export class Relay extends DurableObject<Env> {
       size = 0;
     };
     for (const entry of this.#store.entries()) {
-      if (size + entry[1].length > Limits.partSize) flush(false);
+      if (size + entry[1].length > Limits.partSize || batch.length >= Limits.entriesPerFrame) flush(false);
       batch.push(entry);
       size += entry[1].length + 64;
     }
@@ -512,7 +530,10 @@ export class Relay extends DurableObject<Env> {
 
   #forget(socket: WebSocket): void {
     const { device, rendezvous } = connection(socket);
-    if (device && this.#online.get(toHex(device)) === socket) this.#online.delete(toHex(device));
+    if (device && this.#online.get(toHex(device)) === socket) {
+      this.#online.delete(toHex(device));
+      this.#tellConnected(this.#online.values());
+    }
     if (rendezvous) {
       const peers = this.#pairingPeers(socket, rendezvous);
       // A third connection that is refused must not end the pairing of the two others.

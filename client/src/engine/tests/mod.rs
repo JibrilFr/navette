@@ -1,3 +1,4 @@
+mod failures;
 mod relay;
 
 use super::*;
@@ -327,4 +328,21 @@ fn nothing_is_lost(seeds: std::ops::RangeInclusive<u64>) {
         }
         assert_eq!((0..3).map(|number| world.waiting(number)).sum::<usize>(), 0, "seed {seed}");
     }
+}
+
+#[test]
+fn the_connected_devices_are_known() {
+    let mut world = world(2);
+    let other = world.devices[1].id;
+    let stranger = DeviceId([9; 16]);
+    let mut frame = navette_core::cbor::Writer::new();
+    frame.array(2).uint(28).map(1).uint(1).array(2).bytes(other.as_bytes()).bytes(stranger.as_bytes());
+    let (frame, clock) = (frame.into_bytes(), world.clock());
+    world.engine(0).receive(&frame, clock).unwrap();
+    world.engine(0).receive(&frame, clock).unwrap();
+    world.run();
+    assert_eq!(world.devices[0].events, [Event::ConnectedDevices]);
+    assert_eq!(world.engine(0).connected_devices(), [other]);
+    world.disconnect(0);
+    assert_eq!(world.engine(0).connected_devices(), []);
 }

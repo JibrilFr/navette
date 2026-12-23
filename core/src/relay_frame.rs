@@ -95,6 +95,8 @@ pub enum FromRelay {
         /// Why.
         reason: Refusal,
     },
+    /// The other devices that are connected now. The relay can lie: this is only to be shown.
+    Connected(Vec<DeviceId>),
     /// How many entries of the last request are stored.
     EntriesStored(u64),
     /// Some stored entries of the book, sealed or not, with their identifiers.
@@ -254,6 +256,10 @@ impl FromRelay {
                     _ => return Err(DecodeError::OutOfRange.into()),
                 };
                 Self::Refused { packet_id, reason }
+            }
+            28 => {
+                reader.key(map, 1)?;
+                Self::Connected(list(reader, |reader| Ok(DeviceId(reader.fixed()?)))?)
             }
             _ => return Err(DecodeError::OutOfRange.into()),
         })

@@ -12,9 +12,9 @@ mod session;
 #[cfg(test)]
 mod tests;
 
-use crate::Result;
 use crate::membership::{Membership, next_renewal};
 use crate::packets::{self, ItemPacket};
+use crate::{Error, Result};
 use inbox::{Inbox, Key, KnownHeads};
 use navette_core::ack::Outcome as AckOutcome;
 use navette_core::book::{Operation, Signer};
@@ -74,6 +74,8 @@ pub enum Event {
     Synchronised,
     /// The devices, their names or the settings may have changed.
     BookChanged,
+    /// Other devices connected or left: see [`Engine::connected_devices`].
+    ConnectedDevices,
     /// Put this on the clipboard.
     Clipboard {
         /// The item.
@@ -100,6 +102,8 @@ pub enum Event {
     },
     /// The item could not be sent in time.
     Failed(ItemId),
+    /// The relay had the item, but at least one device did not come for it in time.
+    Expired(ItemId),
     /// The recovery key of the relay is not the one of this network: the person must check it.
     WrongGeneration,
     /// The relay has no more room for the book, or for more devices.
@@ -120,11 +124,13 @@ impl std::fmt::Debug for Event {
         match self {
             Self::Synchronised => f.write_str("Synchronised"),
             Self::BookChanged => f.write_str("BookChanged"),
+            Self::ConnectedDevices => f.write_str("ConnectedDevices"),
             Self::Clipboard { item, sender, .. } => write!(f, "Clipboard({item:?}, {sender:?}, <redacted>)"),
             Self::File(file) => write!(f, "File({:?}, {:?}, <redacted>)", file.item, file.sender),
             Self::Stored(item) => write!(f, "Stored({item:?})"),
             Self::Delivered { item, device, is_kept } => write!(f, "Delivered({item:?}, {device:?}, {is_kept})"),
             Self::Failed(item) => write!(f, "Failed({item:?})"),
+            Self::Expired(item) => write!(f, "Expired({item:?})"),
             Self::WrongGeneration => f.write_str("WrongGeneration"),
             Self::RelayFull => f.write_str("RelayFull"),
         }
@@ -225,6 +231,18 @@ impl Engine {
         self.session.is_some()
     }
 
+    /// The other devices of the network that are connected to the relay now, as it says.
+    #[must_use]
+    pub fn connected_devices(&self) -> Vec<DeviceId> {
+        let connected = self.session.iter().flat_map(|session| &session.connected);
+        connected.copied().filter(|&device| self.membership.book().active_device(device).is_ok()).collect()
+    }
+
+    /// Whether the relay has every change made on this device: nothing is lost by leaving it.
+    pub(crate) fn is_settled(&self) -> bool {
+        self.session.as_ref().is_some_and(Session::is_settled) && self.outbox.is_settled()
+    }
+
     /// The next thing to do, in order.
     pub fn next_output(&mut self) -> Option<Output> {
         self.output.pop_front()
@@ -285,6 +303,7 @@ impl Engine {
     /// The connection to the relay is closed.
     pub fn disconnected(&mut self) {
         self.session = None;
+        self.renew_at = None;
         self.outbox.disconnected();
         // Frames that were not sent make no sense on another connection.
         self.output.retain(|output| matches!(output, Output::Event(_)));
@@ -309,7 +328,7 @@ impl Engine {
         match frame {
             FromRelay::OrderAccepted(sequence) => {
                 if let OrderEnd::Done(device, is_allowed) = session.order_accepted(sequence) {
-                    self.orders.confirm(self.membership.storage(), device, is_allowed)?;
+                    self.orders.confirm(self.membership.storage(), device, is_allowed, sequence)?;
                 }
                 self.settle(clock)
             }
@@ -325,7 +344,7 @@ impl Engine {
                 }
                 Ok(())
             }
-            FromRelay::Entries { entries, is_last } => match session.entries(entries, is_last) {
+            FromRelay::Entries { entries, is_last } => match session.entries(entries, is_last)? {
                 Some(all) => self.synchronised(&all, clock),
                 None => Ok(()),
             },
@@ -335,8 +354,15 @@ impl Engine {
                 session.caught_up = true;
                 self.place_candidate(clock)
             }
-            FromRelay::Stored { packet_id, parts, .. } => {
-                let outcome = self.outbox.stored(packet_id, parts, clock);
+            FromRelay::Connected(devices) => {
+                if session.connected != devices {
+                    session.connected = devices;
+                    self.event(Event::ConnectedDevices);
+                }
+                Ok(())
+            }
+            FromRelay::Stored { packet_id, parts, skipped } => {
+                let outcome = self.outbox.stored(packet_id, parts, &skipped, clock);
                 self.sent(outcome, clock)
             }
             FromRelay::Refused { packet_id, reason } => {
@@ -351,8 +377,9 @@ impl Engine {
 
     fn connected(&mut self, sequence: u64, generation: u64, clock: Clock) -> Result<()> {
         self.membership.renew_receive_keys(clock.wall)?;
-        self.orders.check_generation(generation);
-        let mut session = Session::new(sequence);
+        let relay = self.relay().ok_or(navette_core::Error::NotAllowed)?.clone();
+        self.orders.connected(&relay, generation, sequence);
+        let mut session = Session::new(relay, sequence);
         let fetch = session.fetch();
         self.session = Some(session);
         let known = self.membership.book().state().recovery().map(|recovery| recovery.generation);

@@ -19,13 +19,17 @@ export class Link {
   readonly #socket: WebSocket;
   readonly #messages: MessageEvent["data"][] = [];
   #wake: () => void = () => {};
+  /** The other devices that are connected, as the relay last told it. It can say it between any two frames. */
+  connected: Uint8Array[] | undefined;
   closed: number | undefined;
 
   private constructor(socket: WebSocket) {
     this.#socket = socket;
     socket.binaryType = "arraybuffer";
     socket.addEventListener("message", ({ data }) => {
-      this.#messages.push(data);
+      const [type, body] = typeof data === "string" ? [] : (decode(new Uint8Array(data)) as [number, Body]);
+      if (type === 28) this.connected = body?.get(1) as Uint8Array[];
+      else this.#messages.push(data);
       this.#wake();
     });
     socket.addEventListener("close", ({ code }) => {
@@ -63,6 +67,16 @@ export class Link {
         setTimeout(resolve, 100);
       });
     }
+  }
+
+  /** Waits until the relay says that these other devices are connected, and no other. */
+  async sees(...devices: Uint8Array[]): Promise<void> {
+    const sorted = (ids: Uint8Array[] = []) =>
+      ids
+        .map((id) => id.join())
+        .sort()
+        .join(" ");
+    await this.#wait(() => this.connected !== undefined && sorted(this.connected) === sorted(devices));
   }
 
   async text(): Promise<string> {

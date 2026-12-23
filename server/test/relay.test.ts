@@ -113,6 +113,21 @@ describe("authentication", () => {
     await b.next(21);
   });
 
+  it("tells the devices which other ones are connected", async () => {
+    const { network, a, b, laptop, phone } = await two();
+    await a.sees(phone.id);
+    await b.sees(laptop.id);
+    const again = await connect(network, laptop);
+    await again.sees(phone.id);
+    await b.sees(laptop.id);
+    b.close();
+    await again.sees();
+    await connect(network, phone);
+    await again.sees(phone.id);
+    await revoke(network, again, laptop, phone);
+    await again.sees();
+  });
+
   it("closes the connection on anything unexpected", async () => {
     const { network, laptop, phone } = await two();
     const frames: (Uint8Array | string)[] = [
@@ -178,6 +193,15 @@ describe("orders", () => {
     }
     await allow(network, a, laptop, other);
     await connect(network, other);
+  });
+
+  it("do not count when they change nothing", async () => {
+    const { network, a, laptop, phone } = await two();
+    const { sequence } = network;
+    a.send(10, await signedOrder(network, laptop, phone));
+    expect((await a.next(11)).get(1)).toBe(sequence);
+    a.send(10, await signedOrder(network, laptop, await Key.generate(), { kind: 1 }));
+    expect((await a.next(11)).get(1)).toBe(sequence);
   });
 
   it("need the signature of an allowed device", async () => {

@@ -163,7 +163,8 @@ kept aside and checked again after each book synchronisation.
 Announcements are **not** book entries: they are stored by the relay (§8.5) and exchanged on local connections
 (§10.4).
 
-A sender MUST use the recipient's key for the current epoch, or, if there is none, its **most recent unexpired** key. A
+A sender MUST use the recipient's key for the current epoch, or, if there is none, its **most recent unexpired** key. An
+item MUST NOT be kept (§8.5) longer than the `not_after` of the keys it is sealed for: nobody could open it. A
 receiver destroys `RK[e]` after `not_after`, and MUST store receive keys so that destroying them really erases them
 (hardware key store on Android, a per-epoch wrapping key on Windows).
 
@@ -738,7 +739,9 @@ signed_order = [order, bstr .size 64]   ; Sign(author key, "relay-order", enc([r
 
 Frame `[10, signed_order]` sends an order; the relay answers `[11, {1: uint}]` with the new sequence, or `[12, {1:
 uint, 2: uint}]` with its current sequence and the reason: 0 the sequence of the order was wrong, so the device can
-retry; 1 the list is full (64 devices). A device that applies a
+retry; 1 the list is full (64 devices). An order that changes nothing is accepted without adding one to the sequence.
+A device sends its orders again when it finds a sequence that it does not expect: another device changed the list, which
+may allow a removed device again. A device that applies a
 removal or an addition in the book MUST send the matching order. Revoking a device closes its connection and deletes
 its pending packets. A device whose own book says a device is removed but the relay still allows it sends the missing
 revocation. **Paused** devices are not revoked: they must still be able to reach the relay to settle the conflict.
@@ -762,11 +765,15 @@ relay  → device: [21, {1: sender device_id, 2: packet_id, 3: index, 4: number 
 device → relay : [26, {1: sender device_id, 2: packet_id, 3: index}]   ; send this part
 device → relay : [22, {1: sender device_id, 2: packet_id}]   ; delivered: the relay deletes its copy for this device
 relay  → device: [23, {}]                   ; every packet that was waiting at connection has been sent once
+relay  → device: [28, {1: [* device_id]}]   ; the other devices that are connected now
 ```
 
 - The sender sends the parts in order. The relay stores a part only if it is the next one, and frame 24 always tells
   where to go on: after a cut, the sender sends part 0 again and continues from there. The packet is safe on the relay
   when frame 24 gives the number of parts.
+- The relay sends frame 28 after the welcome, and each time a device connects or leaves. It is only meant to be shown:
+  the relay can lie, and it can take minutes to notice that a phone lost its network. A device MUST NOT decide what to
+  send, or that something was delivered, from it.
 - The relay skips the recipients that are not on its allow list, and those for which too many packets wait already.
 - A refused packet is not kept at all: the sender starts again with part 0 (at once if it was unknown, later if the
   relay is full). The relay forgets a packet that stays incomplete for an hour.
@@ -1111,7 +1118,7 @@ device.
 | Frames per device | 1 200 per minute |
 | New connections per IP address (IPv6: per /64) | 60 per minute |
 | Connections that are not authenticated | 64 to connect, 32 to pair, 16 to set up, 16 to recover; from one IP address 16, 4, 4 and 4 |
-| Frames | 1 MiB + 4 KiB; frame 110: 16 MiB, with at most 8 192 entries |
+| Frames | 1 MiB + 4 KiB, with at most 4 096 entries; frame 110: 16 MiB, with at most 8 192 entries |
 | Values (numbers, strings, lists…) in one frame | 16 384; frame 110: 32 768 |
 | Pairing through the relay | 512 messages and 16 MiB per connection |
 | Clock tolerance for items from the future | 10 minutes |

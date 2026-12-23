@@ -21,6 +21,11 @@ const BUSY_RETRY: Duration = Duration::from_mins(1);
 /// When trying again is useless most of the time.
 const REFUSED_RETRY: Duration = Duration::from_mins(30);
 
+/// After this long, a connection has worked: the next failure is a new one.
+const STABLE_AFTER: Duration = Duration::from_mins(1);
+/// How long to wait for a relay to confirm the last changes, before leaving it for another one.
+const LEAVE_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The state of the connection, to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link {
@@ -78,7 +83,7 @@ struct Open {
     /// When to send a `ping`, or until when to wait for its answer.
     check_at: Instant,
     is_waiting_for_pong: bool,
-    has_been_accepted: bool,
+    accepted_at: Option<Instant>,
 }
 
 impl Drop for Open {
@@ -131,6 +136,8 @@ struct Synchronisation<H> {
     connection: Connection,
     /// The relay of the current connection.
     relay: Option<RelayUrl>,
+    /// When to leave this relay at the latest, once the book gives another one.
+    leave_at: Option<Instant>,
     failures: u32,
 }
 
@@ -146,7 +153,8 @@ pub async fn synchronise<H: Host>(
     mut commands: mpsc::UnboundedReceiver<Command>,
 ) -> Engine {
     let connection = Connection::None;
-    let mut this = Synchronisation { engine, connector, host, keep_alive, connection, relay: None, failures: 0 };
+    let (relay, leave_at) = (None, None);
+    let mut this = Synchronisation { engine, connector, host, keep_alive, connection, relay, leave_at, failures: 0 };
     this.follow_relay();
     loop {
         this.flush();
@@ -166,6 +174,7 @@ pub async fn synchronise<H: Host>(
                 let clock = this.host.clock();
                 let result = this.engine.tick(clock);
                 this.check(result);
+                this.follow_relay();
             }
         }
     }
@@ -177,8 +186,9 @@ pub async fn synchronise<H: Host>(
 impl<H: Host> Synchronisation<H> {
     async fn next(&mut self, commands: &mut mpsc::UnboundedReceiver<Command>) -> Happened {
         let clock = self.host.clock();
+        let longest = if self.leave_at.is_some() { 1_000 } else { 60_000 };
         // The timers of the system can stop while the device sleeps: a long wait is cut, and the clock read again.
-        let wait = self.engine.next_time(clock).saturating_sub(clock.steady).min(60_000);
+        let wait = self.engine.next_time(clock).saturating_sub(clock.steady).min(longest);
         let engine_time = tokio::time::sleep(Duration::from_millis(wait));
         let connection = async {
             match &mut self.connection {
@@ -219,8 +229,18 @@ impl<H: Host> Synchronisation<H> {
     /// Connects to the relay of the book, which may just have changed.
     fn follow_relay(&mut self) {
         if self.engine.relay() == self.relay.as_ref() && self.relay.is_some() {
+            self.leave_at = None;
             return;
         }
+        // The other devices learn the change from the old relay: it must have it first.
+        if matches!(&self.connection, Connection::Open(open) if open.accepted_at.is_some()) && !self.engine.is_settled()
+        {
+            let leave_at = *self.leave_at.get_or_insert_with(|| Instant::now() + LEAVE_TIMEOUT);
+            if Instant::now() < leave_at {
+                return;
+            }
+        }
+        self.leave_at = None;
         if self.relay.is_some() {
             self.engine.disconnected();
         }
@@ -247,8 +267,8 @@ impl<H: Host> Synchronisation<H> {
         let (sender, messages) = mpsc::unbounded_channel();
         let writer = tokio::spawn(write(sink, messages));
         let check_at = Instant::now() + super::ANSWER_TIMEOUT;
-        let (is_waiting_for_pong, has_been_accepted) = (false, false);
-        let open = Open { receiver, sender, writer, check_at, is_waiting_for_pong, has_been_accepted };
+        let (is_waiting_for_pong, accepted_at) = (false, None);
+        let open = Open { receiver, sender, writer, check_at, is_waiting_for_pong, accepted_at };
         self.connection = Connection::Open(Box::new(open));
     }
 
@@ -256,7 +276,7 @@ impl<H: Host> Synchronisation<H> {
         let Connection::Open(open) = &mut self.connection else { return };
         // Whatever it is, the connection works.
         open.is_waiting_for_pong = false;
-        if open.has_been_accepted {
+        if open.accepted_at.is_some() {
             open.check_at = Instant::now() + self.keep_alive;
         }
         let Some(Received::Frame(frame)) = received else { return };
@@ -264,12 +284,11 @@ impl<H: Host> Synchronisation<H> {
         let result = self.engine.receive(&frame, clock);
         self.check(result);
         if let Connection::Open(open) = &mut self.connection
-            && !open.has_been_accepted
+            && open.accepted_at.is_none()
             && self.engine.is_connected()
         {
-            open.has_been_accepted = true;
+            open.accepted_at = Some(Instant::now());
             open.check_at = Instant::now() + self.keep_alive;
-            self.failures = 0;
             self.host.link(Link::Connected);
         }
         self.follow_relay();
@@ -290,7 +309,7 @@ impl<H: Host> Synchronisation<H> {
     fn connection_time(&mut self) {
         match &mut self.connection {
             Connection::Closed(_) => self.open(),
-            Connection::Open(open) if open.has_been_accepted && !open.is_waiting_for_pong => {
+            Connection::Open(open) if open.accepted_at.is_some() && !open.is_waiting_for_pong => {
                 open.is_waiting_for_pong = true;
                 open.check_at = Instant::now() + PONG_TIMEOUT;
                 let _ = open.sender.send(Message::text("ping"));
@@ -303,7 +322,7 @@ impl<H: Host> Synchronisation<H> {
     fn check_connection(&mut self) {
         self.failures = 0;
         if let Connection::Open(open) = &self.connection
-            && open.is_waiting_for_pong
+            && (open.is_waiting_for_pong || open.accepted_at.is_none())
         {
             return;
         }
@@ -317,6 +336,11 @@ impl<H: Host> Synchronisation<H> {
         // The events first: they do not depend on the connection.
         self.flush();
         self.engine.disconnected();
+        if let Connection::Open(open) = &self.connection
+            && open.accepted_at.is_some_and(|time| time.elapsed() >= STABLE_AFTER)
+        {
+            self.failures = 0;
+        }
         let growing = FIRST_RETRY.saturating_mul(2_u32.saturating_pow(self.failures));
         let exponential = growing.min(LAST_RETRY);
         self.failures = self.failures.saturating_add(1);

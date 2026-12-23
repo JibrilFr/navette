@@ -7,7 +7,7 @@ use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use navette_core::rng;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 /// The protected storage of the platform: keys wrapped by the Android Keystore, or by DPAPI on Windows.
@@ -95,12 +95,25 @@ impl Storage {
         file.sync_all()?;
         drop(file);
         fs::rename(temporary, self.directory.join(name))?;
-        Ok(())
+        sync_directory(&self.directory)
     }
 
     fn cipher(&self) -> XChaCha20Poly1305 {
         XChaCha20Poly1305::new((&*self.file_key).into())
     }
+}
+
+/// Makes sure that the files created or renamed in a directory are still there after a power cut.
+#[cfg(unix)]
+pub(crate) fn sync_directory(directory: &Path) -> Result<()> {
+    Ok(File::open(directory)?.sync_all()?)
+}
+
+/// Windows has no such operation: NTFS keeps a journal of these changes.
+#[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on the other systems")]
+pub(crate) fn sync_directory(_directory: &Path) -> Result<()> {
+    Ok(())
 }
 
 impl std::fmt::Debug for Storage {

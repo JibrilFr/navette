@@ -174,7 +174,8 @@ impl Membership {
             return Err(error);
         }
         self.sort_announcements();
-        self.save_announcements()?;
+        // The change is stored. The announcements are asked for again at each connection.
+        let _ = self.save_announcements();
         Ok(result)
     }
 
@@ -308,8 +309,11 @@ impl Membership {
     /// # Errors
     /// If `change` or the storage fails.
     pub fn accept<T>(&mut self, change: impl FnOnce(&Book, &mut ReplayGuard, &Storage) -> Result<T>) -> Result<T> {
-        let result = change(&self.book, &mut self.replays, &self.storage)?;
-        self.save_replays()?;
+        // If anything fails, the item comes again and must still be accepted.
+        let mut replays = self.replays.clone();
+        let result = change(&self.book, &mut replays, &self.storage)?;
+        self.storage.write(REPLAYS, &replays.encode())?;
+        self.replays = replays;
         Ok(result)
     }
 

@@ -48,6 +48,12 @@ pub(super) struct World {
     caught_up: BTreeSet<usize>,
     /// How many frames still pass before everything is cut.
     pub(super) cut_after: Option<usize>,
+    /// The devices whose storage can fail: the connection is then closed.
+    pub(super) fails: BTreeSet<usize>,
+    /// The relay has no more room.
+    pub(super) is_full: bool,
+    /// The relay takes nothing for this device.
+    pub(super) skipped: Option<DeviceId>,
 }
 
 pub(super) struct Device {
@@ -96,7 +102,18 @@ impl World {
             .collect();
         let relay = Relay { allowed: [devices[0].id].into(), ..Relay::default() };
         let (down, sent, caught_up) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
-        Self { relay, devices, time: 0, down, sent, caught_up, cut_after: None }
+        Self {
+            relay,
+            devices,
+            time: 0,
+            down,
+            sent,
+            caught_up,
+            cut_after: None,
+            fails: BTreeSet::new(),
+            is_full: false,
+            skipped: None,
+        }
     }
 
     pub(super) fn clock(&self) -> Clock {
@@ -186,7 +203,10 @@ impl World {
                     has_moved = true;
                     if self.passes() {
                         let clock = self.clock();
-                        self.engine(number).receive(&frame, clock).unwrap();
+                        if let Err(error) = self.engine(number).receive(&frame, clock) {
+                            assert!(self.fails.contains(&number), "{error}");
+                            self.disconnect(number);
+                        }
                     }
                 }
             }
@@ -354,6 +374,7 @@ impl World {
         let mut bytes = reader.clone();
         let has_start = bytes.uint().unwrap() == 1;
         let mut recipients = BTreeSet::new();
+        let mut skipped = false;
         if has_start {
             field(reader, 1);
             for _ in 0..reader.array().unwrap() {
@@ -374,8 +395,14 @@ impl World {
             let age = reader.uint().unwrap();
             field(reader, 7);
             let lifetime = reader.uint().unwrap();
+            if self.is_full {
+                return self.down(number, answer(25, &id, 1));
+            }
             let is_known = self.relay.packets.iter().any(|packet| packet.sender == device && packet.id == id);
             recipients.retain(|recipient| self.relay.allowed.contains(recipient));
+            if let Some(device) = self.skipped {
+                skipped = recipients.remove(&device) && !is_known;
+            }
             if recipients.is_empty() {
                 return self.down(number, answer(25, &id, 0));
             }
@@ -393,7 +420,13 @@ impl World {
             packet.parts.push(part);
         }
         let (stored, recipients) = (to_u64(packet.parts.len()), packet.recipients.clone());
-        self.down(number, answer(24, &id, stored));
+        let answer = frame(24, if skipped { 3 } else { 2 }, |writer| {
+            writer.uint(1).bytes(&id).uint(2).uint(stored);
+            if let Some(device) = self.skipped.filter(|_| skipped) {
+                writer.uint(3).array(1).bytes(device.as_bytes());
+            }
+        });
+        self.down(number, answer);
         if stored == count {
             for recipient in recipients {
                 if let Some(recipient) = self.number(recipient) {
@@ -420,6 +453,14 @@ impl World {
             });
             return self.down(number, refused);
         }
+        let accepted = |sequence| {
+            frame(11, 1, |writer| {
+                writer.uint(1).uint(sequence);
+            })
+        };
+        if is_revocation != self.relay.allowed.contains(&target) {
+            return self.down(number, accepted(self.relay.sequence));
+        }
         self.relay.sequence = sequence;
         if is_revocation {
             self.relay.allowed.remove(&target);
@@ -430,10 +471,7 @@ impl World {
         } else {
             self.relay.allowed.insert(target);
         }
-        let accepted = frame(11, 1, |writer| {
-            writer.uint(1).uint(sequence);
-        });
-        self.down(number, accepted);
+        self.down(number, accepted(sequence));
     }
 
     /// How many packets with something in them wait for this device.
@@ -459,6 +497,21 @@ impl World {
 
     pub(super) fn is_allowed(&self, number: usize) -> bool {
         self.relay.allowed.contains(&self.devices[number].id)
+    }
+
+    pub(super) fn state_directory(&self, number: usize) -> std::path::PathBuf {
+        self.devices[number].directory.path().join("state")
+    }
+
+    /// The network goes to a relay that only knows its first device.
+    pub(super) fn new_relay(&mut self) {
+        self.relay = Relay { allowed: [self.devices[0].id].into(), ..Relay::default() };
+    }
+
+    /// Someone else allows a device again.
+    pub(super) fn allow_again(&mut self, number: usize) {
+        self.relay.allowed.insert(self.devices[number].id);
+        self.relay.sequence += 1;
     }
 
     /// The relay loses the stored book, or hides it.

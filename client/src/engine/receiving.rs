@@ -4,6 +4,7 @@ use super::{
     AcceptedItem, AckOutcome, BOOK_WAIT, Candidate, Clock, Engine, Event, HOUR, Key, Kind, Output, ReceivedFile,
     Zeroizing, inbox, packets, relay_frame,
 };
+use crate::storage::sync_directory;
 use crate::{Error, Result};
 use navette_core::book::Entry;
 use navette_core::id::DeviceId;
@@ -133,6 +134,7 @@ impl Engine {
                     file.write_all(content)?;
                     file.sync_all()?;
                 }
+                sync_directory(path.parent().ok_or(Error::Damaged)?)?;
                 let mime_type = item.description().mime_type.clone();
                 let (sender, name) = (item.sender(), name.clone());
                 let received = ReceivedFile { item: item_id, sender, name, mime_type, path: path.clone() };

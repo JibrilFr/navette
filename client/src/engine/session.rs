@@ -8,6 +8,7 @@ use navette_core::cbor::{Reader, Writer};
 use navette_core::device::DeviceRecord;
 use navette_core::id::{DeviceId, EntryId};
 use navette_core::relay_frame::{self, MAX_ENTRIES_LEN, Order};
+use navette_core::relay_url::RelayUrl;
 use navette_core::rng;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -15,14 +16,21 @@ const ORDERS: &str = "relay-orders";
 /// Room for the heads of the entries in a frame.
 const ENTRY_OVERHEAD: usize = 64;
 const MAX_ENTRIES: usize = 4_096;
+/// More than a relay stores: beyond, it only wants to fill the memory.
+const MAX_BOOK_LEN: usize = 64 * 1024 * 1024;
 
+/// Entries as the relay gives them: with their claimed identifiers, sealed or not.
+type StoredEntries = Vec<(EntryId, Vec<u8>)>;
 /// How an entry is stored: sealed with a group secret, or not sealed.
 type Version = Option<EntryId>;
 
 /// The devices that the relay is known to allow or refuse. This is kept, to send each order only once.
 #[derive(Debug, Default)]
 pub(super) struct Orders {
-    generation: u64,
+    /// Which relay it is, and the generation of its recovery key.
+    relay: ([u8; 32], u64),
+    /// Its last order when `confirmed` was right. Any other order can change the list.
+    sequence: u64,
     confirmed: BTreeMap<DeviceId, bool>,
 }
 
@@ -30,34 +38,47 @@ impl Orders {
     pub(super) fn load(storage: &Storage) -> Result<Self> {
         let Some(stored) = storage.read(ORDERS)? else { return Ok(Self::default()) };
         let mut reader = Reader::new(&stored);
-        reader.array_of(2)?;
-        let generation = reader.uint()?;
+        reader.array_of(4)?;
+        let relay = (reader.fixed()?, reader.uint()?);
+        let sequence = reader.uint()?;
         let mut confirmed = BTreeMap::new();
         for _ in 0..reader.array()? {
             reader.array_of(2)?;
             confirmed.insert(DeviceId(reader.fixed()?), reader.uint()? == 1);
         }
-        Ok(Self { generation, confirmed })
+        Ok(Self { relay, sequence, confirmed })
     }
 
     fn save(&self, storage: &Storage) -> Result<()> {
         let mut writer = Writer::new();
-        writer.array(2).uint(self.generation).array(self.confirmed.len());
+        writer.array(4).bytes(&self.relay.0).uint(self.relay.1).uint(self.sequence).array(self.confirmed.len());
         for (device, is_allowed) in &self.confirmed {
             writer.array(2).bytes(device.as_bytes()).uint(u64::from(*is_allowed));
         }
         storage.write(ORDERS, &writer.into_bytes())
     }
 
-    /// A recovery replaces the whole list.
-    pub(super) fn check_generation(&mut self, generation: u64) {
-        if self.generation != generation {
-            *self = Self { generation, confirmed: BTreeMap::new() };
+    /// Forgets the list if it can have changed: on another relay, or after an order of another device or a recovery. The
+    /// orders are then sent again; those that change nothing do not count.
+    pub(super) fn connected(&mut self, relay: &RelayUrl, generation: u64, sequence: u64) {
+        let relay = (relay.relay_id(), generation);
+        if (self.relay, self.sequence) != (relay, sequence) {
+            *self = Self { relay, sequence, confirmed: BTreeMap::new() };
         }
     }
 
-    pub(super) fn confirm(&mut self, storage: &Storage, device: DeviceId, is_allowed: bool) -> Result<()> {
+    pub(super) fn confirm(
+        &mut self,
+        storage: &Storage,
+        device: DeviceId,
+        is_allowed: bool,
+        sequence: u64,
+    ) -> Result<()> {
         self.confirmed.insert(device, is_allowed);
+        // After an order of another device, the old number stays: the list is checked at the next connection.
+        if sequence == self.sequence.saturating_add(1) {
+            self.sequence = sequence;
+        }
         self.save(storage)
     }
 
@@ -81,6 +102,8 @@ impl Orders {
 #[expect(clippy::struct_excessive_bools, reason = "each one is a separate fact about the connection")]
 #[derive(Debug)]
 pub(super) struct Session {
+    /// The relay, which the book may have just replaced.
+    relay: RelayUrl,
     /// The sequence of its last order.
     sequence: u64,
     /// The versions it has of each entry.
@@ -95,13 +118,16 @@ pub(super) struct Session {
     /// The relay has no more room for the book.
     is_full: bool,
     /// The entries received so far, if they were asked for.
-    fetched: Option<Vec<(EntryId, Vec<u8>)>>,
+    fetched: Option<StoredEntries>,
+    fetched_len: usize,
     /// They must be asked for again.
     fetch_again: bool,
     /// How many times the book was read entirely during this connection.
     pub(super) synchronisations: u64,
     /// The waiting packets have all been sent.
     pub(super) caught_up: bool,
+    /// The other devices that the relay says are connected.
+    pub(super) connected: Vec<DeviceId>,
 }
 
 /// How an order ended.
@@ -113,8 +139,9 @@ pub(super) enum OrderEnd {
 }
 
 impl Session {
-    pub(super) fn new(sequence: u64) -> Self {
+    pub(super) fn new(relay: RelayUrl, sequence: u64) -> Self {
         Self {
+            relay,
             sequence,
             stored: HashMap::new(),
             storing: VecDeque::new(),
@@ -123,9 +150,11 @@ impl Session {
             refused_orders: 0,
             is_full: false,
             fetched: None,
+            fetched_len: 0,
             fetch_again: false,
             synchronisations: 0,
             caught_up: false,
+            connected: Vec::new(),
         }
     }
 
@@ -136,6 +165,7 @@ impl Session {
             return None;
         }
         self.fetched = Some(Vec::new());
+        self.fetched_len = 0;
         Some(relay_frame::fetch_entries())
     }
 
@@ -144,19 +174,24 @@ impl Session {
         if self.fetch_again { 2 } else { 1 }
     }
 
+    /// Whether the relay has confirmed everything about the book.
+    pub(super) fn is_settled(&self) -> bool {
+        self.storing.is_empty()
+    }
+
     /// Receives some entries of the relay. Returns them all once they are there.
-    pub(super) fn entries(
-        &mut self,
-        entries: Vec<(EntryId, Vec<u8>)>,
-        is_last: bool,
-    ) -> Option<Vec<(EntryId, Vec<u8>)>> {
-        let fetched = self.fetched.as_mut()?;
+    pub(super) fn entries(&mut self, entries: Vec<(EntryId, Vec<u8>)>, is_last: bool) -> Result<Option<StoredEntries>> {
+        let Some(fetched) = self.fetched.as_mut() else { return Ok(None) };
+        self.fetched_len += entries.iter().map(|(_, bytes)| bytes.len() + ENTRY_OVERHEAD).sum::<usize>();
+        if self.fetched_len > MAX_BOOK_LEN {
+            return Err(navette_core::Error::TooLarge.into());
+        }
         fetched.extend(entries);
         if !is_last {
-            return None;
+            return Ok(None);
         }
         self.synchronisations += 1;
-        self.fetched.take()
+        Ok(self.fetched.take())
     }
 
     pub(super) fn takes_fetch_again(&mut self) -> bool {
@@ -220,7 +255,11 @@ impl Session {
     pub(super) fn next_order(&mut self, orders: &Orders, membership: &Membership) -> Option<Vec<u8>> {
         let (book, keys) = (membership.book(), membership.keys());
         let relay = book.state().relay()?;
-        if self.order.is_some() || self.no_more_orders || book.active_device(keys.device_id()).is_err() {
+        if relay.url != self.relay
+            || self.order.is_some()
+            || self.no_more_orders
+            || book.active_device(keys.device_id()).is_err()
+        {
             return None;
         }
         let (device, order) = orders.next(book.state(), keys.device_id())?;

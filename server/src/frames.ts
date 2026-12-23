@@ -17,6 +17,7 @@ export const Frame = {
   refused: 25,
   requestPart: 26,
   withdraw: 27,
+  connected: 28,
   storeEntries: 30,
   fetchEntries: 31,
   storeAnnouncements: 32,
@@ -57,6 +58,8 @@ const DAY = 24 * 60 * MINUTE;
 export const Limits = {
   /** Every part of a packet has this size, except the last one. */
   partSize: 2 ** 20,
+  /** How many entries of the book go in one frame: a device refuses more than 8 192. */
+  entriesPerFrame: 4_096,
   /** The largest item, its padding and that of its packet. */
   parts: 128,
   /** What may wait for the whole network, in bytes: the free plan stores 1 GB. */

@@ -18,6 +18,9 @@ pub enum Error {
     /// Something stored is missing or was changed by something else than Navette.
     #[error("the stored data is damaged")]
     Damaged,
+    /// Too many items are waiting to be sent.
+    #[error("too many items are waiting to be sent")]
+    TooManyItems,
     /// The relay cannot be used now.
     #[error(transparent)]
     Relay(#[from] crate::relay::RelayError),
