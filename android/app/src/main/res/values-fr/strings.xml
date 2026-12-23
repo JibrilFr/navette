@@ -8,7 +8,6 @@
     <string name="copy">Copier</string>
     <string name="copied">Copié</string>
     <string name="settings">Réglages</string>
-    <string name="sent">Envoyé</string>
     <string name="sending">Envoi en cours…</string>
     <string name="connected">Connecté</string>
     <string name="not_connected">Non connecté</string>
@@ -83,16 +82,15 @@
     <string name="remove_text">Il ne recevra plus rien. Pour le remettre, il faudra avoir les deux appareils avec toi.</string>
     <string name="remove">Retirer</string>
     <string name="history_empty">Ce que tu envoies et reçois apparaîtra ici.</string>
-    <string name="history_text">Gardé 7 jours, chiffré sur cet appareil. Appuie pour copier à nouveau ou ouvrir.</string>
+    <string name="history_text">Gardé 7 jours, chiffré sur cet appareil. Appuie pour copier à nouveau ou ouvrir. Les codes à 6 chiffres et les mots de passe ne sont pas gardés : ils s’effacent du presse-papier après 2 minutes.</string>
     <string name="clear_history">Tout effacer</string>
     <string name="clear_history_title">Effacer les échanges récents ?</string>
     <string name="clear_history_text">Les fichiers enregistrés restent dans tes téléchargements.</string>
     <string name="secret_text">Texte masqué</string>
     <string name="image">Image</string>
     <string name="received_from">De %1$s</string>
-    <string name="sent_to_all">Envoyé à tes appareils</string>
-    <string name="sent_to">Envoyé à %1$s</string>
-    <string name="forget">Oublier</string>
+    <string name="sent_to_all">À tes appareils</string>
+    <string name="sent_to">À %1$s</string>
     <string name="cannot_open">Aucune appli ne peut ouvrir ce fichier</string>
     <string name="hide_notification">Masquer la notification permanente</string>
     <string name="hide_notification_detail">Désactive « Connexion » dans l’écran suivant : Navette continue de marcher</string>
@@ -116,7 +114,6 @@
     <string name="clipboard_empty">Le presse-papier est vide</string>
     <string name="nothing_to_send">Il n’y a rien à envoyer</string>
     <string name="send_to_which">Envoyer à quel appareil ?</string>
-    <string name="file_not_read">Un fichier n’a pas pu être lu</string>
     <string name="failure_unreachable">Le relais est injoignable. Vérifie la connexion et l’adresse.</string>
     <string name="failure_not_a_relay">Il n’y a pas de relais Navette à cette adresse.</string>
     <string name="failure_invalid_address">Cette adresse n’est pas valide.</string>
@@ -140,7 +137,7 @@
     <string name="problem_conflict">Deux appareils se sont retirés l’un l’autre. Appuie pour trancher avec tes mots de secours.</string>
     <string name="failure_cancelled">Envoi annulé.</string>
     <string name="problem_refused">Ton relais n’accepte plus cet appareil. Il a peut-être été retiré du réseau.</string>
-    <string name="problem_removed">Cet appareil a été retiré du réseau. Quitte le réseau dans les réglages, puis rejoins-le.</string>
+    <string name="problem_removed">Cet appareil a été retiré du réseau.</string>
     <string name="problem_wrong_recovery_key">Le relais a été repris avec d’autres mots de secours.</string>
     <string name="problem_relay_full">Le relais est plein. Il remarchera quand tes appareils reviendront.</string>
     <string name="problem_needs_update">Un autre appareil a une version plus récente : mets Navette à jour.</string>
@@ -166,7 +163,7 @@
     <string name="can_ring">Faire sonner depuis un ordinateur</string>
     <string name="can_ring_detail">Pour retrouver ce téléphone, même en silencieux</string>
     <string name="share_notifications">Notifications sur les ordinateurs</string>
-    <string name="share_notifications_detail">Tu choisis les applis. Tu peux répondre depuis l’ordinateur quand l’appli le permet. Les codes reçus par SMS s’affichent aussi</string>
+    <string name="share_notifications_detail">Tu choisis les applis. Tu peux répondre depuis l’ordinateur quand l’appli le permet</string>
     <string name="choose_apps">Choisir les applis</string>
     <string name="choose_apps_detail">Aucune n’est activée au départ</string>
     <string name="needs_notification_access">Android doit autoriser Navette à lire les notifications. Appuie pour ouvrir ses réglages.</string>
@@ -204,6 +201,57 @@
     <string name="sheet_saved">Enregistré. Ce fichier n’est pas chiffré : range-le en lieu sûr.</string>
     <string name="sheet_not_saved">Le fichier n’a pas pu être enregistré</string>
     <string name="sheet_text">Si tu perds tous tes appareils, ces 12 mots et l’adresse de ton relais te permettent de retrouver ton réseau : dans Navette, choisis « J’ai perdu mes appareils ». Toute personne qui les a peut faire pareil : garde cette feuille en lieu sûr, et ne l’envoie jamais.</string>
+    <string name="names_and">%1$s et %2$s</string>
+    <string name="delivery_sending">En route vers %1$s</string>
+    <plurals name="delivery_waiting">
+        <item quantity="one">Partira quand %1$s sera là</item>
+        <item quantity="many">Partira quand %1$s seront là</item>
+        <item quantity="other">Partira quand %1$s seront là</item>
+    </plurals>
+    <plurals name="delivery_stored">
+        <item quantity="one">Arrivera quand %1$s sera là</item>
+        <item quantity="many">Arrivera quand %1$s seront là</item>
+        <item quantity="other">Arrivera quand %1$s seront là</item>
+    </plurals>
+    <string name="delivery_arrived">Arrivé</string>
+    <string name="delivery_replaced">Remplacé par une copie plus récente</string>
+    <plurals name="delivery_missed">
+        <item quantity="one">%1$s ne l’a pas reçu</item>
+        <item quantity="many">%1$s ne l’ont pas reçu</item>
+        <item quantity="other">%1$s ne l’ont pas reçu</item>
+    </plurals>
+    <string name="delivery_refused">Refusé par %1$s</string>
+    <string name="delivery_cancelled">Annulé</string>
+    <string name="send_again">Renvoyer</string>
+    <string name="choose_again">Choisis à nouveau le fichier pour l’envoyer</string>
+    <string name="sending_goes_on">L’envoi continue en arrière-plan</string>
+    <string name="file_not_sent">%1$s n’est pas parti vers %2$s</string>
+    <string name="file_unreadable">Android n’a pas réussi à le lire.</string>
+    <string name="close">Fermer</string>
+    <string name="clipboard_not_shared">Le presse-papier n’est pas partagé</string>
+    <string name="clipboard_not_shared_help">Le presse-papier n’est pas partagé. Change-le sur la page d’un appareil</string>
+    <string name="headline_removed">Retiré du réseau</string>
+    <string name="join_again">Rejoindre de nouveau</string>
+    <string name="join_again_title">Rejoindre tes appareils ?</string>
+    <string name="join_again_text">Navette efface d’abord ses clés et ses échanges sur cet appareil. Utilise ensuite « Ajouter un appareil » sur un autre.</string>
+    <string name="leave_short">Quitter</string>
+    <string name="leave_removed_text">Navette efface ses clés et ses échanges sur cet appareil.</string>
+    <string name="allow">Autoriser</string>
+    <string name="not_now">Pas maintenant</string>
+    <string name="notifications_refused">Sans notifications, Navette ne peut pas te dire qu’un fichier est arrivé.</string>
+    <string name="nearby_needed">Android empêche Navette de trouver tes appareils sur ce réseau.</string>
+    <string name="nearby_useful">Sur le même réseau, Navette peut parler directement à tes appareils : c’est plus rapide, et ça marche pour les gros fichiers.</string>
+    <string name="nearby_explained">Android va demander si Navette peut trouver les appareils à proximité.</string>
+    <string name="camera_refused">Navette n’a pas accès à l’appareil photo. Autorise-le, ou tape le code ci-dessous.</string>
+    <string name="a_text">Un texte</string>
+    <string name="an_image">Une image</string>
+    <string name="just_now">À l’instant</string>
+    <string name="forget_this">Oublier %1$s</string>
+    <string name="notifications">Notifications</string>
+    <string name="nearby_devices">Appareils à proximité</string>
+    <string name="change">Changer</string>
+    <string name="refused_by_relay">Refusé par ton relais</string>
+    <string name="seen_just_now">Vu à l’instant</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
         <item>Étoile</item>
