@@ -296,9 +296,10 @@ pub(crate) fn is_hidden(window: &MainWindow) -> bool {
     !window.window().is_visible() || window.window().is_minimized()
 }
 
-/// Tells until when the clipboard rests, if it does.
+/// Tells until when the clipboard rests, if it does. It is soon: the time is enough, even after midnight.
 pub(crate) fn pause(window: &MainWindow, until: Option<u64>) {
-    window.global::<Model>().set_paused_until(until.map_or_default(moment).into());
+    let time = until.and_then(local).map_or_default(|time| write_time(&time));
+    window.global::<Model>().set_paused_until(time.into());
 }
 
 /// What does not come from the core.
@@ -313,13 +314,20 @@ pub(crate) fn settings(window: &MainWindow) {
 
 /// A short date: only the time today.
 fn moment(milliseconds: u64) -> String {
-    let time = i64::try_from(milliseconds).ok().and_then(|time| Timestamp::from_millisecond(time).ok());
-    time.map_or_default(|time| write_moment(&time.to_zoned_datetime(TimeZone::system()), &ZonedDateTime::now()))
+    local(milliseconds).map_or_default(|time| write_moment(&time, &ZonedDateTime::now()))
+}
+
+fn local(milliseconds: u64) -> Option<ZonedDateTime> {
+    let time = Timestamp::from_millisecond(i64::try_from(milliseconds).ok()?).ok()?;
+    Some(time.to_zoned_datetime(TimeZone::system()))
 }
 
 fn write_moment(time: &ZonedDateTime, now: &ZonedDateTime) -> String {
-    let format = if time.date() == now.date() { "%H:%M" } else { "%d/%m, %H:%M" };
-    time.strftime(format).to_string()
+    if time.date() == now.date() { write_time(time) } else { time.strftime("%d/%m, %H:%M").to_string() }
+}
+
+fn write_time(time: &ZonedDateTime) -> String {
+    time.strftime("%H:%M").to_string()
 }
 
 #[cfg(test)]
@@ -362,5 +370,6 @@ mod tests {
         let time = |text: &str| write_moment(&text.parse().unwrap(), &now);
         assert_eq!(time("2026-03-04T08:05[UTC]"), "08:05");
         assert_eq!(time("2026-03-03T08:05[UTC]"), "03/03, 08:05");
+        assert_eq!(write_time(&"2026-03-05T00:15[UTC]".parse().unwrap()), "00:15", "a pause can end after midnight");
     }
 }
