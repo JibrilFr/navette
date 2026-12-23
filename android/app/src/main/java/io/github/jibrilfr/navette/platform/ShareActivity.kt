@@ -120,8 +120,11 @@ class ShareActivity : ComponentActivity() {
     ): Int =
         withContext(Dispatchers.IO) {
             val opened = OutgoingFiles.open(applicationContext, files)
+            val limit = session.ask { it.maxFileLen(devices) }.toLong()
             val areAllRead =
-                OutgoingFiles.use(applicationContext, opened) { list -> session.ask { it.sendFiles(list, devices) } }
+                OutgoingFiles.use(applicationContext, opened, limit) { list ->
+                    session.ask { it.sendFiles(list, devices) }
+                }
             if (areAllRead) R.string.sent else R.string.file_not_read
         }
 

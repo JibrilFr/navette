@@ -295,6 +295,14 @@ impl Navette {
         self.0.send_text(text, devices)
     }
 
+    /// See [`App::max_file_len`].
+    ///
+    /// # Errors
+    /// If this device has no network.
+    pub fn max_file_len(&self, devices: &[String]) -> Result<u64, Failure> {
+        self.0.max_file_len(devices)
+    }
+
     /// See [`App::send_files`].
     ///
     /// # Errors

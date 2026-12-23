@@ -6,6 +6,13 @@ use super::{
 };
 
 impl Engine {
+    /// The largest file that these devices can receive now. The relay takes less than a direct connection.
+    #[must_use]
+    pub fn max_file_len(&self, recipients: &[DeviceId], clock: Clock) -> u64 {
+        let answering = self.answering(clock);
+        if recipients.iter().all(|device| answering.contains(device)) { MAX_LOCAL_LEN } else { MAX_CONTENT_LEN }
+    }
+
     /// Something was copied on this device, by the person and not by Navette: older copies must not replace it.
     pub fn copied_here(&mut self, clock: Clock) {
         self.clipboard_at = i128::from(clock.steady);
@@ -60,11 +67,8 @@ impl Engine {
             Source::Bytes(bytes) => to_u64(bytes.len()),
             Source::File(path) => std::fs::metadata(path)?.len(),
         };
-        let answering = self.answering(clock);
-        // The relay does not take more, but a file can go directly.
-        let is_direct = !is_clipboard && matches!(description.kind, Kind::File { .. });
-        let is_direct = is_direct && recipients.iter().all(|device| answering.contains(device));
-        if length > if is_direct { MAX_LOCAL_LEN } else { MAX_CONTENT_LEN } {
+        let is_file = !is_clipboard && matches!(description.kind, Kind::File { .. });
+        if length > if is_file { self.max_file_len(recipients, clock) } else { MAX_CONTENT_LEN } {
             return Err(navette_core::Error::TooLarge.into());
         }
         let (keys, unreachable) = self.membership.recipients(recipients, clock.wall);

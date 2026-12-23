@@ -908,7 +908,9 @@ Each invitation allows **one** handshake: the inviter ends the invitation after 
 
 ### 10.1 When
 
-Devices use the local network whenever they can reach each other directly, and the relay otherwise (§11).
+Devices use the local network whenever they can reach each other directly, and the relay otherwise (§11). A device
+that was sent something and has not answered for 4 seconds does not count as reachable: what it did not confirm also goes
+through the relay.
 
 ### 10.2 Discovery
 
@@ -922,7 +924,13 @@ name = base32(HMAC-SHA256(discovery_key, L("discovery") ‖ uint64_be(hour) ‖ 
 
 The name changes every hour and only devices of the same network can recognise it. A device also accepts the names of
 the previous and the next hour, and those derived from the **previous** group secret, so that two devices that have not
-yet both seen a new group secret still find each other. Where multicast is blocked, the person can type an address by hand.
+yet both seen a new group secret still find each other. Where multicast is blocked, an app can also be
+given an address by hand.
+
+Only IPv4 addresses are announced and used. A device calls the devices that it finds, unless they are already connected.
+So that two devices do not call each other at the same time, the one with the largest `device_id` waits 1.5 seconds before
+it calls. If two connections open all the same, both sides keep the one that the device with the smallest `device_id`
+opened.
 
 ### 10.3 Connection
 
@@ -940,9 +948,30 @@ connection.
 
 ### 10.4 Exchange
 
-After the hello, both sides exchange `enc([age, packet])` (§8.5), without padding, each prefixed with its length as
-`uint32_be`, inside the Noise transport. The sender ends its waiting queue with `enc([0, null])`. Items are the same sealed items as through the relay: the same `(sender, item_id)` received
-through both paths is accepted once (§7).
+Every message of the connection, handshake included, is prefixed with its length as `uint16_be`. After the handshake,
+each message is one Noise transport message, at most 65 535 bytes long. After the hello, its content is a frame
+`[kind, map]`. An unknown kind is ignored, so that later versions can add some; anything malformed closes the connection.
+
+| Kind | Name | Map | Meaning |
+|---|---|---|---|
+| 1 | `start` | `1: packet_id, 2: age, 3: length` | A packet (§8.5) of `length` bytes follows. `age` is in milliseconds |
+| 2 | `piece` | `1: packet_id, 2: bytes` | Its next bytes, at most 60 KiB |
+| 3 | `taken` | `1: packet_id` | The packet is stored, or refused for good: it is not sent again |
+| 4 | `cancelled` | `1: packet_id` | The rest of the packet will not come |
+| 5 | `caught_up` | empty | Every copy that was waiting has been sent; files may follow |
+| 6 | `ping` | empty | Asks for a `pong` |
+| 7 | `pong` | empty | Answers |
+
+`packet_id` is 16 random bytes that the sender chooses. Pieces of several packets may alternate, so that a copy does not
+wait behind a file. A packet that was not `taken` before the connection closed is sent again from its beginning on the next
+one. Packets are the same sealed items as through the relay: the same `(sender, item_id)` received through both paths is
+accepted once (§7). A file sent directly may be up to 4 GiB long, since no relay has to store it.
+
+While the book does not know the other device (§10.3), only packets about the book are opened. The connection is closed if
+this lasts more than 15 seconds.
+
+A device that sent something and heard nothing for 2 seconds sends a `ping`, and closes the connection if nothing comes
+within 20 seconds. The size and the time of what is exchanged are visible to someone who watches the local network.
 
 Without a relay, a sender keeps each item for the retention (§4.2) and delivers it when it next meets each recipient on
 the local network. Devices do not forward items for each other: an item goes from its sender to its recipients.
@@ -1109,6 +1138,7 @@ device.
 | Limit | Value |
 |---|---|
 | Item content through the relay | 100 MiB (padded size at most 112 MiB) |
+| File sent directly | 4 GiB |
 | Name of a device | 64 Unicode scalar values |
 | Devices in a network | 32 |
 | Pending packets on the relay | 4 000 per device, 640 MiB for the network |

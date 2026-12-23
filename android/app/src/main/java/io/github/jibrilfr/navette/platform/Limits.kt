@@ -3,7 +3,7 @@ package io.github.jibrilfr.navette.platform
 import java.io.InputStream
 import java.io.OutputStream
 
-/** The core refuses anything larger. Reading one more byte is enough for it to say so. */
+/** What a copy can hold: the core refuses anything larger. Reading one more byte is enough for it to say so. */
 internal const val MAX_BYTES = 100 * 1024 * 1024
 
 /** Copies at most [limit] bytes. */

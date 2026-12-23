@@ -170,6 +170,9 @@ pub async fn synchronise<H: Host>(
     let (relay, leave_at) = (None, None);
     let mut this =
         Synchronisation { engine, connector, host, keep_alive, connection, relay, leave_at, failures: 0, lan: None };
+    if this.engine.relay().is_none() {
+        this.host.link(Link::NoRelay);
+    }
     this.follow_relay();
     loop {
         this.flush();
@@ -372,7 +375,7 @@ impl<H: Host> Synchronisation<H> {
 
     /// Connects to the relay of the book, which may just have changed.
     fn follow_relay(&mut self) {
-        if self.engine.relay() == self.relay.as_ref() && self.relay.is_some() {
+        if self.engine.relay() == self.relay.as_ref() {
             self.leave_at = None;
             return;
         }

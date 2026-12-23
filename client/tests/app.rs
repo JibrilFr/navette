@@ -13,6 +13,7 @@ use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject as _;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tempfile::TempDir;
@@ -37,12 +38,15 @@ impl SecretStore for Secrets {
 
 struct Screen {
     started: Instant,
+    /// How many times the clock was read: each turn of the main loop reads it.
+    turns: AtomicU64,
     copies: Mutex<Vec<ReceivedCopy>>,
     files: Mutex<Vec<IncomingFile>>,
 }
 
 impl Platform for Screen {
     fn clock(&self) -> Clock {
+        self.turns.fetch_add(1, Ordering::Relaxed);
         let wall = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis();
         let (wall, steady) = (wall.try_into().unwrap(), self.started.elapsed().as_millis().try_into().unwrap());
         Clock { wall, steady }
@@ -71,7 +75,12 @@ impl Phone {
     }
 
     fn open(local_network: bool) -> Self {
-        let screen = Screen { started: Instant::now(), copies: Mutex::default(), files: Mutex::default() };
+        let screen = Screen {
+            started: Instant::now(),
+            turns: AtomicU64::new(0),
+            copies: Mutex::default(),
+            files: Mutex::default(),
+        };
         let directory = tempfile::tempdir().unwrap();
         let mut phone = Self { directory, secrets: Arc::default(), screen: Arc::new(screen), app: None, local_network };
         phone.start();
@@ -229,6 +238,16 @@ fn three_apps_live_without_a_relay() {
     for device in [&laptop, &phone, &tablet] {
         wait_linked(device, 2);
     }
+    // Nothing happens: they must not use the battery.
+    let turns = |device: &Phone| device.screen.turns.load(Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(500));
+    let before = [&laptop, &phone, &tablet].map(turns);
+    std::thread::sleep(Duration::from_secs(2));
+    for (device, before) in [&laptop, &phone, &tablet].into_iter().zip(before) {
+        let turns = turns(device) - before;
+        assert!(turns < 50, "{turns} turns while idle");
+    }
+
     laptop.app().copied(text("from the laptop"), false).unwrap();
     assert_eq!(phone.wait_copy("from the laptop").device, "My laptop");
     tablet.wait_copy("from the laptop");

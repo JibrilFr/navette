@@ -9,7 +9,7 @@ use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{
     App, Config, Exchange, ExchangeContent, ExchangeKind, IncomingFile, OutgoingFile, Platform, ReceivedCopy, State,
 };
-use navette_client::engine::{Clock, MAX_CONTENT_LEN};
+use navette_client::engine::Clock;
 use navette_client::storage::SecretStore;
 use navette_core::words::Language;
 use slint::{ComponentHandle as _, Weak};
@@ -412,6 +412,8 @@ impl Session {
     }
 
     fn send_now(&self, files: Vec<PathBuf>, device: &str) -> Result<()> {
+        let devices = [device.to_owned()];
+        let limit = self.app()?.max_file_len(&devices)?;
         // All of them are checked first: either they all leave, or none does.
         let files = files
             .into_iter()
@@ -419,14 +421,14 @@ impl Session {
                 // A folder has no content of its own.
                 let file = File::open(&path).ok().and_then(|file| file.metadata().ok()).filter(Metadata::is_file);
                 let (Some(file), Some(name)) = (file, path.file_name()) else { return Err(Problem::FileNotRead) };
-                if file.len() > MAX_CONTENT_LEN {
+                if file.len() > limit {
                     return Err(Problem::TooLarge);
                 }
                 let name = name.to_string_lossy().into_owned();
                 Ok(OutgoingFile { path, name, mime_type: None })
             })
             .collect::<Result<Vec<_>>>()?;
-        self.app()?.send_files(files, &[device.to_owned()])?;
+        self.app()?.send_files(files, &devices)?;
         // Only the order of the next choice depends on it.
         let _ = integration::set_last_device(device);
         Ok(())
