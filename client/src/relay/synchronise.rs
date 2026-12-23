@@ -502,7 +502,7 @@ impl<H: Host> Synchronisation<H> {
             | RelayError::NoSetupCode
             // A device that was just paired can come before the relay knows it.
             | RelayError::NotARelay => growing.min(REFUSED_RETRY),
-            RelayError::Unreachable | RelayError::PeerLeft | RelayError::Unexpected => exponential,
+            RelayError::Unreachable | RelayError::PeerLeft | RelayError::NobodyThere | RelayError::Unexpected => exponential,
         };
         // So that all the devices do not come back at the same moment.
         self.connection = Connection::Closed(Instant::now() + wait.mul_f64(1.0 + jitter() / 4.0));

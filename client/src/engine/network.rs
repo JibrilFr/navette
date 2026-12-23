@@ -1,8 +1,8 @@
 //! What the engine does with the book of the network: its changes, and what follows from them.
 
 use super::{
-    Clock, DeviceId, ENTRIES_LEN, Engine, EntryId, Event, InviterReady, Operation, Packet, RENEWAL_DELAY, RecoveryKeys,
-    Result, SHORT_LIFETIME, Signer, rng,
+    Clock, DeviceId, ENTRIES_LEN, Engine, EntryId, Event, InviterEnd, InviterReady, Operation, Packet, RENEWAL_DELAY,
+    RecoveryKeys, Result, SHORT_LIFETIME, Signer, rng,
 };
 use navette_core::book::{Book, GroupSecrets};
 
@@ -36,11 +36,12 @@ impl Engine {
         self.book_changed(&before, clock)
     }
 
-    /// Adds the device that was just paired, once the person has confirmed the words. Returns the messages to send it.
+    /// Adds the device that was just paired, once the person has confirmed the icons. Returns what waits
+    /// for its answer, and the messages to send it.
     ///
     /// # Errors
     /// If this device may not do it now, or if the storage fails.
-    pub fn add_device(&mut self, ready: InviterReady, clock: Clock) -> Result<Vec<Vec<u8>>> {
+    pub fn add_device(&mut self, ready: InviterReady, clock: Clock) -> Result<(InviterEnd, Vec<Vec<u8>>)> {
         self.change(Operation::Add(ready.device().clone()), clock)?;
         Ok(ready.accept(self.membership.keys(), self.membership.book(), self.membership.secrets())?)
     }

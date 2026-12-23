@@ -44,3 +44,4 @@ Ideas and bug reports are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first
 
 - The apps and the core are licensed under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)).
 - The relay (`server/`) is licensed under the **GNU Affero General Public License v3.0 or later** ([server/LICENSE](server/LICENSE)): if you offer a modified relay as a service, you must publish your changes.
+- The check icons shown when you add a device come from [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft, under the [MIT License](LICENSES/FluentEmoji-MIT.txt).

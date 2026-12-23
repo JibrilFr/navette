@@ -93,17 +93,20 @@ pub enum Pairing {
     None,
     /// Connecting to the relay or to the other device.
     Opening,
-    /// Show this code, as a QR code and as a text.
+    /// Show this link as a QR code. It changes from time to time.
     Showing {
+        /// What the QR code contains.
+        link: String,
+    },
+    /// Show this code, that a person types on the other device.
+    ShowingCode {
         /// The code.
         code: String,
-        /// When it stops working, in milliseconds since 1970.
-        expires_at: u64,
     },
-    /// The person must check that both screens show these words.
+    /// The person must check that both screens show these icons.
     Comparing {
-        /// The words.
-        words: Vec<String>,
+        /// Their positions in [`navette_core::icons::ICONS`].
+        icons: Vec<u8>,
     },
     /// The person confirmed here: the other device is not ready yet.
     Finishing,
@@ -119,6 +122,7 @@ impl std::fmt::Debug for Pairing {
             Self::None => "None",
             Self::Opening => "Opening",
             Self::Showing { .. } => "Showing(<redacted>)",
+            Self::ShowingCode { .. } => "ShowingCode(<redacted>)",
             Self::Comparing { .. } => "Comparing(<redacted>)",
             Self::Finishing => "Finishing",
             Self::Done => "Done",
@@ -166,6 +170,9 @@ pub enum Failure {
     /// It took too long.
     #[error("the code has expired")]
     ExpiredCode,
+    /// No device shows this code around, nor at the relay.
+    #[error("no device shows this code")]
+    CodeNotFound,
     /// The recovery words are not right.
     #[error("the words are not right")]
     InvalidWords,
@@ -209,6 +216,7 @@ impl From<RelayError> for Failure {
             RelayError::Revoked => Self::Removed,
             RelayError::Busy | RelayError::OutOfService | RelayError::Replaced => Self::Busy,
             RelayError::PeerLeft => Self::OtherDeviceLeft,
+            RelayError::NobodyThere => Self::CodeNotFound,
             RelayError::Unexpected => Self::Unexpected,
         }
     }
@@ -356,6 +364,16 @@ impl Inner {
                 network.problems.push(problem);
             }
         });
+    }
+
+    /// Shows how a pairing goes on, unless it was closed meanwhile.
+    pub(super) fn turn_pairing(&self, turn: u64, pairing: Pairing) {
+        let mut shared = self.shared();
+        if shared.pairing_turn == turn {
+            shared.state.pairing = pairing;
+            drop(shared);
+            self.config.platform.changed();
+        }
     }
 
     pub(super) fn set_pairing(&self, pairing: Pairing) {

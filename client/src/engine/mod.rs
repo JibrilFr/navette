@@ -26,7 +26,7 @@ use navette_core::item::MAX_RECIPIENTS;
 use navette_core::message::Message;
 use navette_core::packet::Packet;
 use navette_core::padding::RELAY_MAX_PADDED_LEN;
-use navette_core::pairing::InviterReady;
+use navette_core::pairing::{InviterEnd, InviterReady};
 use navette_core::receiving::AcceptedItem;
 use navette_core::recovery::RecoveryKeys;
 use navette_core::relay_frame::{self, FromRelay};

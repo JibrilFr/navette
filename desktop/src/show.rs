@@ -123,14 +123,17 @@ fn show_pairing(model: &Model<'_>, pairing: &Pairing) {
     let step = match pairing {
         Pairing::None => PairingStep::None,
         Pairing::Opening => PairingStep::Opening,
-        Pairing::Showing { code, .. } => {
-            model.set_code(code.as_str().into());
-            model.set_qr(qr_image(code));
+        Pairing::Showing { link } => {
+            model.set_qr(qr_image(link));
             PairingStep::Showing
         }
-        Pairing::Comparing { words } => {
-            let words: Vec<_> = words.iter().map(SharedString::from).collect();
-            model.set_words(words.as_slice().into());
+        Pairing::ShowingCode { code } => {
+            model.set_code(code.as_str().into());
+            PairingStep::ShowingCode
+        }
+        Pairing::Comparing { icons } => {
+            let icons: Vec<_> = icons.iter().map(|icon| i32::from(*icon)).collect();
+            model.set_icons(icons.as_slice().into());
             PairingStep::Comparing
         }
         Pairing::Finishing => PairingStep::Finishing,
@@ -141,8 +144,10 @@ fn show_pairing(model: &Model<'_>, pairing: &Pairing) {
         }
     };
     if step != PairingStep::Showing {
-        model.set_code(SharedString::new());
         model.set_qr(Image::default());
+    }
+    if step != PairingStep::ShowingCode {
+        model.set_code(SharedString::new());
     }
     model.set_pairing(step);
 }
@@ -284,6 +289,7 @@ impl From<Failure> for Problem {
             Failure::OtherDeviceLeft => Self::OtherDeviceLeft,
             Failure::InvalidCode => Self::InvalidCode,
             Failure::ExpiredCode => Self::ExpiredCode,
+            Failure::CodeNotFound => Self::CodeNotFound,
             Failure::InvalidWords => Self::InvalidWords,
             Failure::InvalidName => Self::InvalidName,
             Failure::TooLarge => Self::TooLarge,

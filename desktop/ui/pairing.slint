@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Field, Frame, Label, MainButton, Notice, Page, Soft } from "components.slint";
 import { Model, PairingStep, Problem } from "model.slint";
 import { Texts } from "texts.slint";
+import { CheckIcons } from "check-icons.slint";
 
 // What is the same on both devices.
 component Steps inherits VerticalLayout {
@@ -10,27 +11,16 @@ component Steps inherits VerticalLayout {
     if Model.pairing == PairingStep.opening: Soft { text: @tr("Connecting…"); }
     if Model.pairing == PairingStep.comparing: VerticalLayout {
         spacing: 16px;
-        Soft { text: @tr("Check that both devices show exactly these words."); }
-        Frame {
-            VerticalLayout {
-                padding: 20px;
-                spacing: 8px;
-                for word in Model.words: Label {
-                    text: word;
-                    font-size: 24px;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                }
-            }
-        }
+        Soft { text: @tr("Check that both devices show the same icons, in the same order."); }
+        CheckIcons { }
         MainButton {
             text: @tr("They are the same");
-            clicked => { Model.answer-words(true); }
+            clicked => { Model.answer-icons(true); }
         }
         MainButton {
             text: @tr("They are different");
             is-main: false;
-            clicked => { Model.answer-words(false); }
+            clicked => { Model.answer-icons(false); }
         }
     }
     if Model.pairing == PairingStep.finishing: Soft { text: @tr("Confirm on the other device too."); }
@@ -46,11 +36,12 @@ component Steps inherits VerticalLayout {
 }
 
 export component InviteScreen inherits Page {
+    property <bool> is-by-code;
     title: @tr("Add a device");
     if Model.pairing == PairingStep.showing: VerticalLayout {
         spacing: 16px;
         Soft {
-            text: @tr("On the other device, open Navette, choose “Join my devices”, then scan this code. It works for a short time only.");
+            text: @tr("Scan this code with the camera of the other device, or in Navette: “Join my devices”. It is renewed by itself.");
         }
         HorizontalLayout {
             alignment: center;
@@ -70,18 +61,37 @@ export component InviteScreen inherits Page {
                 }
             }
         }
-        Soft { text: @tr("If the other device has no camera, copy the code and type it there."); }
         MainButton {
-            text: @tr("Copy");
-            icon: @image-url("images/copy.svg");
+            text: @tr("The other device has no camera");
             is-main: false;
-            clicked => { Model.copy-text(Model.code); }
+            clicked => { root.is-by-code = true; Model.invite(true); }
+        }
+    }
+    if Model.pairing == PairingStep.showing-code: VerticalLayout {
+        spacing: 16px;
+        Soft { text: @tr("On the other device, open Navette, choose “Join my devices”, then type this code."); }
+        Frame {
+            Label {
+                text: Model.code;
+                height: 110px;
+                font-family: "Consolas";
+                font-size: 44px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        if Model.relay != "": Soft { text: @tr("If the devices are not on the same network, also enter the address of the relay: {}", Model.relay); }
+        MainButton {
+            text: @tr("Show the QR code again");
+            is-main: false;
+            clicked => { root.is-by-code = false; Model.invite(false); }
         }
     }
     Steps { }
     if Model.pairing == PairingStep.failed: MainButton {
         text: @tr("Try again");
-        clicked => { Model.invite(); }
+        clicked => { Model.invite(root.is-by-code); }
     }
 }
 
@@ -90,12 +100,12 @@ export component JoinScreen inherits Page {
     if Model.pairing == PairingStep.none || Model.pairing == PairingStep.failed: VerticalLayout {
         spacing: 16px;
         Soft {
-            text: @tr("On a device that already has Navette, choose “Add a device”, then copy the code shown under the picture and paste it here.");
+            text: @tr("On a device that already has Navette, choose “Add a device”, then “The other device has no camera”. Type here the code that it shows.");
         }
         code := Field {
             label: @tr("Code");
-            is-multiline: true;
         }
+        relay := Field { label: @tr("Relay address, if the devices are not on the same network"); }
         name := Field {
             label: @tr("Name of this device");
             text: Model.own-name;
@@ -104,7 +114,7 @@ export component JoinScreen inherits Page {
         MainButton {
             text: @tr("Join");
             is-enabled: code.text != "" && name.text != "";
-            clicked => { Model.join(code.text, name.text); }
+            clicked => { Model.join(code.text, relay.text, name.text); }
         }
     }
     Steps { }

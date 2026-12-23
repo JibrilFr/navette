@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fluent Emoji, by Microsoft, under the MIT license: see LICENSES/FluentEmoji-MIT.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:fillColor="#B4ACBC"
+        android:pathData="M2.5 5H29.5A1.5 1.5 0 0 1 31 6.5V25.5A1.5 1.5 0 0 1 29.5 27H2.5A1.5 1.5 0 0 1 1 25.5V6.5A1.5 1.5 0 0 1 2.5 5Z" />
+    <path
+        android:fillColor="#CDC4D6"
+        android:pathData="M3 7H29A1 1 0 0 1 30 8V24A1 1 0 0 1 29 25H3A1 1 0 0 1 2 24V8A1 1 0 0 1 3 7Z" />
+    <path
+        android:fillColor="#E1D8EC"
+        android:pathData="M30 23.4001L17.029 15.6175C16.3956 15.2375 15.6044 15.2375 14.971 15.6175L2 23.4001V25.0001C2 25.5524 2.44771 26.0001 3 26.0001L29 26.0001C29.5523 26.0001 30 25.5524 30 25.0001V23.4001Z" />
+    <path
+        android:fillColor="#998EA4"
+        android:pathData="M2 9.76619V8H30V9.76619L17.5435 17.2401C16.5934 17.8101 15.4066 17.8101 14.4565 17.2401L2 9.76619Z" />
+    <path
+        android:fillColor="#F3EEF8"
+        android:pathData="M2 8.6V7C2 6.44772 2.44772 6 3 6H29C29.5523 6 30 6.44772 30 7V8.6L17.029 16.3826C16.3956 16.7626 15.6044 16.7626 14.971 16.3826L2 8.6Z" />
+</vector>

@@ -4,6 +4,10 @@
   "name": "navette-relay",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // The address that the apps use: `navette-relay.<account>.workers.dev`.
+  "workers_dev": true,
+  // Addresses for trying a version before it is deployed: not needed.
+  "preview_urls": false,
   "observability": { "enabled": false },
   "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }],

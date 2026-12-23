@@ -1,16 +1,19 @@
 //! Pairing a new device, through the relay or directly (`docs/protocol.md` §9.2).
 
 use super::{Connector, RelayError, Socket};
-use crate::Result;
-use crate::lan::{Counts, Permit, connect, own_addresses, read_message, write_message};
+use crate::lan::{Counts, Permit, connect, meeting, own_addresses, read_message, write_message};
+use crate::{Error, Result};
+use navette_core::Error as CoreError;
 use navette_core::device::{DeviceKeys, DeviceRecord};
+use navette_core::icons::CheckIcons;
 use navette_core::invitation::{Invitation, Rendezvous};
-use navette_core::pairing::{CheckWords, Inviter, InviterReady, Joined, Joiner, JoinerReady};
+use navette_core::pairing::{Inviter, InviterEnd, InviterReady, InviterStep, Joined, Joiner, JoinerReady};
 use navette_core::relay_frame::{self, FromRelay};
 use navette_core::relay_url::RelayUrl;
+use navette_core::rng::system_rng;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -21,6 +24,23 @@ const LIFETIME: Duration = Duration::from_secs(120);
 const FIRST_WORD: Duration = Duration::from_secs(3);
 /// How many of those that call are listened to at the same time.
 const MAX_CALLERS: usize = 16;
+/// The handshake must finish this soon, and the other device must answer the first message this soon.
+const HANDSHAKE: Duration = Duration::from_secs(30);
+const FIRST_ANSWER: Duration = Duration::from_secs(10);
+/// How long the new device can take to say that it joined: the person confirms on it too.
+const CONFIRMATION: Duration = Duration::from_secs(75);
+/// Before the relay is tried again, when the connection was lost while waiting.
+const RETRY: Duration = Duration::from_secs(3);
+/// The relay closes a connection after 120 seconds. A waiting one is replaced before: a device that comes then still has the
+/// time to pair, and the person to compare.
+const WAITING: Duration = Duration::from_secs(45);
+/// The device that shows the invitation may be replacing its connection: how long to try again.
+const PATIENCE: Duration = Duration::from_secs(6);
+const PAUSE: Duration = Duration::from_millis(700);
+/// How long the device that shows a code is searched on the local network.
+const SEARCH: Duration = Duration::from_secs(8);
+/// The same, when the relay can be tried next.
+const SHORT_SEARCH: Duration = Duration::from_secs(4);
 
 /// The messages exchanged between the two devices.
 enum Meeting {
@@ -36,6 +56,13 @@ impl Meeting {
     async fn open(connector: &Connector, invitation: &Invitation, relay: &RelayUrl) -> Result<Self> {
         let socket = Box::new(connector.open(relay, "pair").await?);
         Ok(Self::Relay { socket, rendezvous: invitation.rendezvous_id() })
+    }
+
+    /// Opens the meeting point, for the device that shows the invitation.
+    async fn wait_at(connector: &Connector, invitation: &Invitation, relay: &RelayUrl) -> Result<Self> {
+        let mut meeting = Self::open(connector, invitation, relay).await?;
+        meeting.send(&[]).await?;
+        Ok(meeting)
     }
 
     async fn send(&mut self, message: &[u8]) -> Result<()> {
@@ -112,39 +139,54 @@ impl Place {
     ) -> Result<(Meeting, Vec<u8>)> {
         match self {
             Self::Relay(relay) => {
-                let mut meeting = Meeting::open(connector, invitation, &relay).await?;
-                meeting.send(&[]).await?;
+                let mut meeting = Meeting::wait_at(connector, invitation, &relay).await?;
                 is_open();
-                let message = meeting.receive().await?;
-                Ok((meeting, message))
+                loop {
+                    if let Ok(Ok(message)) = tokio::time::timeout(WAITING, meeting.receive()).await {
+                        return Ok((meeting, message));
+                    }
+                    // It must be gone before the next one opens: the relay accepts two connections only.
+                    let _ = tokio::time::timeout(RETRY, meeting.close()).await;
+                    meeting = loop {
+                        if let Ok(meeting) = Meeting::wait_at(connector, invitation, &relay).await {
+                            break meeting;
+                        }
+                        tokio::time::sleep(RETRY).await;
+                    };
+                }
             }
             Self::Local(listener) => {
-                is_open();
-                let meeting_point = invitation.rendezvous_id();
-                let wait = async {
-                    let mut callers = JoinSet::new();
-                    let (room, counts) = (Arc::new(Semaphore::new(MAX_CALLERS)), Counts::default());
-                    loop {
-                        tokio::select! {
-                            caller = listener.accept(), if callers.len() < MAX_CALLERS => {
-                                let (stream, address) = caller?;
-                                let Ok(any) = Arc::clone(&room).try_acquire_owned() else { continue };
-                                // One device cannot take all the places.
-                                let Some(permit) = Permit::new(any, address.ip(), &counts) else { continue };
-                                callers.spawn(tokio::time::timeout(FIRST_WORD, async move {
-                                    let _permit = permit;
-                                    first_word(stream, meeting_point).await
-                                }));
-                            }
-                            // Only who scanned the code knows the meeting point: the others do not end the invitation.
-                            Some(caller) = callers.join_next() => if let Ok(Ok(Some((stream, message)))) = caller {
-                                return Ok((Meeting::Local(stream), message));
-                            },
-                        }
-                    }
+                // A QR code gives the address.
+                let _announcement = match invitation.rendezvous() {
+                    None => meeting::announce(&invitation.local_name(), listener.local_addr()?.port()),
+                    Some(_) => None,
                 };
-                tokio::time::timeout(LIFETIME, wait).await.unwrap_or(Err(RelayError::PeerLeft.into()))
+                is_open();
+                listen(listener, invitation.rendezvous_id()).await
             }
+        }
+    }
+}
+
+async fn listen(listener: TcpListener, meeting_point: [u8; 16]) -> Result<(Meeting, Vec<u8>)> {
+    let mut callers = JoinSet::new();
+    let (room, counts) = (Arc::new(Semaphore::new(MAX_CALLERS)), Counts::default());
+    loop {
+        tokio::select! {
+            caller = listener.accept(), if callers.len() < MAX_CALLERS => {
+                let (stream, address) = caller?;
+                let Ok(any) = Arc::clone(&room).try_acquire_owned() else { continue };
+                // One device cannot take all the places.
+                let Some(permit) = Permit::new(any, address.ip(), &counts) else { continue };
+                callers.spawn(tokio::time::timeout(FIRST_WORD, async move {
+                    let _permit = permit;
+                    first_word(stream, meeting_point).await
+                }));
+            }
+            // Only who has the invitation knows the meeting point: the others do not end it.
+            Some(caller) = callers.join_next() => if let Ok(Ok(Some((stream, message)))) = caller {
+                return Ok((Meeting::Local(stream), message));
+            },
         }
     }
 }
@@ -158,7 +200,20 @@ async fn first_word(mut stream: TcpStream, meeting_point: [u8; 16]) -> Option<(T
     Some((stream, message))
 }
 
-/// A new device that scanned the QR code of this one: the person compares the words.
+/// A device that has the invitation, and that waits for the answer.
+pub struct Caller {
+    meeting: Meeting,
+    inviter: Inviter,
+    message: Vec<u8>,
+}
+
+impl std::fmt::Debug for Caller {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Caller(<redacted>)")
+    }
+}
+
+/// A new device that has the invitation of this one: the person compares the icons.
 pub struct Invited {
     meeting: Meeting,
     /// To give to [`crate::engine::Engine::add_device`] once the person has confirmed.
@@ -171,26 +226,55 @@ impl std::fmt::Debug for Invited {
     }
 }
 
-/// Waits for the new device. `is_open` is called once the QR code can be shown. Dropping the future cancels the
-/// invitation.
+/// Waits for the new device, until the invitation ends. `is_open` is called once the invitation can be shown. Dropping
+/// the future cancels the invitation.
 ///
 /// # Errors
-/// If the relay cannot be reached, or if another device than the one that scanned the code came: the invitation is over.
-pub async fn invite(
+/// If the relay cannot be reached, or if nobody came.
+pub async fn wait(
     connector: &Connector,
     place: Place,
     inviter: Inviter,
-    keys: &DeviceKeys,
-    now: impl Fn() -> u64,
+    now: u64,
     is_open: impl FnOnce(),
-) -> Result<Invited> {
-    let (mut meeting, message) = place.meet(connector, inviter.invitation(), is_open).await?;
-    let (mut handshake, answer) = inviter.answer(keys, &message, now())?;
-    meeting.send(&answer).await?;
-    loop {
-        let message = meeting.receive().await?;
-        if let Some(ready) = handshake.receive(&message, now())? {
-            return Ok(Invited { meeting, ready });
+) -> Result<Caller> {
+    let time = Duration::from_millis(inviter.expires_at().saturating_sub(now));
+    let meet = tokio::time::timeout(time, place.meet(connector, inviter.invitation(), is_open));
+    let (meeting, message) = meet.await.map_err(|_| CoreError::TooOld)??;
+    Ok(Caller { meeting, inviter, message })
+}
+
+impl Caller {
+    /// Checks that the device has the invitation. It is the only attempt: any other invitation shown must be dropped
+    /// before.
+    ///
+    /// # Errors
+    /// If it does not have it, or if it is too slow.
+    pub async fn greet(self, keys: &DeviceKeys, now: impl Fn() -> u64) -> Result<Invited> {
+        tokio::time::timeout(HANDSHAKE, self.shake(keys, now)).await.unwrap_or(Err(RelayError::PeerLeft.into()))
+    }
+
+    /// Whether it came once the invitation was over: this device may have been asleep.
+    #[must_use]
+    pub fn is_late(&self, now: u64) -> bool {
+        now >= self.inviter.expires_at()
+    }
+
+    async fn shake(self, keys: &DeviceKeys, now: impl Fn() -> u64) -> Result<Invited> {
+        let Self { mut meeting, inviter, message } = self;
+        let (mut handshake, answer) = inviter.answer(&mut system_rng()?, keys, &message, now())?;
+        meeting.send(&answer).await?;
+        loop {
+            let message = meeting.receive().await?;
+            match handshake.receive(&message, now())? {
+                InviterStep::Wait => {}
+                InviterStep::Send(messages) => {
+                    for message in messages {
+                        meeting.send(&message).await?;
+                    }
+                }
+                InviterStep::Ready(ready) => return Ok(Invited { meeting, ready: *ready }),
+            }
         }
     }
 }
@@ -213,20 +297,23 @@ impl std::fmt::Debug for Welcoming {
 }
 
 impl Welcoming {
-    /// Sends the messages given by [`crate::engine::Engine::add_device`].
+    /// Sends the messages given by [`crate::engine::Engine::add_device`], and waits until the new device has joined.
     ///
     /// # Errors
-    /// If the new device is not there anymore. It is in the book already: the person should remove it and try again.
-    pub async fn finish(mut self, messages: Vec<Vec<u8>>) -> Result<()> {
+    /// If the new device is not there anymore, or if the person refused on it. It is in the book already: it must be
+    /// removed.
+    pub async fn finish(mut self, end: InviterEnd, messages: Vec<Vec<u8>>) -> Result<()> {
         for message in messages {
             self.0.send(&message).await?;
         }
+        let answer = tokio::time::timeout(CONFIRMATION, self.0.receive()).await;
+        end.confirm(&answer.map_err(|_| RelayError::PeerLeft)??)?;
         self.0.close().await;
         Ok(())
     }
 }
 
-/// This device scanned a QR code: the person compares the words.
+/// This device has an invitation: the person compares the icons.
 pub struct Joining {
     meeting: Meeting,
     ready: JoinerReady,
@@ -238,51 +325,132 @@ impl std::fmt::Debug for Joining {
     }
 }
 
-/// Meets the device that shows the QR code.
+/// Meets the device that shows the invitation. With a code, it is searched on the local network, then on `relay`.
 ///
 /// # Errors
-/// If the relay cannot be reached, or if the other device is not the one that showed the code.
+/// If the relay cannot be reached, or if the other device is not the one that showed the invitation.
 pub async fn join(
     connector: &Connector,
     invitation: Invitation,
+    relay: Option<&RelayUrl>,
     keys: &DeviceKeys,
     record: &DeviceRecord,
 ) -> Result<Joining> {
-    let mut meeting = match invitation.rendezvous() {
-        Rendezvous::Relay(relay) => Meeting::open(connector, &invitation, relay).await?,
-        Rendezvous::Local { addresses, port } => {
-            let addresses: Vec<_> =
-                addresses.iter().filter_map(|address| Some(SocketAddr::new(address.parse().ok()?, *port))).collect();
-            let mut meeting = Meeting::Local(connect(&addresses).await.ok_or(RelayError::Unreachable)?);
-            meeting.send(&invitation.rendezvous_id()).await?;
-            meeting
+    let relay = match invitation.rendezvous() {
+        Some(Rendezvous::Relay(relay)) => Some(relay),
+        Some(Rendezvous::Local { addresses, port }) => {
+            let addresses = addresses.iter().filter_map(|address| Some(SocketAddr::new(address.parse().ok()?, *port)));
+            return shake(call(&addresses.collect::<Vec<_>>(), &invitation).await?, &invitation, keys, record).await;
+        }
+        None => {
+            let time = if relay.is_some() { SHORT_SEARCH } else { SEARCH };
+            // Anyone around can announce this name: if it does not work, the relay may.
+            if let Ok(Some(addresses)) = tokio::time::timeout(time, meeting::find(&invitation.local_name())).await
+                && let Ok(meeting) = call(&addresses, &invitation).await
+                && let Ok(joining) = shake(meeting, &invitation, keys, record).await
+            {
+                return Ok(joining);
+            }
+            relay
         }
     };
-    let (joiner, first) = Joiner::new(invitation, keys)?;
-    meeting.send(&first).await?;
-    let answer = meeting.receive().await?;
-    let (ready, messages) = joiner.read_answer(keys, record, &answer)?;
-    for message in messages {
-        meeting.send(&message).await?;
+    let relay = relay.ok_or(RelayError::NobodyThere)?;
+    let start = Instant::now();
+    loop {
+        let meeting = Meeting::open(connector, &invitation, relay).await?;
+        match shake(meeting, &invitation, keys, record).await {
+            Err(Error::Relay(RelayError::NobodyThere)) if start.elapsed() < PATIENCE => {
+                tokio::time::sleep(PAUSE).await;
+            }
+            end => return end,
+        }
     }
+}
+
+async fn call(addresses: &[SocketAddr], invitation: &Invitation) -> Result<Meeting> {
+    let mut meeting = Meeting::Local(connect(addresses).await.ok_or(RelayError::Unreachable)?);
+    meeting.send(&invitation.rendezvous_id()).await?;
+    Ok(meeting)
+}
+
+/// The whole handshake of the new device.
+async fn shake(
+    mut meeting: Meeting,
+    invitation: &Invitation,
+    keys: &DeviceKeys,
+    record: &DeviceRecord,
+) -> Result<Joining> {
+    let (joiner, first) = Joiner::new(invitation.clone(), keys)?;
+    let answer = async {
+        meeting.send(&first).await?;
+        meeting.receive().await
+    };
+    let answer = match tokio::time::timeout(FIRST_ANSWER, answer).await {
+        Ok(Ok(answer)) => answer,
+        // The invitation has ended, or the code is another one.
+        Err(_) | Ok(Err(Error::Relay(RelayError::PeerLeft | RelayError::Refused))) => {
+            return Err(RelayError::NobodyThere.into());
+        }
+        Ok(Err(error)) => return Err(error),
+    };
+    let rest = async {
+        let (check, messages) = joiner.read_answer(&mut system_rng()?, keys, record, &answer)?;
+        for message in messages {
+            meeting.send(&message).await?;
+        }
+        let (ready, messages) = check.reveal(&meeting.receive().await?)?;
+        for message in messages {
+            meeting.send(&message).await?;
+        }
+        Ok::<_, Error>(ready)
+    };
+    let ready = tokio::time::timeout(HANDSHAKE, rest).await.unwrap_or(Err(RelayError::PeerLeft.into()))?;
     Ok(Joining { meeting, ready })
 }
 
 impl Joining {
-    /// The words to compare with those of the other screen.
+    /// The icons to compare with those of the other screen.
     #[must_use]
-    pub fn words(&self) -> CheckWords {
-        self.ready.words()
+    pub fn icons(&self) -> CheckIcons {
+        self.ready.icons()
     }
 
-    /// Receives the book. Only call this once the person has confirmed the words on this device.
+    /// Receives the book. Only call this once the person has confirmed the icons on this device.
     ///
     /// # Errors
     /// If the person refused on the other device, or if the book is not valid.
-    pub async fn finish(mut self) -> Result<Joined> {
+    pub async fn finish(mut self) -> Result<(Joined, Arrival)> {
         while !self.ready.receive(&self.meeting.receive().await?)? {}
+        let (joined, messages) = self.ready.finish()?;
+        Ok((joined, Arrival { meeting: self.meeting, messages }))
+    }
+}
+
+/// This device joined: the other one waits for this news.
+pub struct Arrival {
+    meeting: Meeting,
+    messages: Vec<Vec<u8>>,
+}
+
+impl std::fmt::Debug for Arrival {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Arrival")
+    }
+}
+
+impl Arrival {
+    /// Tells it, once the network is saved.
+    ///
+    /// # Errors
+    /// If the other device is not there anymore: it will remove this one.
+    pub async fn confirm(mut self) -> Result<()> {
+        for message in &self.messages {
+            self.meeting.send(message).await?;
+        }
+        // The other device closes first, so that nothing is lost.
+        let _ = tokio::time::timeout(RETRY, self.meeting.receive()).await;
         self.meeting.close().await;
-        Ok(self.ready.finish()?)
+        Ok(())
     }
 }
 
@@ -290,8 +458,6 @@ impl Joining {
 mod tests {
     use super::*;
     use navette_core::device::DeviceKind;
-    use navette_core::rng::system_rng;
-    use navette_core::words::Language;
 
     #[tokio::test]
     async fn a_stranger_does_not_end_the_invitation() {
@@ -300,7 +466,7 @@ mod tests {
         let mut rng = system_rng().unwrap();
         let (inviter, joiner) = (DeviceKeys::generate(&mut rng), DeviceKeys::generate(&mut rng));
         let place = Rendezvous::Local { addresses: vec!["127.0.0.1".into()], port };
-        let invitation = Invitation::new(&mut rng, inviter.device_id(), place, Language::English, 1_000);
+        let invitation = Invitation::new(&mut rng, inviter.device_id(), place);
         let mut strangers = Vec::new();
         for bytes in [&[][..], &[0, 0], &[0, 16, 1, 2, 3], &[0, 1, 5, 0, 0]] {
             let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
@@ -309,10 +475,12 @@ mod tests {
         }
         let connector = Connector::new([]).unwrap();
         let record = joiner.record(DeviceKind::Phone, "Phone").unwrap();
-        let (welcomed, joining) = tokio::join!(
-            invite(&connector, Place::Local(listener), Inviter::new(invitation.clone()), &inviter, || 1_000, || ()),
-            join(&connector, invitation, &joiner, &record),
-        );
-        assert_eq!(welcomed.unwrap().ready.words(), joining.unwrap().words());
+        let waiting = Inviter::new(invitation.clone(), 90_000);
+        let welcome = async {
+            let caller = wait(&connector, Place::Local(listener), waiting, 1_000, || ()).await?;
+            caller.greet(&inviter, || 1_000).await
+        };
+        let (welcomed, joining) = tokio::join!(welcome, join(&connector, invitation, None, &joiner, &record));
+        assert_eq!(welcomed.unwrap().ready.icons(), joining.unwrap().icons());
     }
 }

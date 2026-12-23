@@ -67,6 +67,9 @@ class Session(
     private val copies = Channel<Incoming>(Channel.UNLIMITED)
 
     val shown: StateFlow<Shown> = mutableShown.asStateFlow()
+
+    /** The code that another app scanned, until the person used it or left the screen. */
+    val scanned = MutableStateFlow<String?>(null)
     val creator = Creator(this, storage)
     val phone = PhoneLink(app, this)
 

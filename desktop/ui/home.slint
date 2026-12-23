@@ -108,7 +108,7 @@ export component HomeScreen inherits Rectangle {
                         text: @tr("Add a device");
                         icon: @image-url("images/add.svg");
                         has-arrow: false;
-                        clicked => { Model.invite(); }
+                        clicked => { Model.invite(false); }
                     }
                 }
                 HorizontalLayout {

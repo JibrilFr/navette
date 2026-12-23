@@ -114,6 +114,7 @@ fun CreateScreen(
             isMain = false,
         )
         Step(R.string.create_step_address)
+        Explanation(R.string.create_address_help)
         AddressField(relay, { relay = it })
         NameField(name, { name = it })
         FailureNotice(action.failure)

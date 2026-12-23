@@ -1,15 +1,16 @@
 // What the Rust side gives to the screens, and what the screens ask to it.
 export enum Screen { home, way, create, create-local, words, recover, join, invite, device, history, settings, choose }
 export enum DeviceKind { phone, tablet, laptop, desktop, other }
-export enum PairingStep { none, opening, showing, comparing, finishing, done, failed }
+export enum PairingStep { none, opening, showing, showing-code, comparing, finishing, done, failed }
 export enum LinkStep { local, connecting, connected, waiting }
 export enum ExchangeKind { text, secret, image, file }
 
 // Why something did not work. The texts are in texts.slint.
 export enum Problem {
     none, unreachable, no-local-network, not-a-relay, invalid-address, no-setup-code, not-set-up, refused, removed, busy,
-    other-device-left, invalid-code, expired-code, invalid-words, invalid-name, too-large, too-many-items,
+    other-device-left, invalid-code, expired-code, code-not-found, invalid-words, invalid-name, too-large, too-many-items,
     no-recipient, no-network, not-found, not-allowed, storage, unexpected,
+    not-printed, not-saved,
     conflict, wrong-recovery-key, relay-full, needs-update, nothing-to-send, file-not-read,
 }
 
@@ -60,7 +61,8 @@ export global Model {
     in property <Problem> pairing-problem;
     in property <string> code;
     in property <image> qr;
-    in property <[string]> words;
+    // Positions in the list of CheckIcons.
+    in property <[int]> icons;
 
     // The answer to the last thing asked.
     in property <bool> is-busy;
@@ -84,15 +86,20 @@ export global Model {
     callback open-cloudflare();
     callback copy-text(string);
     callback copy-recovery();
+    callback print-recovery();
+    // As a PDF file, or as a text.
+    callback save-recovery(bool);
+    in-out property <bool> was-saved;
     callback create(string, string, string);
     callback create-local(string);
     callback words-kept();
     callback start-recovery(string, string);
     callback keep(int, bool);
     callback finish-recovery(string);
-    callback join(string, string);
-    callback invite();
-    callback answer-words(bool);
+    callback join(string, string, string);
+    // With a code to type instead of a QR code.
+    callback invite(bool);
+    callback answer-icons(bool);
     callback close-pairing();
     callback rename(string, string);
     callback remove(string);

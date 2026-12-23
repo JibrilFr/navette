@@ -1,5 +1,6 @@
 package io.github.jibrilfr.navette
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +20,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val session = (application as NavetteApp).session
+        if (savedInstanceState == null) read(intent)
         setContent {
             var isSystem by remember { mutableStateOf(usesSystemColors(this)) }
             NavetteTheme(isSystem) {
@@ -28,5 +30,15 @@ class MainActivity : ComponentActivity() {
                 })
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        read(intent)
+    }
+
+    /** A QR code of Navette is a link: the camera of the phone opens it here. */
+    private fun read(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) (application as NavetteApp).session.scanned.value = intent.dataString
     }
 }

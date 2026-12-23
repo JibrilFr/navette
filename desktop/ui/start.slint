@@ -1,6 +1,6 @@
 // What is shown until this device has a network.
 import { Theme } from "theme.slint";
-import { CheckRow, Field, Frame, Label, LinkRow, MainButton, Notice, Page, Separator, Soft } from "components.slint";
+import { CheckRow, Clickable, Field, Frame, Label, LinkRow, MainButton, Notice, Page, Separator, SmallButton, Soft } from "components.slint";
 import { Model, Problem, Screen } from "model.slint";
 import { Kinds } from "home.slint";
 import { Texts } from "texts.slint";
@@ -39,24 +39,23 @@ export component WayScreen inherits Page {
     title: @tr("How do your devices meet?");
     Frame {
         LinkRow {
-            text: @tr("Over the Internet");
-            detail: @tr("Works everywhere. You set up a free relay, once.");
+            text: @tr("Over the Internet and locally");
+            detail: @tr("Directly on the same network, otherwise through your relay. It is free, and set up once.");
             icon: @image-url("images/shuttle.svg");
             clicked => { Model.screen = Screen.create; }
         }
         Separator { }
         LinkRow {
-            text: @tr("On the local network only");
+            text: @tr("Locally only");
             detail: @tr("Same Wi-Fi or connection sharing. Nothing to set up.");
             icon: @image-url("images/laptop.svg");
             clicked => { Model.screen = Screen.create-local; }
         }
     }
-    Soft { text: @tr("Over the Internet, your devices still talk directly when they are on the same network."); }
 }
 
 export component CreateLocalScreen inherits Page {
-    title: @tr("On the local network only");
+    title: @tr("Locally only");
     Soft { text: @tr("Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back."); }
     name := Field {
         label: @tr("Name of this device");
@@ -92,7 +91,8 @@ export component CreateScreen inherits Page {
         is-main: false;
         clicked => { Model.open-cloudflare(); }
     }
-    relay := Field { label: @tr("3. Enter the address that Cloudflare gave you"); }
+    relay := Field { label: @tr("3. Enter the address of the relay, which ends in workers.dev"); }
+    Soft { text: @tr("On Cloudflare, open navette-relay, then the Domains tab. If the workers.dev address is off, turn it on. You can keep the copy on GitHub private."); }
     name := Field {
         label: @tr("Name of this device");
         text: Model.own-name;
@@ -105,15 +105,63 @@ export component CreateScreen inherits Page {
     }
 }
 
+component MenuRow inherits Clickable {
+    in property <string> text;
+    label: text;
+    height: 42px;
+    Label {
+        x: 16px;
+        text: root.text;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+}
+
 export component WordsScreen inherits Page {
     title: @tr("Your recovery words");
     has-back: false;
+    menu := PopupWindow {
+        x: download.absolute-position.x - root.absolute-position.x + download.width - self.width;
+        y: download.absolute-position.y - root.absolute-position.y + download.height;
+        width: 230px;
+        Frame {
+            MenuRow {
+                text: @tr("Print");
+                clicked => { Model.print-recovery(); }
+            }
+            MenuRow {
+                text: @tr("Save as PDF");
+                clicked => { Model.save-recovery(true); }
+            }
+            MenuRow {
+                text: @tr("Save as text (.txt)");
+                clicked => { Model.save-recovery(false); }
+            }
+        }
+    }
     Soft {
         text: @tr("If you lose all your devices, these 12 words and the address of your relay let you get your network back. Keep them in a password manager, or on paper. They are not shown again.");
     }
     Frame {
+        HorizontalLayout {
+            alignment: end;
+            padding: 8px;
+            padding-bottom: 0;
+            SmallButton {
+                property <bool> is-copied;
+                text: self.is-copied ? @tr("Copied") : @tr("Copy");
+                icon: @image-url("images/copy.svg");
+                clicked => { self.is-copied = true; Model.copy-recovery(); }
+            }
+            download := SmallButton {
+                text: @tr("Download");
+                icon: @image-url("images/download.svg");
+                clicked => { menu.show(); }
+            }
+        }
         VerticalLayout {
             padding: 18px;
+            padding-top: 6px;
             spacing: 8px;
             for row in 6: HorizontalLayout {
                 for column in 2: Label {
@@ -126,13 +174,12 @@ export component WordsScreen inherits Page {
             }
         }
     }
-    Soft { text: @tr("Relay: {}", Model.relay); }
-    MainButton {
-        text: @tr("Copy");
-        icon: @image-url("images/copy.svg");
-        is-main: false;
-        clicked => { Model.copy-recovery(); }
+    if Model.was-saved: Notice {
+        text: @tr("Saved. This file is not encrypted: keep it somewhere safe.");
+        is-problem: false;
     }
+    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+    Soft { text: @tr("Relay: {}", Model.relay); }
     kept := CheckRow {
         property <bool> is-on;
         text: @tr("I kept them somewhere safe");

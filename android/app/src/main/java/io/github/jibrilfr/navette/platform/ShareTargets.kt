@@ -15,30 +15,42 @@ import io.github.jibrilfr.navette.core.DeviceKind
 object ShareTargets {
     private const val CATEGORY = "io.github.jibrilfr.navette.category.DEVICE"
 
+    /** The shortcut that sends to every device: no device has this identifier. */
+    const val ALL = "all"
+
     fun update(
         context: Context,
         devices: List<Device>,
     ) {
-        val shortcuts =
-            devices
-                .filter { !it.isThis && it.name.isNotEmpty() }
-                .take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context))
-                .map {
-                    ShortcutInfoCompat
-                        .Builder(context, it.id)
-                        .setShortLabel(it.name)
-                        .setIcon(IconCompat.createWithResource(context, icon(it.kind)))
-                        .setCategories(setOf(CATEGORY))
-                        .setLongLived(true)
-                        // From the home screen of the phone. The share menu opens [ShareActivity] instead.
-                        .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
-                        .build()
-                }
+        val others = devices.filterNot(Device::isThis)
+        val all =
+            shortcut(context, ALL, context.getString(R.string.share_with_all), R.drawable.ic_stat_navette)
+                .takeIf { others.size > 1 }
+        val named = others.filter { it.name.isNotEmpty() }.map { shortcut(context, it.id, it.name, icon(it.kind)) }
+        val limit = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)
+        val shortcuts = (listOfNotNull(all) + named).take(limit)
         val kept = shortcuts.map(ShortcutInfoCompat::getId).toSet()
         val old = ShortcutManagerCompat.getDynamicShortcuts(context).map(ShortcutInfoCompat::getId) - kept
         ShortcutManagerCompat.removeLongLivedShortcuts(context, old)
         ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+        // Android ranks higher what is said to be used: a device that was just linked is likely to be.
+        shortcuts.forEach { ShortcutManagerCompat.reportShortcutUsed(context, it.id) }
     }
+
+    private fun shortcut(
+        context: Context,
+        id: String,
+        label: String,
+        @DrawableRes icon: Int,
+    ) = ShortcutInfoCompat
+        .Builder(context, id)
+        .setShortLabel(label)
+        .setIcon(IconCompat.createWithResource(context, icon))
+        .setCategories(setOf(CATEGORY))
+        .setLongLived(true)
+        // From the home screen of the phone. The share menu opens [ShareActivity] instead.
+        .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+        .build()
 
     @DrawableRes
     fun icon(kind: DeviceKind): Int =

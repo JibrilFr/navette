@@ -28,6 +28,7 @@ fun Failure.message(): Int =
         is Failure.OtherDeviceLeft -> R.string.failure_other_device_left
         is Failure.InvalidCode -> R.string.failure_invalid_code
         is Failure.ExpiredCode -> R.string.failure_expired_code
+        is Failure.CodeNotFound -> R.string.failure_code_not_found
         is Failure.InvalidWords -> R.string.failure_invalid_words
         is Failure.InvalidName -> R.string.failure_invalid_name
         is Failure.TooLarge -> R.string.failure_too_large

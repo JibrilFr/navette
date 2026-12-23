@@ -230,21 +230,21 @@ impl Navette {
     ///
     /// # Errors
     /// If this device cannot invite.
-    pub fn invite(&self, language: Language) -> Result<(), Failure> {
-        self.0.invite(language)
+    pub fn invite(&self, by_code: bool) -> Result<(), Failure> {
+        self.0.invite(by_code)
     }
 
     /// See [`App::join`].
     ///
     /// # Errors
     /// If the code is not valid.
-    pub fn join(&self, code: &str, name: &str, kind: DeviceKind) -> Result<(), Failure> {
-        self.0.join(code, name, kind)
+    pub fn join(&self, code: &str, relay: &str, name: &str, kind: DeviceKind) -> Result<(), Failure> {
+        self.0.join(code, relay, name, kind)
     }
 
-    /// See [`App::answer_words`].
-    pub fn answer_words(&self, are_same: bool) {
-        self.0.answer_words(are_same);
+    /// See [`App::answer_icons`].
+    pub fn answer_icons(&self, are_same: bool) {
+        self.0.answer_icons(are_same);
     }
 
     /// See [`App::close_pairing`].
@@ -366,6 +366,13 @@ impl Navette {
 #[must_use]
 pub fn qr_code(text: &str) -> Vec<Vec<bool>> {
     navette_client::app::qr_code(text)
+}
+
+/// Writes the page with the recovery words as a PDF file. The texts are already translated.
+#[uniffi::export]
+#[must_use]
+pub fn recovery_sheet(title: &str, explanation: &str, relay: &str, words: &str) -> Vec<u8> {
+    navette_client::sheet::Sheet { title, explanation, relay, words }.to_pdf().to_vec()
 }
 
 #[cfg(test)]

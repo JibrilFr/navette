@@ -1,0 +1,163 @@
+// The icons to compare when a device is added. They are in the order of the protocol: see core/src/icons.rs.
+import { Frame, Label } from "components.slint";
+import { Model } from "model.slint";
+
+component CheckIcon inherits VerticalLayout {
+    in property <int> icon;
+    property <[image]> pictures: [
+        @image-url("images/check/star.svg"),
+        @image-url("images/check/heart.svg"),
+        @image-url("images/check/sun.svg"),
+        @image-url("images/check/cloud.svg"),
+        @image-url("images/check/fire.svg"),
+        @image-url("images/check/snowflake.svg"),
+        @image-url("images/check/rainbow.svg"),
+        @image-url("images/check/umbrella.svg"),
+        @image-url("images/check/tree.svg"),
+        @image-url("images/check/cactus.svg"),
+        @image-url("images/check/sunflower.svg"),
+        @image-url("images/check/mushroom.svg"),
+        @image-url("images/check/apple.svg"),
+        @image-url("images/check/banana.svg"),
+        @image-url("images/check/strawberry.svg"),
+        @image-url("images/check/carrot.svg"),
+        @image-url("images/check/cheese.svg"),
+        @image-url("images/check/pizza.svg"),
+        @image-url("images/check/ice-cream.svg"),
+        @image-url("images/check/cake.svg"),
+        @image-url("images/check/cup.svg"),
+        @image-url("images/check/cat.svg"),
+        @image-url("images/check/fish.svg"),
+        @image-url("images/check/elephant.svg"),
+        @image-url("images/check/penguin.svg"),
+        @image-url("images/check/butterfly.svg"),
+        @image-url("images/check/turtle.svg"),
+        @image-url("images/check/snail.svg"),
+        @image-url("images/check/octopus.svg"),
+        @image-url("images/check/giraffe.svg"),
+        @image-url("images/check/house.svg"),
+        @image-url("images/check/tent.svg"),
+        @image-url("images/check/bicycle.svg"),
+        @image-url("images/check/car.svg"),
+        @image-url("images/check/airplane.svg"),
+        @image-url("images/check/sailboat.svg"),
+        @image-url("images/check/rocket.svg"),
+        @image-url("images/check/key.svg"),
+        @image-url("images/check/scissors.svg"),
+        @image-url("images/check/hammer.svg"),
+        @image-url("images/check/magnet.svg"),
+        @image-url("images/check/light-bulb.svg"),
+        @image-url("images/check/alarm-clock.svg"),
+        @image-url("images/check/bell.svg"),
+        @image-url("images/check/computer.svg"),
+        @image-url("images/check/telephone.svg"),
+        @image-url("images/check/camera.svg"),
+        @image-url("images/check/headphones.svg"),
+        @image-url("images/check/guitar.svg"),
+        @image-url("images/check/trumpet.svg"),
+        @image-url("images/check/drum.svg"),
+        @image-url("images/check/book.svg"),
+        @image-url("images/check/pencil.svg"),
+        @image-url("images/check/envelope.svg"),
+        @image-url("images/check/folder.svg"),
+        @image-url("images/check/gift.svg"),
+        @image-url("images/check/balloon.svg"),
+        @image-url("images/check/crown.svg"),
+        @image-url("images/check/glasses.svg"),
+        @image-url("images/check/boot.svg"),
+        @image-url("images/check/football.svg"),
+        @image-url("images/check/dice.svg"),
+        @image-url("images/check/puzzle.svg"),
+        @image-url("images/check/anchor.svg"),
+    ];
+    property <[string]> names: [
+        @tr("Star"),
+        @tr("Heart"),
+        @tr("Sun"),
+        @tr("Cloud"),
+        @tr("Fire"),
+        @tr("Snowflake"),
+        @tr("Rainbow"),
+        @tr("Umbrella"),
+        @tr("Tree"),
+        @tr("Cactus"),
+        @tr("Sunflower"),
+        @tr("Mushroom"),
+        @tr("Apple"),
+        @tr("Banana"),
+        @tr("Strawberry"),
+        @tr("Carrot"),
+        @tr("Cheese"),
+        @tr("Pizza"),
+        @tr("Ice cream"),
+        @tr("Cake"),
+        @tr("Cup"),
+        @tr("Cat"),
+        @tr("Fish"),
+        @tr("Elephant"),
+        @tr("Penguin"),
+        @tr("Butterfly"),
+        @tr("Turtle"),
+        @tr("Snail"),
+        @tr("Octopus"),
+        @tr("Giraffe"),
+        @tr("House"),
+        @tr("Tent"),
+        @tr("Bicycle"),
+        @tr("Car"),
+        @tr("Airplane"),
+        @tr("Sailboat"),
+        @tr("Rocket"),
+        @tr("Key"),
+        @tr("Scissors"),
+        @tr("Hammer"),
+        @tr("Magnet"),
+        @tr("Light bulb"),
+        @tr("Alarm clock"),
+        @tr("Bell"),
+        @tr("Computer"),
+        @tr("Telephone"),
+        @tr("Camera"),
+        @tr("Headphones"),
+        @tr("Guitar"),
+        @tr("Trumpet"),
+        @tr("Drum"),
+        @tr("Book"),
+        @tr("Pencil"),
+        @tr("Envelope"),
+        @tr("Folder"),
+        @tr("Gift"),
+        @tr("Balloon"),
+        @tr("Crown"),
+        @tr("Glasses"),
+        @tr("Boot"),
+        @tr("Football"),
+        @tr("Dice"),
+        @tr("Puzzle"),
+        @tr("Anchor"),
+    ];
+    horizontal-stretch: 1;
+    preferred-width: 80px;
+    spacing: 8px;
+    HorizontalLayout {
+        alignment: center;
+        Image {
+            width: 60px;
+            height: 60px;
+            source: root.pictures[root.icon];
+        }
+    }
+    Label {
+        text: root.names[root.icon];
+        font-size: 13px;
+        horizontal-alignment: center;
+    }
+}
+
+export component CheckIcons inherits Frame {
+    HorizontalLayout {
+        padding: 18px;
+        spacing: 6px;
+        for icon in Model.icons: CheckIcon { icon: icon; }
+    }
+}
