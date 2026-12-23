@@ -421,10 +421,6 @@ msgctxt "ChooseScreen"
 msgid "Send to which device?"
 msgstr "Envoyer à quel appareil ?"
 
-msgctxt "ChooseScreen"
-msgid "Sending…"
-msgstr "Envoi en cours…"
-
 msgctxt "Kinds"
 msgid "Unnamed device"
 msgstr "Appareil sans nom"

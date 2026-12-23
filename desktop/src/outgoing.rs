@@ -44,6 +44,20 @@ fn name_of(path: &Path) -> String {
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 
+/// Adds files to those that wait for a device. Without the screen, the person does not want the previous ones anymore.
+/// Returns the names of all of them.
+fn wait(waiting: &mut Vec<PathBuf>, files: Vec<PathBuf>, is_choosing: bool) -> String {
+    if !is_choosing {
+        waiting.clear();
+    }
+    for file in files {
+        if !waiting.contains(&file) {
+            waiting.push(file);
+        }
+    }
+    waiting.iter().map(|file| name_of(file)).collect::<Vec<_>>().join(", ")
+}
+
 /// Puts apart the files and the folders that can never be sent.
 fn check(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<NotSent>) {
     let is_file = |path: &Path| File::open(path).and_then(|file| file.metadata()).is_ok_and(|file| file.is_file());
@@ -221,9 +235,11 @@ impl Session {
         } else {
             let last = integration::text(integration::LAST_DEVICE).unwrap_or_default();
             others.sort_by_key(|device| device.id != last);
-            let names: Vec<_> = files.iter().map(|file| name_of(file)).collect();
-            *lock(&self.outgoing.waiting) = files;
-            self.on_window(move |window| show::choose(window, &others, &names.join(", ")));
+            let session = Arc::clone(self);
+            self.on_window(move |window| {
+                let names = wait(&mut lock(&session.outgoing.waiting), files, show::is_choosing(window));
+                show::choose(window, &others, &names);
+            });
         }
     }
 
@@ -264,6 +280,8 @@ impl Session {
     /// The person chose the device for the files that wait.
     pub(crate) fn send_waiting(self: &Arc<Self>, device: String) {
         let files = std::mem::take(&mut *lock(&self.outgoing.waiting));
+        // At once: files that come now need another choice.
+        self.on_window(show::leave_choice);
         self.send_files(files, Some(device));
     }
 

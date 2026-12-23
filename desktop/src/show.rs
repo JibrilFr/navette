@@ -284,9 +284,14 @@ pub(crate) fn choose(window: &MainWindow, devices: &[app::Device], files: &str) 
     open(window);
 }
 
+/// Whether the person is choosing a device for files.
+pub(crate) fn is_choosing(window: &MainWindow) -> bool {
+    window.global::<Model>().get_screen() == Screen::Choose
+}
+
 /// The person chose a device: the first screen shows how far the files go.
 pub(crate) fn leave_choice(window: &MainWindow) {
-    if window.global::<Model>().get_screen() == Screen::Choose {
+    if is_choosing(window) {
         home(window);
     }
 }
