@@ -400,27 +400,23 @@ msgid "How do your devices meet?"
 msgstr "Comment relier tes appareils ?"
 
 msgctxt "WayScreen"
-msgid "Over the Internet"
-msgstr "Via Internet"
+msgid "Over the Internet and locally"
+msgstr "Via Internet et en local"
 
 msgctxt "WayScreen"
-msgid "Works everywhere. You set up a free relay, once."
-msgstr "Marche partout. Tu installes un relais gratuit, une seule fois."
+msgid "Directly on the same network, otherwise through your relay. It is free, and set up once."
+msgstr "En direct sur le même réseau, sinon par ton relais. C’est gratuit, à installer une seule fois."
 
 msgctxt "WayScreen"
-msgid "On the local network only"
+msgid "Locally only"
 msgstr "En local seulement"
 
 msgctxt "WayScreen"
 msgid "Same Wi-Fi or connection sharing. Nothing to set up."
 msgstr "Même Wi-Fi ou partage de connexion. Rien à installer."
 
-msgctxt "WayScreen"
-msgid "Over the Internet, your devices still talk directly when they are on the same network."
-msgstr "Via Internet, tes appareils se parlent quand même en direct quand ils sont sur le même réseau."
-
 msgctxt "CreateLocalScreen"
-msgid "On the local network only"
+msgid "Locally only"
 msgstr "En local seulement"
 
 msgctxt "CreateLocalScreen"
@@ -464,8 +460,12 @@ msgid "Open Cloudflare"
 msgstr "Ouvrir Cloudflare"
 
 msgctxt "CreateScreen"
-msgid "3. Enter the address that Cloudflare gave you"
-msgstr "3. Écris l’adresse que Cloudflare t’a donnée"
+msgid "3. Enter the address of the relay, which ends in workers.dev"
+msgstr "3. Écris l’adresse du relais, qui finit par workers.dev"
+
+msgctxt "CreateScreen"
+msgid "On Cloudflare, open navette-relay, then the Domains tab. If the workers.dev address is off, turn it on. You can keep the copy on GitHub private."
+msgstr "Sur Cloudflare, ouvre navette-relay, puis l’onglet Domaines. Si l’adresse workers.dev est désactivée, active-la. Tu peux garder la copie sur GitHub en privé."
 
 msgctxt "CreateScreen"
 msgid "Name of this device"

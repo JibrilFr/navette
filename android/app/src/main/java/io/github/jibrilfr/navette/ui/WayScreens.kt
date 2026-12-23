@@ -22,7 +22,7 @@ fun WayScreen(
     Page(stringResource(R.string.way_title), onBack, modifier) {
         Frame {
             LinkRow(
-                stringResource(R.string.over_the_internet),
+                stringResource(R.string.way_internet),
                 R.drawable.ic_stat_navette,
                 onInternet,
                 detail = stringResource(R.string.way_internet_detail),
@@ -34,7 +34,6 @@ fun WayScreen(
                 detail = stringResource(R.string.way_local_detail),
             )
         }
-        Explanation(R.string.way_note)
     }
 }
 

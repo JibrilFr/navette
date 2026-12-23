@@ -20,8 +20,9 @@ generates it when you add a relay.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/JibrilFr/navette/tree/main/server)
 
-Cloudflare copies this folder to a repository of yours, asks for `SETUP_CODE`, and gives you an address ending in
-`workers.dev`: enter it in the app.
+Cloudflare copies this folder to a repository of yours (it can be private) and asks for `SETUP_CODE`. The address of the
+relay ends in `workers.dev`: find it in the **Domains** tab of `navette-relay` on Cloudflare, turn it on there if it is
+off, and enter it in the app.
 
 ## Develop
 

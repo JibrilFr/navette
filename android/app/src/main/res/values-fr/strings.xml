@@ -37,10 +37,9 @@
     <string name="welcome_recover">J’ai perdu mes appareils</string>
     <string name="welcome_recover_detail">Avec tes 12 mots de secours</string>
     <string name="way_title">Comment relier tes appareils ?</string>
-    <string name="way_internet_detail">Marche partout. Tu installes un relais gratuit, une seule fois.</string>
+    <string name="way_internet_detail">En direct sur le même réseau, sinon par ton relais. C’est gratuit, à installer une seule fois.</string>
     <string name="way_local">En local seulement</string>
     <string name="way_local_detail">Même Wi‑Fi ou partage de connexion. Rien à installer.</string>
-    <string name="way_note">Via Internet, tes appareils se parlent quand même en direct quand ils sont sur le même réseau.</string>
     <string name="local_text">Tes appareils partagent quand ils sont sur le même réseau. Un appareil absent reçoit ta dernière copie et tes fichiers à son retour.</string>
     <string name="local_button">Commencer</string>
     <string name="failure_no_local_network">L’autre appareil est injoignable. Mets les deux sur le même Wi‑Fi, et autorise Navette à trouver les appareils à proximité.</string>
@@ -49,7 +48,7 @@
     <string name="create_step_code">1. Copie ce code de mise en service</string>
     <string name="create_step_deploy">2. Déploie le relais, et colle le code quand Cloudflare demande SETUP_CODE</string>
     <string name="open_cloudflare">Ouvrir Cloudflare</string>
-    <string name="create_step_address">3. Écris l’adresse que Cloudflare t’a donnée</string>
+    <string name="create_step_address">3. Écris l’adresse du relais, qui finit par workers.dev</string>
     <string name="relay_address">Adresse du relais</string>
     <string name="device_name">Nom de l’appareil</string>
     <string name="create_button">Relier</string>
@@ -96,7 +95,7 @@
     <string name="forget">Oublier</string>
     <string name="cannot_open">Aucune appli ne peut ouvrir ce fichier</string>
     <string name="hide_notification">Masquer la notification permanente</string>
-    <string name="hide_notification_detail">Désactive-la dans l’écran suivant : Navette continue de marcher</string>
+    <string name="hide_notification_detail">Désactive « Connexion » dans l’écran suivant : Navette continue de marcher</string>
     <string name="system_colors">Couleurs du système</string>
     <string name="system_colors_detail">Les couleurs de ton fond d’écran</string>
     <string name="version">Version %1$s</string>
@@ -175,4 +174,15 @@
     <string name="channel_ringing">Retrouver ce téléphone</string>
     <string name="ringing">Un ordinateur cherche ce téléphone</string>
     <string name="stop_ringing">Arrêter</string>
+    <string name="way_internet">Via Internet et en local</string>
+    <string name="create_address_help">Sur Cloudflare, ouvre navette-relay, puis l’onglet Domaines. Si l’adresse workers.dev est désactivée, active-la. Tu peux garder la copie sur GitHub en privé.</string>
+    <string name="all_devices">Tous mes appareils</string>
+    <string name="share_with_all">Navette - Tous</string>
+    <string name="notice_title">Navette en arrière-plan</string>
+    <string name="notice_text">Pour recevoir quand elle est fermée, Navette a besoin d’une notification permanente : c’est une règle d’Android. Autorise les notifications, puis tu pourras masquer celle-ci et garder les autres, comme les fichiers reçus.</string>
+    <string name="notice_allow">Continuer</string>
+    <string name="hide_title">Masquer la notification permanente ?</string>
+    <string name="hide_text">Dans l’écran suivant, désactive seulement « Connexion ». Navette continue de marcher en arrière-plan, et te prévient toujours des fichiers reçus.</string>
+    <string name="hide_open">Ouvrir le réglage</string>
+    <string name="hide_keep">La garder</string>
 </resources>

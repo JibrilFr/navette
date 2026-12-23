@@ -38,10 +38,9 @@
     <string name="welcome_recover">I lost my devices</string>
     <string name="welcome_recover_detail">With your 12 recovery words</string>
     <string name="way_title">How do your devices meet?</string>
-    <string name="way_internet_detail">Works everywhere. You set up a free relay, once.</string>
-    <string name="way_local">On the local network only</string>
+    <string name="way_internet_detail">Directly on the same network, otherwise through your relay. It is free, and set up once.</string>
+    <string name="way_local">Locally only</string>
     <string name="way_local_detail">Same Wi‑Fi or connection sharing. Nothing to set up.</string>
-    <string name="way_note">Over the Internet, your devices still talk directly when they are on the same network.</string>
     <string name="local_text">Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back.</string>
     <string name="local_button">Start</string>
     <string name="failure_no_local_network">The other device cannot be reached. Put both on the same Wi‑Fi, and allow Navette to find nearby devices.</string>
@@ -50,7 +49,7 @@
     <string name="create_step_code">1. Copy this setup code</string>
     <string name="create_step_deploy">2. Deploy the relay, and paste the code when Cloudflare asks for SETUP_CODE</string>
     <string name="open_cloudflare">Open Cloudflare</string>
-    <string name="create_step_address">3. Enter the address that Cloudflare gave you</string>
+    <string name="create_step_address">3. Enter the address of the relay, which ends in workers.dev</string>
     <string name="relay_address">Relay address</string>
     <string name="device_name">Name of this device</string>
     <string name="create_button">Connect</string>
@@ -98,7 +97,7 @@
     <string name="forget">Forget</string>
     <string name="cannot_open">No app can open this file</string>
     <string name="hide_notification">Hide the permanent notification</string>
-    <string name="hide_notification_detail">Turn it off in the next screen: Navette keeps working</string>
+    <string name="hide_notification_detail">Turn off “Connection” in the next screen: Navette keeps working</string>
     <string name="system_colors">System colors</string>
     <string name="system_colors_detail">The colors of your wallpaper</string>
     <string name="version">Version %1$s</string>
@@ -176,4 +175,15 @@
     <string name="channel_ringing">Find this phone</string>
     <string name="ringing">A computer is looking for this phone</string>
     <string name="stop_ringing">Stop</string>
+    <string name="way_internet">Over the Internet and locally</string>
+    <string name="create_address_help">On Cloudflare, open navette-relay, then the Domains tab. If the workers.dev address is off, turn it on. You can keep the copy on GitHub private.</string>
+    <string name="all_devices">All my devices</string>
+    <string name="share_with_all">Navette - All</string>
+    <string name="notice_title">Navette in the background</string>
+    <string name="notice_text">To receive when it is closed, Navette needs a permanent notification: this is a rule of Android. Allow the notifications, then you can hide this one and keep the others, such as received files.</string>
+    <string name="notice_allow">Continue</string>
+    <string name="hide_title">Hide the permanent notification?</string>
+    <string name="hide_text">In the next screen, turn off “Connection” only. Navette keeps working in the background, and still tells you about received files.</string>
+    <string name="hide_open">Open the setting</string>
+    <string name="hide_keep">Keep it</string>
 </resources>

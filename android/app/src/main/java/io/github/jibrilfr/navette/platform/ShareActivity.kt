@@ -36,6 +36,7 @@ import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.Failure
 import io.github.jibrilfr.navette.ui.DeviceRow
 import io.github.jibrilfr.navette.ui.Frame
+import io.github.jibrilfr.navette.ui.LinkRow
 import io.github.jibrilfr.navette.ui.LocalPalette
 import io.github.jibrilfr.navette.ui.NavetteTheme
 import io.github.jibrilfr.navette.ui.message
@@ -45,7 +46,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Sends what another app shares. A text goes to every device; for a file, the person chooses one. */
+/** Sends what another app shares. The person chooses where, unless they picked a device in the share menu. */
 class ShareActivity : ComponentActivity() {
     private val session by lazy { (application as NavetteApp).session }
     private var choices by mutableStateOf<List<Device>>(emptyList())
@@ -82,7 +83,7 @@ class ShareActivity : ComponentActivity() {
             shown.state?.network == null -> end(R.string.failure_no_network)
             devices.isEmpty() -> end(R.string.failure_no_recipient)
             chosen.isNotEmpty() -> send(chosen)
-            target == null && (files().isEmpty() || devices.size == 1) -> send(devices)
+            target == ShareTargets.ALL -> send(devices)
             else -> choices = lastFirst(devices)
         }
     }
@@ -108,8 +109,8 @@ class ShareActivity : ComponentActivity() {
                     failure.message()
                 }
             // Android then suggests first the devices that are used the most.
-            if (devices.size == 1) ShortcutManagerCompat.reportShortcutUsed(applicationContext, ids.first())
-            if (devices.size == 1 && files.isNotEmpty()) preferences().edit { putString(LAST, ids.first()) }
+            ShortcutManagerCompat.reportShortcutUsed(applicationContext, ids.singleOrNull() ?: ShareTargets.ALL)
+            if (devices.size == 1) preferences().edit { putString(LAST, ids.first()) }
             end(result)
         }
     }
@@ -165,7 +166,13 @@ class ShareActivity : ComponentActivity() {
                     CircularProgressIndicator()
                 } else {
                     Text(stringResource(R.string.send_to_which), style = MaterialTheme.typography.titleMedium)
-                    Frame { choices.forEach { device -> DeviceRow(device, { send(listOf(device)) }) } }
+                    Frame {
+                        if (choices.size > 1) {
+                            val all = choices
+                            LinkRow(stringResource(R.string.all_devices), R.drawable.ic_stat_navette, { send(all) })
+                        }
+                        choices.forEach { device -> DeviceRow(device, { send(listOf(device)) }) }
+                    }
                 }
             }
         }

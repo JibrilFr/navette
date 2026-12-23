@@ -49,13 +49,7 @@ fun SettingsScreen(
             LinkRow(
                 stringResource(R.string.hide_notification),
                 R.drawable.ic_settings,
-                {
-                    val intent =
-                        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            .putExtra(Settings.EXTRA_CHANNEL_ID, Notifications.CONNECTION)
-                    context.startActivity(intent)
-                },
+                { Notifications.openConnectionSettings(context) },
                 detail = stringResource(R.string.hide_notification_detail),
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

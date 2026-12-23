@@ -39,24 +39,23 @@ export component WayScreen inherits Page {
     title: @tr("How do your devices meet?");
     Frame {
         LinkRow {
-            text: @tr("Over the Internet");
-            detail: @tr("Works everywhere. You set up a free relay, once.");
+            text: @tr("Over the Internet and locally");
+            detail: @tr("Directly on the same network, otherwise through your relay. It is free, and set up once.");
             icon: @image-url("images/shuttle.svg");
             clicked => { Model.screen = Screen.create; }
         }
         Separator { }
         LinkRow {
-            text: @tr("On the local network only");
+            text: @tr("Locally only");
             detail: @tr("Same Wi-Fi or connection sharing. Nothing to set up.");
             icon: @image-url("images/laptop.svg");
             clicked => { Model.screen = Screen.create-local; }
         }
     }
-    Soft { text: @tr("Over the Internet, your devices still talk directly when they are on the same network."); }
 }
 
 export component CreateLocalScreen inherits Page {
-    title: @tr("On the local network only");
+    title: @tr("Locally only");
     Soft { text: @tr("Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back."); }
     name := Field {
         label: @tr("Name of this device");
@@ -92,7 +91,8 @@ export component CreateScreen inherits Page {
         is-main: false;
         clicked => { Model.open-cloudflare(); }
     }
-    relay := Field { label: @tr("3. Enter the address that Cloudflare gave you"); }
+    relay := Field { label: @tr("3. Enter the address of the relay, which ends in workers.dev"); }
+    Soft { text: @tr("On Cloudflare, open navette-relay, then the Domains tab. If the workers.dev address is off, turn it on. You can keep the copy on GitHub private."); }
     name := Field {
         label: @tr("Name of this device");
         text: Model.own-name;
