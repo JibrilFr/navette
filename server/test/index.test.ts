@@ -8,7 +8,7 @@ describe("relay", () => {
   it("answers the health check with its protocol version", async () => {
     const response = await exports.default.fetch(`${BASE}${HEALTH_PATH}`);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ service: "navette-relay", protocol: PROTOCOL_VERSION });
+    expect(await response.json()).toEqual({ service: "navette-relay", protocol: PROTOCOL_VERSION, ready: true });
   });
 
   it("answers 404 to any other path", async () => {

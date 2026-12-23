@@ -31,8 +31,10 @@ in [protocol.md](protocol.md).
 | The size of packets | Sizes are **padded**: to a power of two up to 64 KiB (at least 256 bytes), then with Padmé (at most about 12 % overhead), so a short password cannot be told from another short text |
 | IP addresses | Visible to Cloudflare, as for any website |
 
-The relay stores only packets not yet delivered (24 hours by default, up to 7 days), the encrypted device book, the
-allow list of device identifiers and the recovery public key. It logs nothing but counters.
+The relay stores the packets that are not delivered yet (24 hours by default, up to 7 days), the encrypted device book, and
+what it needs to work: the identifier of your network, the public keys of your devices and of the recovery key, the
+announcements of receive keys, and a hash of the setup code. It logs nothing. Cloudflare can restore the database for
+30 days: whoever controls your account could get deleted packets back, still encrypted.
 
 ## Keys after a theft
 
