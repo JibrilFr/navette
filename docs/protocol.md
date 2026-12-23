@@ -1,7 +1,7 @@
 # Navette protocol, version 1
 
 Status: **draft**. The cryptography (§1 to §3), the items (§5 to §7), the device book (§4) and the recovery words
-(§12.1) are implemented in [`core/`](../core/); the rest is not yet. Every implementation (core, relay) follows this
+(§12.1) are implemented in [`core/`](../core/), the relay (§8, §12.3) in [`server/`](../server/); the rest is not yet. Every implementation (core, relay) follows this
 document; when they disagree, this document wins until it is corrected.
 
 The goals and the attackers are described in [threat-model.md](threat-model.md). The reasons behind the main choices
@@ -600,7 +600,7 @@ acknowledgement after the relay retention means the item was lost.
 
 ## 8. The relay
 
-The relay is a Cloudflare Worker with one Durable Object per network. It forwards encrypted packets and stores them
+The relay is a Cloudflare Worker with one Durable Object: a relay serves one network. It forwards encrypted packets and stores them
 until delivery. It never sees a key, a content or a name.
 
 ### 8.1 Transport
@@ -611,11 +611,30 @@ Devices connect with a **WebSocket**. Every frame is a binary message holding on
 frame = [uint, any]          ; frame type, body
 ```
 
-The relay closes the connection on any invalid frame. Unknown frame types are invalid.
+The relay closes the connection on any invalid frame. Unknown frame types are invalid. The code tells why it closes:
+
+| Code | Meaning |
+|---|---|
+| 1000 | done (setup, recovery) |
+| 4000 | invalid frame |
+| 4001 | refused: wrong signature, unknown device, wrong setup code |
+| 4002 | too slow: 30 seconds to authenticate, 2 minutes to pair |
+| 4003 | replaced by a newer connection of the same device |
+| 4004 | revoked, or the relay was set up or recovered again |
+| 4005 | too many frames |
+| 4006 | pairing: the other side is not there, or left |
+
+A device checks that its connection still works by sending the **text** message `ping`; the relay answers `pong`
+without waking up, so this costs nothing. The answer can overtake the answers to earlier frames.
+
+Before the WebSocket opens, the relay answers with an HTTP status: 409 if it was never set up, 429 if there are too many
+connections from this address, 503 if it was deployed without a `SETUP_CODE` of at least 16 characters.
+`GET /v1/health` answers `{"service": "navette-relay", "protocol": 1, "ready": true}`.
 
 ### 8.2 Setup
 
-A relay is deployed with a secret `SETUP_CODE` (at least 128 bits, given by the person at deployment). Its **URL** is
+A relay is deployed with a secret `SETUP_CODE`: 128 random bits that the app generates and shows, and that the person
+pastes at deployment. Its **URL** is
 normalised as: scheme `https`, lowercase host, no port if 443, no path, query or fragment. Then
 `relay_id = H(L("relay-id") ‖ normalised URL)`. The relay computes it from the URL it is reached at; a device MUST
 always use the URL stored in the book, so that both sides compute the same value.
@@ -631,10 +650,11 @@ device → relay  : [100, {1: setup code (tstr), 2: network_id, 3: RCK public ke
 relay  → device : [3, {}]    ; or the connection closes
 ```
 
-The relay compares the code in constant time, accepts a setup **once** (any later setup fails), limits attempts per IP
+The relay compares the code in constant time, accepts a setup **once** (any later setup fails, except the very same one as long as no order followed: its answer may
+have been lost), limits attempts per IP
 address, then stores the network id, the recovery public key and the first allowed device, with order sequence 0. To
 start over after losing every device and the recovery key, the person changes `SETUP_CODE` in the Cloudflare dashboard:
-the relay then forgets everything. The relay stores the recovery key with its generation, and only §12.3 changes them.
+at the next setup with the new code, the relay forgets everything. The relay stores the recovery key with its generation, and only §12.3 changes them.
 
 ### 8.3 Authentication
 
@@ -679,15 +699,32 @@ at the relay. They then keep working on the local network, and the recovery key 
 
 ### 8.5 Packets
 
+A packet travels in **parts** of 1 MiB (the last one may be shorter), at most 128:
+
 ```text
-device → relay : [20, {1: [+ recipient device_ids], 2: packet_id (bstr .size 16), 3: bytes, 4: age (uint, ms)}]
-relay  → device: [21, {1: sender device_id, 2: packet_id, 3: bytes, 4: age (uint, ms)}]
-device → relay : [22, {1: packet_id}]       ; delivered: the relay deletes its copy for this device
-relay  → device: [23, {}]                   ; every packet that was waiting at connection has been sent
+device → relay : [20, {? 1: [+ recipient device_ids], 2: packet_id (bstr .size 16), 3: index, 4: number of parts,
+                       5: bstr, ? 6: age (uint, ms), ? 7: lifetime (uint, ms)}]   ; 1, 6 and 7 with part 0 only
+relay  → device: [24, {1: packet_id, 2: uint}]     ; how many parts are stored, from the first one
+relay  → device: [25, {1: packet_id, 2: uint}]     ; refused: 0 no allowed recipient, 1 full
+device → relay : [27, {1: packet_id}]              ; withdraw a packet from those who have not received it yet
+
+relay  → device: [21, {1: sender device_id, 2: packet_id, 3: index, 4: number of parts, 5: bstr, 6: age (uint, ms)}]
+device → relay : [26, {1: sender device_id, 2: packet_id, 3: index}]   ; send this part
+device → relay : [22, {1: sender device_id, 2: packet_id}]   ; delivered: the relay deletes its copy for this device
+relay  → device: [23, {}]                   ; every packet that was waiting at connection has been sent once
 ```
 
-`age` is how long ago the packet was created. The sender measures it with its own clock, and the relay adds the time
-the packet waited: no clock is ever compared with another one (§5.7).
+- The sender sends the parts in order. The relay stores a part only if it is the next one, and frame 24 always tells
+  where to go on: after a cut, the sender sends part 0 again and continues from there. The packet is safe on the relay
+  when frame 24 gives the number of parts.
+- The relay ignores recipients that are not on its allow list.
+- The relay sends part 0 of a complete packet as soon as it can, and the receiver asks for the others one by one, so
+  neither side holds a whole file in memory. If the packet has expired or was withdrawn, no answer comes.
+- At most 8 packets are sent and not confirmed. A device confirms a packet once it has stored or refused it. What it
+  did not confirm is sent again at its next connection.
+- `age` is how long ago the packet was created. The sender measures it with its own clock, and the relay adds the time
+  the packet waited: no clock is ever compared with another one (§5.7).
+- `lifetime` is how long the relay may keep the packet: what is left of the retention, at most 7 days.
 
 `bytes` is `enc(packet)`, padded with the rule of §5.1 (`0x80` then zeros, to `P(n)`):
 
@@ -702,11 +739,21 @@ packet = [0, sealed_item, [+ bstr]]   ; an item and its chunk ciphertexts, in or
 
 The relay also keeps, for any device that connects later:
 
-- every book entry (`[30, {1: [+ [entry_id, bstr]]}]` to store sealed or unencrypted entries, `[31, {}]` to fetch them
-  all). It keeps the last version stored by each device for each `entry_id`, so that a device cannot overwrite what
-  another one stored. The reader keeps a version, sealed or not, only if the entry it gives hashes to its `entry_id`;
-- the last 9 receive key announcements of each device (`[32, {1: [+ signed_receive_key]}]` to store, `[33, {}]` to
-  fetch them all).
+```text
+device → relay : [30, {1: [* [entry_id, bstr]]}]   ; store sealed or unencrypted book entries, at most 80 KiB each
+relay  → device: [34, {1: uint}]                   ; how many were stored, from the first one: fewer if it is full
+device → relay : [31, {}]                          ; fetch every entry
+relay  → device: [35, {1: [* [entry_id, bstr]], 2: bool}]   ; in as many frames as needed; true with the last one
+device → relay : [32, {1: [* bstr]}]               ; my receive key announcements, at most 9, instead of the last ones
+device → relay : [33, {}]
+relay  → device: [36, {1: [* [device_id, bstr]]}]  ; enc([* bstr]) of each device
+```
+
+- It keeps the last version of an entry stored by each device, so that a device cannot overwrite what another one
+  stored: the same `entry_id` can come several times. The reader keeps a version, sealed or not, only if the entry it
+  gives hashes to its `entry_id`.
+- The announcements of a device are deleted when it is revoked; the entries it stored are not, since others may need
+  them.
 
 ### 8.6 What the relay sees, retention and limits
 
@@ -715,8 +762,11 @@ The relay also keeps, for any device that connects later:
   type are inside the encrypted content.
 - Packets are kept for the retention set in the book (default **24 hours**, 1 hour to 7 days), and deleted as soon as
   every recipient has confirmed delivery.
-- The relay limits frames per device and per IP address, rejects oversized frames before reading them, and logs
-  nothing but counters.
+- The relay rejects oversized frames before reading them, and logs nothing. Its limits (§14) keep it within
+  Cloudflare's free plan.
+- It checks signatures with the runtime's Ed25519, which does not refuse every key that §1.3 refuses. This is harmless:
+  a key only gets on its list through a device that has checked it, and a device that lies only harms its own network,
+  which it can already do (§8.4).
 
 ## 9. Pairing a new device
 
@@ -753,8 +803,9 @@ The handshake MUST finish within **30 seconds** of its first message.
 Through the relay, both devices open `wss://<relay>/v1/pair`, which needs no authentication (the new device is not
 allowed yet), and the frames travel as `[40, {1: rendezvous_id, 2: bytes}]` with
 `rendezvous_id = H16(L("rendezvous") ‖ psk)`: the relay forwards them between the two sockets that used the same
-identifier, accepts **only two** sockets per identifier, forgets it after 120 seconds, and limits rendezvous per IP
-address. Directly, they travel over
+identifier, accepts **only two** sockets per identifier, closes them after 120 seconds or 16 MiB, and limits connections per IP
+address. The inviter connects first and sends a frame with empty bytes, which opens the meeting point; the relay keeps
+no message for a side that is not there. When one side leaves, the relay closes the other. Directly, they travel over
 TCP, each frame prefixed with its length as `uint16_be`.
 
 Let `h` be the Noise handshake hash at the end of the handshake.
@@ -940,7 +991,7 @@ The app uses `wss://<relay>/v1/recover`, which needs no other authentication tha
 relay  → device : [1, {1: relay_nonce (bstr .size 32), 2: current order sequence, 3: recovery generation,
                        4: network_id}]
 device → relay  : [111, {1: Sign(RCK, "relay-recover-read", enc([relay_id, relay_nonce, network_id]))}]
-relay  → device : [112, {1: [* [entry_id, bstr]]}]   ; every stored version of every book entry (§8.5)
+relay  → device : [112, {1: [* [entry_id, bstr]], 2: bool}]   ; every stored entry, in several frames as in §8.5
 device → relay  : [110, {1: uint (generation), 2: RCK public key of that generation,
                          3: [* [device_id, IK public key]],
                          4: [* [entry_id, bstr]],       ; the whole book, reset included (§8.5)
@@ -996,7 +1047,12 @@ device.
 | Item content through the relay | 100 MiB (padded size at most 112 MiB) |
 | Name of a device | 64 Unicode scalar values |
 | Devices in a network | 32 |
-| Pending packets per device on the relay | 1 000 |
+| Pending packets on the relay | 1 000 per device, 640 parts of 1 MiB for the network |
+| Book entries stored on the relay | 4 096 per device |
+| Devices on the allow list of the relay | 64 |
+| Frames per device | 1 200 per minute |
+| New connections per IP address (IPv6: per /64) | 60 per minute |
+| Frames 110 | 16 MiB |
 | Clock tolerance for items from the future | 10 minutes |
 | Invitation lifetime | 90 seconds, one handshake |
 | Pairing handshake | 30 seconds |
@@ -1005,10 +1061,7 @@ device.
 
 These are decided at the step that implements them, and this document is updated then:
 
-- the exact frame sizes and rate limits of the relay (Cloudflare's free plan, roadmap step 5);
 - the post-quantum suite `2` (when HPKE-PQ is published);
-- how a large packet or a whole book (frames 31, 110 and 112) is split into several WebSocket messages: Cloudflare limits a message to 1 MiB, so items larger
-  than that MUST be split, and the relay must keep the parts together;
 - test vectors for pairing (roadmap step 6). Those of items, receive keys and acknowledgements are in
   [`navette-v1.json`](../core/tests/vectors/navette-v1.json), those of the device book and the recovery words in
   [`navette-book-v1.json`](../core/tests/vectors/navette-book-v1.json).
