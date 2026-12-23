@@ -6,11 +6,9 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,7 +48,7 @@ fun WelcomeScreen(
     onRecover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Page(stringResource(R.string.welcome_title), null, modifier) {
+    SkyPage(stringResource(R.string.welcome_title), modifier) {
         Explanation(R.string.welcome_text)
         Frame {
             LinkRow(
@@ -95,16 +93,14 @@ fun CreateScreen(
     Page(stringResource(R.string.create_title), onBack, modifier) {
         Explanation(R.string.create_text)
         Step(R.string.create_step_code)
-        OutlinedTextField(
+        Field(
             code,
             {
                 code = it
                 kept.edit { putString("code", it) }
             },
-            Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.setup_code)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+            R.string.setup_code,
+            keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
         )
         CopyButton(code, isSecret = true)
         Step(R.string.create_step_deploy)
@@ -154,13 +150,12 @@ fun RecoverScreen(
             SecretWindow()
             Explanation(R.string.recover_text)
             AddressField(relay, { relay = it })
-            OutlinedTextField(
+            Field(
                 words,
                 { words = it },
-                Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.recovery_words)) },
+                R.string.recovery_words,
+                keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
                 minLines = 3,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
             )
             NameField(name, { name = it })
             FailureNotice(action.failure)
@@ -225,14 +220,8 @@ private fun AddressField(
     value: String,
     onChange: (String) -> Unit,
 ) {
-    OutlinedTextField(
-        value,
-        onChange,
-        Modifier.fillMaxWidth(),
-        label = { Text(stringResource(R.string.relay_address)) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
-    )
+    val keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri)
+    Field(value, onChange, R.string.relay_address, keyboard = keyboard)
 }
 
 @Composable
@@ -240,15 +229,7 @@ fun NameField(
     value: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-) {
-    OutlinedTextField(
-        value,
-        onChange,
-        modifier.fillMaxWidth(),
-        label = { Text(stringResource(R.string.device_name)) },
-        singleLine = true,
-    )
-}
+) = Field(value, onChange, R.string.device_name, modifier)
 
 /** Copies a text. A secret one is hidden in the preview of the clipboard. */
 @Composable

@@ -27,7 +27,7 @@
     <string name="headline_offline">Pas de connexion</string>
     <string name="headline_nobody">Tes appareils sont absents</string>
     <string name="headline_connected_to">Relié à %1$s</string>
-    <string name="welcome_title">Bienvenue dans Navette</string>
+    <string name="welcome_title">Bienvenue</string>
     <string name="welcome_text">Ce que tu copies sur un appareil se colle sur les autres, et tes fichiers passent de l’un à l’autre. Tout est chiffré : seuls tes appareils peuvent le lire.</string>
     <string name="welcome_create">Premier appareil</string>
     <string name="welcome_create_detail">Navette n’est encore sur aucun autre appareil</string>

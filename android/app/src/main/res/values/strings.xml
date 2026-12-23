@@ -28,7 +28,7 @@
     <string name="headline_offline">No connection</string>
     <string name="headline_nobody">Your devices are away</string>
     <string name="headline_connected_to">Connected to %1$s</string>
-    <string name="welcome_title">Welcome to Navette</string>
+    <string name="welcome_title">Welcome</string>
     <string name="welcome_text">What you copy on one device can be pasted on the others, and your files travel between them. Everything is encrypted: only your devices can read it.</string>
     <string name="welcome_create">First device</string>
     <string name="welcome_create_detail">Navette is not on any other device yet</string>

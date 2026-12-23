@@ -3,6 +3,7 @@ package io.github.jibrilfr.navette.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -98,8 +99,10 @@ private suspend fun use(
         val content = session.ask { it.exchangeContent(exchange.id) }
         val isSecret = kind is ExchangeKind.Text && kind.preview.isEmpty()
         val isCopied = Clipboard.put(context, content, isOneTime = false, isSensitive = isSecret)
-        val text = if (isCopied) R.string.copied else R.string.copy_failed
-        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        // Android shows itself what was copied since version 13.
+        val isShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val text = if (isCopied) R.string.copied.takeUnless { isShown } else R.string.copy_failed
+        if (text != null) Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     } else if (kind.location.isNotEmpty()) {
         val uri = kind.location.toUri()
         val view =

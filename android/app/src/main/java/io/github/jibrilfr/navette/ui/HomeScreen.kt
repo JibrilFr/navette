@@ -7,22 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,37 +51,23 @@ fun HomeScreen(
     rights: Rights,
     modifier: Modifier = Modifier,
 ) {
-    val palette = LocalPalette.current
     val isRemoved = Problem.REMOVED in network.problems
-    Column(
-        modifier.fillMaxSize().background(palette.background).verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Header(network, actions.onSettings)
-        Column(
-            Modifier
-                .offset(y = (-26).dp)
-                .fillMaxWidth()
-                .background(palette.background, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .padding(start = 16.dp, top = 22.dp, end = 16.dp)
-                .windowInsetsPadding(WindowInsets.navigationBars),
-            Arrangement.spacedBy(16.dp),
-            Alignment.CenterHorizontally,
-        ) {
-            Column(Modifier.widthIn(max = 560.dp), Arrangement.spacedBy(16.dp)) {
-                Problems(network, actions)
-                // One thing to do at a time.
-                if (network.problems.isEmpty()) HomeRight(rights, isLocal = network.relay == null)
-                if (!isRemoved) Devices(network, actions)
-                LinkRow(
-                    stringResource(R.string.recent_exchanges),
-                    R.drawable.ic_recent,
-                    actions.onRecent,
-                    detail = last?.awaited(),
-                )
-                if (!isRemoved) SendButtons(sent, network.devices.size > 1, actions)
-            }
+    SkyPage(headline(network), modifier, {
+        IconButton(actions.onSettings, Modifier.size(48.dp)) {
+            Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), tint = Color.White)
         }
+    }) {
+        Problems(network, actions)
+        // One thing to do at a time.
+        if (network.problems.isEmpty()) HomeRight(rights, isLocal = network.relay == null)
+        if (!isRemoved) Devices(network, actions)
+        LinkRow(
+            stringResource(R.string.recent_exchanges),
+            R.drawable.ic_recent,
+            actions.onRecent,
+            detail = last?.awaited(),
+        )
+        if (!isRemoved) SendButtons(sent, network.devices.size > 1, actions)
     }
 }
 
@@ -136,35 +112,6 @@ private fun SendButtons(
         isMain = false,
         isEnabled = canSend,
     )
-}
-
-@Composable
-private fun Header(
-    network: Network,
-    onSettings: () -> Unit,
-) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 268.dp)) {
-        Sky(Modifier.matchParentSize())
-        Column(Modifier.statusBarsPadding().padding(start = 24.dp, end = 8.dp, bottom = 46.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.app_name),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                IconButton(onSettings, Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), tint = Color.White)
-                }
-            }
-            Spacer(Modifier.heightIn(min = 70.dp))
-            Text(
-                headline(network),
-                Modifier.widthIn(max = 230.dp).semantics { heading() },
-                Color.White,
-                style = MaterialTheme.typography.headlineLarge,
-            )
-        }
-    }
 }
 
 @Composable

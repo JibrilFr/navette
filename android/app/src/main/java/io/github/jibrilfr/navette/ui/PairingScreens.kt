@@ -15,11 +15,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -187,22 +187,18 @@ fun JoinScreen(
                 })
             }
         }
-        OutlinedTextField(
+        Field(
             code,
             { code = it },
-            Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.code_field)) },
-            singleLine = true,
-            keyboardOptions =
+            R.string.code_field,
+            keyboard =
                 KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, KeyboardType.Ascii),
         )
-        OutlinedTextField(
+        Field(
             relay,
             { relay = it },
-            Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.relay_if_far)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+            R.string.relay_if_far,
+            keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
         )
         FailureNotice(action.failure)
         MainButton(
@@ -242,6 +238,9 @@ private fun PairingSteps(
     onDone: () -> Unit,
 ) {
     val answer = rememberAction()
+    // They stay in sight until the other device answers too: the person may still be comparing.
+    var icons by remember { mutableStateOf(ByteArray(0)) }
+    if (pairing is Pairing.Comparing) SideEffect { icons = pairing.icons }
     when (pairing) {
         Pairing.None, Pairing.Opening, is Pairing.Showing, is Pairing.ShowingCode -> {
             Waiting(R.string.connecting)
@@ -259,6 +258,7 @@ private fun PairingSteps(
         }
 
         Pairing.Finishing -> {
+            if (icons.isNotEmpty()) CheckIcons(icons)
             Waiting(R.string.confirm_on_other)
         }
 
@@ -280,7 +280,7 @@ private fun Waiting(
     @androidx.annotation.StringRes text: Int,
 ) {
     Column(Modifier.fillMaxWidth().padding(32.dp), Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
-        CircularProgressIndicator()
+        CircularProgressIndicator(color = LocalPalette.current.accent)
         Explanation(text)
     }
 }
