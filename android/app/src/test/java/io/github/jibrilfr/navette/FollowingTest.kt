@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FollowingTest {
@@ -16,6 +18,14 @@ class FollowingTest {
     fun `it is followed until it arrives, and each state is told once`() {
         val states = flowOf(waiting, waiting, stored, sending, Delivery.Arrived, Delivery.Unknown)
         assertEquals(listOf(waiting, stored, sending, Delivery.Arrived), runBlocking { states.untilOver().toList() })
+    }
+
+    @Test
+    fun `an app that starts does not say yet that a device is away`() {
+        assertFalse(waiting.canBeTold(isStarting = true))
+        assertTrue(waiting.canBeTold(isStarting = false))
+        assertTrue(Delivery.Arrived.canBeTold(isStarting = true))
+        assertFalse(sending.canBeTold(isStarting = false))
     }
 
     @Test

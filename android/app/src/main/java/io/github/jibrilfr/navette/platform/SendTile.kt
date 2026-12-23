@@ -16,8 +16,8 @@ class SendTile : TileService() {
         val isConnected = (application as NavetteApp).session.isConnected
         qsTile?.apply {
             state = if (isConnected) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            label = getString(R.string.send_clipboard)
-            subtitle = getString(if (isConnected) R.string.connected else R.string.not_connected)
+            label = application.getString(R.string.send_clipboard)
+            subtitle = application.getString(if (isConnected) R.string.connected else R.string.not_connected)
             updateTile()
         }
     }
