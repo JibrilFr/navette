@@ -14,6 +14,7 @@ mod names;
 mod network;
 mod notify;
 mod outgoing;
+mod passages;
 mod phone;
 mod picture;
 mod print;

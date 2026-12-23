@@ -1,5 +1,6 @@
 //! Gives the state of the core to the window. Everything here runs in the thread of the window.
 
+use crate::passages::Passages;
 use crate::ui::{self, LinkStep, MainWindow, Model, PairingStep, Problem, Screen, Sharing, Texts};
 use crate::{integration, names, sent, trial};
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
@@ -111,6 +112,7 @@ fn show_network(window: &MainWindow, model: &Model<'_>, network: &Network) {
         .set_out(out.iter().find(|problem| **problem == Problem::Removed).or(out.first()).copied().unwrap_or_default());
     model.set_problems(problems.as_slice().into());
     model.set_sharing(sharing(&network.devices));
+    show_linked(model, &devices);
     let current = model.get_device().id;
     if let Some(device) = devices.iter().find(|device| device.id == current) {
         model.set_device(device.clone());
@@ -119,6 +121,20 @@ fn show_network(window: &MainWindow, model: &Model<'_>, network: &Network) {
     }
     if let Some(devices) = update(&model.get_devices(), devices, |device| device.id.clone()) {
         model.set_devices(devices);
+    }
+}
+
+/// Remembers which device was just added, to show both of them.
+fn show_linked(model: &Model<'_>, devices: &[ui::Device]) {
+    let known: Vec<_> = model.get_devices().iter().map(|device| device.id).collect();
+    let mut new: Vec<_> = devices.iter().filter(|device| !device.is_this && !known.contains(&device.id)).collect();
+    // To join a network, any of its devices was near.
+    new.sort_by_key(|device| !device.is_connected);
+    if let Some(new) = new.first() {
+        model.set_new_device((*new).clone());
+    }
+    if let Some(this) = devices.iter().find(|device| device.is_this) {
+        model.set_this_device(this.clone());
     }
 }
 
@@ -202,6 +218,20 @@ fn qr_image(code: &str) -> Image {
         *pixel = Rgb8Pixel::new(light, light, light);
     }
     Image::from_rgb8(pixels)
+}
+
+/// Tells the shuttle what just went from one device to another.
+pub(crate) fn passages(window: &MainWindow, passages: &Passages) {
+    let model = window.global::<Model>();
+    if passages.has_moved {
+        model.set_passages(model.get_passages().wrapping_add(1));
+    } else if passages.is_waiting {
+        model.set_departures(model.get_departures().wrapping_add(1));
+    }
+    if let Some(newest) = &passages.newest {
+        model.set_newest(newest.into());
+        model.set_arrivals(model.get_arrivals().wrapping_add(1));
+    }
 }
 
 pub(crate) fn history(window: &MainWindow, exchanges: &[Exchange]) {

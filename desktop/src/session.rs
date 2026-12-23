@@ -6,7 +6,7 @@ use crate::outgoing::Outgoing;
 use crate::secrets::DpapiStore;
 use crate::toast::{self, Board};
 use crate::ui::{MainWindow, Model, Problem, Screen};
-use crate::{clipboard, phone, show};
+use crate::{clipboard, passages, phone, show};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{App, Config, Exchange, IncomingFile, Platform, ReceivedCopy, ReceivedMessage, State};
 use navette_client::engine::Clock;
@@ -212,12 +212,14 @@ impl Session {
         let same_day = shown.as_ref().filter(|shown| shown.day == day);
         let has_new_state = same_day.is_none_or(|shown| shown.state != state);
         let has_new_history = same_day.is_none_or(|shown| shown.history != history);
+        let passages = shown.as_ref().map_or_default(|shown| passages::between(&shown.history, &history));
         *shown = Some(Shown { state: state.clone(), history: history.clone(), day });
         self.on_window(move |window| {
             if has_new_state {
                 show::state(window, &state);
             }
             if has_new_history {
+                show::passages(window, &passages);
                 show::history(window, &history);
             }
         });

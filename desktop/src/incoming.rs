@@ -1,9 +1,10 @@
 //! What is copied here, what arrives, and what was exchanged.
 
 use crate::clipboard::{self, Clip, Privacy, TripleCopy};
+use crate::passages::Passages;
 use crate::session::Session;
 use crate::ui::Problem;
-use crate::{downloads, integration, notify};
+use crate::{downloads, integration, notify, show};
 use navette_client::app::{ExchangeContent, ExchangeKind, IncomingFile, ReceivedCopy};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,6 +23,10 @@ impl Session {
             (false, true) => Privacy::Private,
             (false, false) => Privacy::None,
         };
+        if one_time {
+            // It is not in the recent exchanges, but the shuttle brought it.
+            self.on_window(|window| show::passages(window, &Passages { has_moved: true, ..Passages::default() }));
+        }
         if place_for_a_while(&content, privacy).is_err() {
             notify::tell(self, |texts| (texts.invoke_not_copied(), None));
         } else if integration::choice(integration::NOTIFIES_COPIES) {

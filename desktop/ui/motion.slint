@@ -1,0 +1,51 @@
+// How things move. When the person turned off the animations of Windows, Slint makes every change at once: nothing here
+// may only be said by a movement.
+import { Model } from "model.slint";
+
+// Goes once from 0 to 1 each time `asked` changes, then rests at 0. What is asked meanwhile does not start it again.
+export component Once inherits Rectangle {
+    in property <int> asked;
+    in property <duration> time: 900ms;
+    out property <float> share: root.course - Math.floor(root.course);
+    property <int> count;
+    property <float> course: root.count;
+    animate course { duration: root.time; }
+    changed asked => { if (root.course == root.count) { root.count += 1; } }
+    width: 0px;
+    height: 0px;
+}
+
+// A screen comes from the side it is on: the right for what is deeper, the left for what is before.
+export component Entering inherits Rectangle {
+    // How far it is from the first screen.
+    in property <int> depth: 1;
+    property <int> side;
+    property <float> share: 0;
+    animate share { duration: 220ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    init => {
+        root.side = Model.depth < 0 || root.depth == Model.depth ? 0 : root.depth > Model.depth ? 1 : -1;
+        Model.depth = root.depth;
+        root.share = 1;
+    }
+    Rectangle {
+        x: (1 - root.share) * 16px * root.side;
+        width: root.width;
+        opacity: root.share;
+        @children
+    }
+}
+
+// Opens in height, instead of pushing the rest at once.
+export component Opening inherits Rectangle {
+    property <float> share: 0;
+    animate share { duration: 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    init => { root.share = 1; }
+    height: inner.preferred-height * root.share;
+    opacity: root.share;
+    clip: root.share < 1;
+    inner := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
+        @children
+    }
+}

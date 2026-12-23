@@ -48,7 +48,11 @@ export component MainWindow inherits Window {
     HorizontalLayout {
         Sky {
             width: 300px;
-            is-flying: Model.connected-count > 0;
+            power: !Model.has-network || Model.out != Problem.none ? 0
+                : Model.connected-count > 0 ? 1
+                : Model.link == LinkStep.connecting || Model.link == LinkStep.waiting || Model.devices.length < 2 ? 0 : 0.35;
+            is-connecting: Model.has-network && Model.link == LinkStep.connecting && Model.connected-count == 0;
+            is-waiting-for-drop: root.is-dropping && Model.has-network;
             headline: root.headline;
         }
         Rectangle {
@@ -77,13 +81,18 @@ export component MainWindow inherits Window {
     }
 
     // While files are dragged over the window.
-    if root.is-dropping && Model.has-network: Rectangle {
-        background: Theme.background.transparentize(0.12);
+    property <float> veil: root.is-dropping && Model.has-network ? 1 : 0;
+    animate veil { duration: root.is-dropping ? 140ms : 100ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    if root.veil > 0: Rectangle {
+        x: 300px;
+        width: root.width - self.x;
+        background: Theme.background;
+        // It hides the screen first, then it speaks: two texts are never over each other.
+        opacity: Math.min(1, 2 * root.veil);
         Rectangle {
-            x: 24px;
-            y: 24px;
-            width: parent.width - 48px;
-            height: parent.height - 48px;
+            property <float> size: 0.97 + 0.03 * root.veil;
+            width: (parent.width - 48px) * self.size;
+            height: (parent.height - 48px) * self.size;
             border-radius: 28px;
             border-width: 3px;
             border-color: Theme.action;
@@ -92,6 +101,7 @@ export component MainWindow inherits Window {
                 color: Theme.ink;
                 font-size: 28px;
                 font-weight: 600;
+                opacity: Math.max(0, 2 * root.veil - 1);
             }
         }
     }

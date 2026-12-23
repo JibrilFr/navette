@@ -1,11 +1,12 @@
 // What Navette says to the person: a problem, a question, how far something went.
 import { Theme } from "theme.slint";
 import { Icon, IconButton, Label, MainButton, Name, Pair, Silent, SilentSoft, SmallButton, Soft } from "components.slint";
-import { DeliveryStep, Model, NotSent, Problem, Sending } from "model.slint";
+import { DeliveryStep, Model, Problem, Sending } from "model.slint";
+import { Opening } from "motion.slint";
 import { Texts } from "texts.slint";
 
 // A message that stands out.
-export component Notice inherits Rectangle {
+export component Notice inherits Opening {
     in property <string> text;
     in property <bool> is-problem: true;
     border-radius: 16px;
@@ -92,7 +93,7 @@ export component Confirmed inherits FocusScope {
 }
 
 // The network does not want this device anymore.
-export component OutCard inherits Rectangle {
+export component OutCard inherits Opening {
     property <bool> is-joining;
     property <bool> is-leaving;
     border-radius: 22px;
@@ -145,8 +146,18 @@ export component OutCard inherits Rectangle {
     }
 }
 
+// What is over appears at once, but softly.
+component Mark inherits Icon {
+    property <float> share: 0;
+    animate share { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    init => { root.share = 1; }
+    width: 20px * (0.4 + 0.6 * root.share);
+    height: self.width;
+    opacity: root.share;
+}
+
 // How far something that was just sent went.
-export component SendingRow inherits Rectangle {
+export component SendingRow inherits Opening {
     in property <Sending> sending;
     property <DeliveryStep> step: sending.delivery.step;
     property <bool> is-problem: step == DeliveryStep.missed || step == DeliveryStep.refused;
@@ -163,15 +174,19 @@ export component SendingRow inherits Rectangle {
         padding-left: 14px;
         padding-right: 10px;
         spacing: 12px;
-        VerticalLayout {
-            alignment: center;
-            Icon {
-                source: root.step == DeliveryStep.arrived ? @image-url("images/check.svg")
-                    : root.is-problem ? @image-url("images/close.svg")
-                    : root.step == DeliveryStep.sending ? @image-url("images/send.svg") : @image-url("images/recent.svg");
-                width: 20px;
-                height: 20px;
-                colorize: root.step == DeliveryStep.arrived ? Theme.connected : root.is-problem ? Theme.problem : Theme.soft;
+        Rectangle {
+            width: 20px;
+            if root.step == DeliveryStep.arrived: Mark {
+                source: @image-url("images/check.svg");
+                colorize: Theme.connected;
+            }
+            if root.is-problem: Mark {
+                source: @image-url("images/close.svg");
+                colorize: Theme.problem;
+            }
+            if root.step != DeliveryStep.arrived && !root.is-problem: Mark {
+                source: root.step == DeliveryStep.sending ? @image-url("images/send.svg") : @image-url("images/recent.svg");
+                colorize: Theme.soft;
             }
         }
         VerticalLayout {
@@ -208,7 +223,7 @@ export component SendingRow inherits Rectangle {
 }
 
 // The files that did not leave.
-export component NotSentCard inherits Rectangle {
+export component NotSentCard inherits Opening {
     border-radius: 16px;
     background: Theme.hollow;
     HorizontalLayout {

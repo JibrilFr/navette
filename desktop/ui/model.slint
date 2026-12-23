@@ -72,6 +72,8 @@ export struct NotSent {
 
 export global Model {
     in-out property <Screen> screen: home;
+    // How far the screen that is shown is from the first one.
+    in-out property <int> depth: -1;
     in property <bool> is-ready;
     in property <bool> has-network;
     in property <bool> is-broken;
@@ -88,6 +90,12 @@ export global Model {
     in property <Problem> out: none;
     in property <Sharing> sharing;
     in property <[Exchange]> exchanges;
+    // Each one is one more when something went from one device to another, waits for a device, or arrived here.
+    in property <int> passages;
+    in property <int> departures;
+    in property <int> arrivals;
+    // The last exchange that arrived here.
+    in property <string> newest;
     in-out property <Device> device;
     // The phone that rings to be found, and the one that may not ring.
     in-out property <string> ringing-device;
@@ -97,6 +105,9 @@ export global Model {
     in property <Problem> pairing-problem;
     in property <string> code;
     in property <image> qr;
+    // The devices that were just linked.
+    in property <Device> this-device;
+    in property <Device> new-device;
     // Positions in the list of CheckIcons.
     in property <[int]> icons;
 

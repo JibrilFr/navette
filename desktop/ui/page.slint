@@ -3,10 +3,11 @@ import { Theme } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { IconButton, Label, MainButton } from "components.slint";
 import { Notice } from "messages.slint";
+import { Entering } from "motion.slint";
 import { Problem } from "model.slint";
 import { Texts } from "texts.slint";
 
-export component Page inherits Rectangle {
+export component Page inherits Entering {
     in property <string> title;
     in property <bool> has-back: true;
     // The main button and what went wrong stay in sight under what scrolls. Enter presses the button.

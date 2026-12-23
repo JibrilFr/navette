@@ -326,13 +326,14 @@ export component SwitchRow inherits Clickable {
                 background: root.is-on ? Theme.action : Theme.hollow;
                 border-width: root.is-on ? 0px : 2px;
                 border-color: Theme.soft;
+                animate background, border-width { duration: 160ms; easing: ease-out; }
                 Rectangle {
                     x: root.is-on ? parent.width - 22px : 5px;
                     width: root.is-on ? 18px : 14px;
                     height: self.width;
                     border-radius: self.width / 2;
                     background: root.is-on ? Theme.on-action : Theme.soft;
-                    animate x, width { duration: 160ms; easing: ease-out; }
+                    animate x, width, background { duration: 160ms; easing: ease-out; }
                 }
             }
         }

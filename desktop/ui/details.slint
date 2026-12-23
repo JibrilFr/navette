@@ -4,7 +4,7 @@ import { Field, Frame, IconButton, Label, LinkRow, MainButton, Separator, SmallB
 import { Confirmed, Notice } from "messages.slint";
 import { Page } from "page.slint";
 import { DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model } from "model.slint";
-import { Kinds } from "home.slint";
+import { Kinds } from "kinds.slint";
 import { Texts } from "texts.slint";
 
 export component DeviceScreen inherits Page {
@@ -71,7 +71,7 @@ export component DeviceScreen inherits Page {
     }
 }
 
-component ExchangeRow inherits HorizontalLayout {
+component ExchangeRow inherits Rectangle {
     in property <Exchange> exchange;
     property <DeliveryStep> step: exchange.delivery.step;
     property <bool> is-problem: step == DeliveryStep.missed || step == DeliveryStep.refused;
@@ -79,38 +79,45 @@ component ExchangeRow inherits HorizontalLayout {
     property <bool> is-over: step == DeliveryStep.arrived || step == DeliveryStep.replaced || step == DeliveryStep.cancelled;
     property <string> subject: exchange.kind == ExchangeKind.secret ? @tr("Hidden text")
         : exchange.kind == ExchangeKind.image ? @tr("Image") : exchange.name-start;
-    LinkRow {
-        horizontal-stretch: 1;
-        has-arrow: false;
-        is-boxed: true;
-        text: root.subject;
-        text-end: exchange.name-end;
-        detail: (!exchange.is-sent ? @tr("From {}", exchange.device)
-            : exchange.device == "" ? @tr("To your devices") : @tr("To {}", exchange.device)) + "  ·  " + exchange.time
-            + (root.is-over ? "  ·  " + Texts.delivery(exchange.delivery) : "");
-        state: root.is-over ? "" : Texts.delivery(exchange.delivery);
-        state-color: root.is-problem ? Theme.problem : Theme.soft;
-        icon: exchange.kind == ExchangeKind.file ? @image-url("images/file.svg")
-            : exchange.kind == ExchangeKind.image ? @image-url("images/image.svg") : @image-url("images/copy.svg");
-        is-enabled: exchange.kind != ExchangeKind.file || !exchange.is-sent;
-        clicked => { Model.use-exchange(exchange.id); }
-    }
-    if exchange.delivery.can-resend: VerticalLayout {
-        alignment: center;
-        padding-right: 4px;
-        SmallButton {
-            text: Texts.resend();
-            label: Texts.resend() + ", " + root.subject + exchange.name-end;
-            clicked => { Model.resend(exchange.id); }
+    // The last one that arrived lights up, once.
+    property <float> faded: 0;
+    animate faded { duration: 900ms; }
+    init => { root.faded = 1; }
+    background: exchange.id == Model.newest ? Theme.glow.with-alpha(0.35 * (1 - root.faded)) : transparent;
+    HorizontalLayout {
+        LinkRow {
+            horizontal-stretch: 1;
+            has-arrow: false;
+            is-boxed: true;
+            text: root.subject;
+            text-end: exchange.name-end;
+            detail: (!exchange.is-sent ? @tr("From {}", exchange.device)
+                : exchange.device == "" ? @tr("To your devices") : @tr("To {}", exchange.device)) + "  ·  " + exchange.time
+                + (root.is-over ? "  ·  " + Texts.delivery(exchange.delivery) : "");
+            state: root.is-over ? "" : Texts.delivery(exchange.delivery);
+            state-color: root.is-problem ? Theme.problem : Theme.soft;
+            icon: exchange.kind == ExchangeKind.file ? @image-url("images/file.svg")
+                : exchange.kind == ExchangeKind.image ? @image-url("images/image.svg") : @image-url("images/copy.svg");
+            is-enabled: exchange.kind != ExchangeKind.file || !exchange.is-sent;
+            clicked => { Model.use-exchange(exchange.id); }
         }
-    }
-    VerticalLayout {
-        alignment: center;
-        padding-right: 12px;
-        IconButton {
-            label: @tr("Forget {}", root.subject + exchange.name-end);
-            icon: @image-url("images/close.svg");
-            clicked => { Model.forget(exchange.id); }
+        if exchange.delivery.can-resend: VerticalLayout {
+            alignment: center;
+            padding-right: 4px;
+            SmallButton {
+                text: Texts.resend();
+                label: Texts.resend() + ", " + root.subject + exchange.name-end;
+                clicked => { Model.resend(exchange.id); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            padding-right: 12px;
+            IconButton {
+                label: @tr("Forget {}", root.subject + exchange.name-end);
+                icon: @image-url("images/close.svg");
+                clicked => { Model.forget(exchange.id); }
+            }
         }
     }
 }

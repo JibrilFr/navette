@@ -3,9 +3,10 @@ import { CheckRow, Clickable, Field, Frame, Label, LinkRow, MainButton, Separato
 import { Notice } from "messages.slint";
 import { Page } from "page.slint";
 import { Model, Screen } from "model.slint";
-import { Kinds } from "home.slint";
+import { Kinds } from "kinds.slint";
 
 export component WelcomeScreen inherits Page {
+    depth: 0;
     title: @tr("Welcome to Navette");
     has-back: false;
     Soft {
@@ -55,6 +56,7 @@ export component WayScreen inherits Page {
 }
 
 export component CreateLocalScreen inherits Page {
+    depth: 2;
     title: @tr("Locally only");
     action: @tr("Start");
     can-act: name.text != "" && !Model.is-busy;
@@ -72,6 +74,7 @@ export component CreateLocalScreen inherits Page {
 }
 
 export component CreateScreen inherits Page {
+    depth: 2;
     title: @tr("Your relay");
     action: Model.is-busy ? @tr("Connecting…") : @tr("Connect");
     can-act: relay.text != "" && name.text != "" && code.text != "" && !Model.is-busy;
@@ -122,6 +125,7 @@ component MenuRow inherits Clickable {
 }
 
 export component WordsScreen inherits Page {
+    depth: 2;
     title: @tr("Your recovery words");
     has-back: false;
     action: @tr("Next");

@@ -3,6 +3,7 @@ import { Field, Frame, Label, MainButton, Soft } from "components.slint";
 import { Page } from "page.slint";
 import { Model, PairingStep, Problem } from "model.slint";
 import { CheckIcons } from "check-icons.slint";
+import { Linked } from "linked.slint";
 
 // What is the same on both devices.
 component Steps inherits VerticalLayout {
@@ -25,7 +26,11 @@ component Steps inherits VerticalLayout {
     if Model.pairing == PairingStep.finishing: Soft { text: @tr("Confirm on the other device too."); }
     if Model.pairing == PairingStep.done: VerticalLayout {
         spacing: 16px;
-        Label { text: @tr("Your devices are linked."); }
+        Linked { }
+        Label {
+            text: @tr("Your devices are linked.");
+            horizontal-alignment: center;
+        }
         MainButton {
             text: @tr("Finish");
             clicked => { Model.close-pairing(); }
@@ -35,6 +40,7 @@ component Steps inherits VerticalLayout {
 
 export component InviteScreen inherits Page {
     property <bool> is-by-code;
+    depth: 3;
     title: @tr("Add a device");
     action: Model.pairing == PairingStep.failed ? @tr("Try again") : "";
     problem: Model.pairing == PairingStep.failed ? Model.pairing-problem : Problem.none;

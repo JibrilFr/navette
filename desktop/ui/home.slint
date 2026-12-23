@@ -1,40 +1,22 @@
 import { Theme } from "theme.slint";
 import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Pair, Separator, Silent, Soft } from "components.slint";
 import { Notice, NotSentCard, OutCard, SendingRow } from "messages.slint";
-import { Device, DeviceKind, LinkStep, Model, Problem, Screen, Sharing } from "model.slint";
+import { Kinds } from "kinds.slint";
+import { LinkStep, Model, Problem, Screen, Sharing } from "model.slint";
+import { Entering, Once } from "motion.slint";
 import { Texts } from "texts.slint";
 import { ScrollView } from "std-widgets.slint";
-
-export global Kinds {
-    public pure function icon(kind: DeviceKind) -> image {
-        if (kind == DeviceKind.phone) { return @image-url("images/phone.svg"); }
-        if (kind == DeviceKind.tablet) { return @image-url("images/tablet.svg"); }
-        if (kind == DeviceKind.laptop) { return @image-url("images/laptop.svg"); }
-        if (kind == DeviceKind.desktop) { return @image-url("images/desktop.svg"); }
-        return @image-url("images/device.svg");
-    }
-    public pure function name(device: Device) -> string {
-        return device.name == "" ? @tr("Unnamed device") : device.name;
-    }
-    public pure function state(device: Device) -> string {
-        if (device.is-this) { return @tr("This device"); }
-        if (device.is-connected) {
-            return device.receives-copies && device.sends-copies ? @tr("Connected")
-                : device.receives-copies || device.sends-copies ? @tr("Connected, clipboard partly shared")
-                : @tr("Connected, clipboard not shared");
-        }
-        if (!device.receives-copies && !device.sends-copies) { return @tr("Clipboard not shared"); }
-        if (!device.receives-copies || !device.sends-copies) { return @tr("Clipboard partly shared"); }
-        return device.seen == "" ? @tr("Not connected") : @tr("Last seen: {}", device.seen);
-    }
-}
 
 component SmallLink inherits Clickable {
     in property <string> text;
     in property <image> icon;
+    // It lights up once when it changes.
+    in property <int> news;
     label: text;
     height: 40px;
     border-radius: 12px;
+    background: Theme.glow.with-alpha(0.5 * Math.sin(light.share * 180deg));
+    light := Once { asked: root.news; }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 12px;
@@ -56,7 +38,8 @@ component SmallLink inherits Clickable {
     }
 }
 
-export component HomeScreen inherits Rectangle {
+export component HomeScreen inherits Entering {
+    depth: 0;
     property <bool> is-removed: Model.out == Problem.removed;
     property <bool> can-send: Model.devices.length > 1 && !root.is-removed;
 
@@ -164,6 +147,7 @@ export component HomeScreen inherits Rectangle {
             SmallLink {
                 text: @tr("Recent exchanges");
                 icon: @image-url("images/recent.svg");
+                news: Model.arrivals;
                 clicked => {
                     Model.problem = Problem.none;
                     Model.screen = Screen.history;
