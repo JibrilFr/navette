@@ -312,17 +312,18 @@ impl Hello {
 
     /// Checks that it is an active device. Returns `false` if it is not one in the book: the two books must then be
     /// synchronised, and nothing else may be exchanged before this returns `true`. That is also true of a device that
-    /// was removed: it may bring a change that this one does not know, such as a conflict.
+    /// was removed: it may bring a change that this one does not know, such as a conflict. If the book has its keys, they
+    /// are checked in all cases.
     ///
     /// # Errors
     /// If it is not what it claims to be: the connection must be closed.
     pub fn verify(&self, book: &Book) -> Result<bool> {
-        let Some(device) = book.state().active_device(self.device) else { return Ok(false) };
+        let Some(device) = book.state().record(self.device) else { return Ok(false) };
         if *device.local() != self.remote {
             return Err(Error::WrongDevice);
         }
         device.identity().verify(Context::LanHello, &self.signed, &self.signature)?;
-        Ok(true)
+        Ok(book.state().active_device(self.device).is_some())
     }
 }
 
@@ -553,6 +554,9 @@ mod tests {
         let (_, stranger) = network();
         let hello = one.hello(&thief, &stranger);
         assert!(two.read_hello(&hello, book.network_id()).is_err(), "another network");
+        // Nor for one that was removed.
+        book.append(Signer::Device(&keys), Operation::Remove(other.device_id()), 2).unwrap();
+        assert!(greet(&mut one, &mut two, &other, &book).verify(&book).is_err());
     }
 
     #[test]

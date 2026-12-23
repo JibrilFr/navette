@@ -2,16 +2,18 @@
 
 use super::{Connector, RelayError, Socket};
 use crate::Result;
-use crate::lan::{connect, own_addresses, read_message, write_message};
+use crate::lan::{Counts, Permit, connect, own_addresses, read_message, write_message};
 use navette_core::device::{DeviceKeys, DeviceRecord};
 use navette_core::invitation::{Invitation, Rendezvous};
 use navette_core::pairing::{CheckWords, Inviter, InviterReady, Joined, Joiner, JoinerReady};
 use navette_core::relay_frame::{self, FromRelay};
 use navette_core::relay_url::RelayUrl;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 /// The relay closes a pairing after this time.
@@ -121,11 +123,18 @@ impl Place {
                 let meeting_point = invitation.rendezvous_id();
                 let wait = async {
                     let mut callers = JoinSet::new();
+                    let (room, counts) = (Arc::new(Semaphore::new(MAX_CALLERS)), Counts::default());
                     loop {
                         tokio::select! {
                             caller = listener.accept(), if callers.len() < MAX_CALLERS => {
-                                let (stream, _) = caller?;
-                                callers.spawn(tokio::time::timeout(FIRST_WORD, first_word(stream, meeting_point)));
+                                let (stream, address) = caller?;
+                                let Ok(any) = Arc::clone(&room).try_acquire_owned() else { continue };
+                                // One device cannot take all the places.
+                                let Some(permit) = Permit::new(any, address.ip(), &counts) else { continue };
+                                callers.spawn(tokio::time::timeout(FIRST_WORD, async move {
+                                    let _permit = permit;
+                                    first_word(stream, meeting_point).await
+                                }));
                             }
                             // Only who scanned the code knows the meeting point: the others do not end the invitation.
                             Some(caller) = callers.join_next() => if let Ok(Ok(Some((stream, message)))) = caller {

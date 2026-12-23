@@ -83,6 +83,13 @@ impl Packet {
         Ok(bytes)
     }
 
+    /// Whether these bytes, which [`Self::encode`] made, are about the device book.
+    #[must_use]
+    pub fn is_about_book(padded: &[u8]) -> bool {
+        // An array of two, then the kind.
+        matches!(padded, [0x82, 2..=4, ..])
+    }
+
     /// Reads a packet that is not an item. Nothing in it is verified.
     ///
     /// # Errors

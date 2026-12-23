@@ -202,6 +202,39 @@ fn devices_that_removed_each_other_are_in_conflict_whatever_the_order() {
 }
 
 #[test]
+fn a_conflict_is_known_even_with_many_other_packets_waiting() {
+    let mut world = local_world(3);
+    world.unlink(0);
+    world.unlink(1);
+    let (clock, ids) = (world.clock(), [0, 1, 2].map(|number: usize| world.devices[number].id));
+    for number in 0..200 {
+        // A later version may have small packets of its own.
+        let packet = Packet::Announcements(Vec::new()).encode().unwrap();
+        let id = [number; 16];
+        let content = Content::Small(packet);
+        world.engine(1).outbox.add(id, vec![ids[2]], content, 24 * HOUR, clock);
+    }
+    change(&mut world, 0, Operation::Remove(ids[1]));
+    change(&mut world, 1, Operation::Remove(ids[0]));
+    for number in [0, 1] {
+        assert!(world.link(2, number));
+        world.run();
+    }
+    assert_eq!(world.engine(2).membership().book().state().conflicts().len(), 2);
+}
+
+#[test]
+fn a_device_removed_long_ago_is_refused() {
+    let mut world = local_world(3);
+    world.unlink(2);
+    let removed = world.devices[2].id;
+    change(&mut world, 0, Operation::Remove(removed));
+    world.run();
+    world.wait(8 * 24 * HOUR);
+    assert!(!world.link(2, 1));
+}
+
+#[test]
 fn a_copy_is_placed_even_if_the_link_is_lost_just_after() {
     for cut in 0..25 {
         let mut world = local_world(2);

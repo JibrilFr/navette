@@ -355,7 +355,9 @@ impl<H: Host> Synchronisation<H> {
             LanEvent::Opened(link, hello) => {
                 let device = link.device;
                 // A connection that is not used must not close the one that works.
-                if self.engine.can_link(&hello) && lan.accepts(&link, self.engine.membership().keys().device_id()) {
+                if self.engine.can_link(&hello, clock)
+                    && lan.accepts(&link, self.engine.membership().keys().device_id())
+                {
                     match self.engine.link_opened(hello, clock) {
                         Ok(()) => lan.opened(link),
                         Err(error) => self.link_failed(device, error),

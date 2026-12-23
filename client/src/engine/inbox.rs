@@ -251,8 +251,10 @@ impl Inbox {
         if self.packets.keys().filter(is_same_link).count() >= max_count {
             return Ok(Start::TooMany);
         }
-        // Its content is written next to it once it is verified.
-        let needed = length.saturating_mul(2).saturating_add(FREE_SPACE);
+        // Its content is written next to it once it is verified. Small packets make room rather than take it: they say
+        // what was received or removed.
+        let kept = if length > super::MAX_SMALL { FREE_SPACE } else { 0 };
+        let needed = length.saturating_mul(2).saturating_add(kept);
         if fs4::available_space(&self.incoming).is_ok_and(|available| available < needed) {
             return Ok(Start::NoSpace);
         }

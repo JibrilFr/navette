@@ -71,7 +71,7 @@ impl Engine {
             Ok(true) | Err(Error::Core(_)) => {}
             Err(Error::Io(_)) if key.route == Route::Local => {
                 self.inbox.remove(key);
-                self.no_space(key.sender, key.packet);
+                self.no_space(key.sender, key.packet, 0);
                 return Ok(());
             }
             // The disk or the protected storage failed: the relay keeps the packet for the next connection.

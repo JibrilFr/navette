@@ -146,6 +146,16 @@ impl Book {
         self.graph.nodes().iter().map(|node| &node.entry)
     }
 
+    /// When another device, or the recovery key, last removed this one, according to its clock.
+    #[must_use]
+    pub fn removed_at(&self, device: DeviceId) -> Option<u64> {
+        let removals = self.entries().filter(|entry| {
+            matches!(entry.operation(), Operation::Remove(target) if *target == device)
+                && entry.author() != Author::Device(device)
+        });
+        removals.map(Entry::created_at).max()
+    }
+
     /// Returns an entry of the book.
     #[must_use]
     pub fn entry(&self, id: EntryId) -> Option<&Entry> {

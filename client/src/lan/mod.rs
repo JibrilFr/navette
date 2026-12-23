@@ -62,7 +62,6 @@ pub(crate) enum LanEvent {
 struct Service {
     addresses: Vec<SocketAddr>,
     call_at: Instant,
-    failures: u32,
     is_calling: bool,
     /// The other device had the time to call first.
     has_waited: bool,
@@ -110,6 +109,8 @@ pub(crate) struct Lan {
     services: BTreeMap<String, Service>,
     names: Names,
     links: BTreeMap<DeviceId, Handle>,
+    /// How many calls failed in a row, and when to call again. A device can have several names.
+    failures: BTreeMap<DeviceId, (u32, Instant)>,
     keep_alive: Duration,
     next_link: u64,
 }
@@ -135,6 +136,7 @@ impl Lan {
             services,
             names: Names::default(),
             links,
+            failures: BTreeMap::new(),
             keep_alive,
             next_link: 1 << 32,
         }
@@ -192,6 +194,8 @@ impl Lan {
                 service.call_at = Instant::now() + Duration::from_secs(30);
                 continue;
             };
+            let (failures, again_at) = self.failures.get(&device).copied().unwrap_or((0, service.call_at));
+            service.call_at = service.call_at.max(again_at);
             if own > device && !service.has_waited {
                 service.has_waited = true;
                 service.call_at = service.call_at.max(Instant::now() + POLITENESS);
@@ -201,9 +205,9 @@ impl Lan {
             }
             service.is_calling = true;
             called.insert(device);
-            let growing = FIRST_RETRY.saturating_mul(2_u32.saturating_pow(service.failures)).min(LAST_RETRY);
-            service.failures = service.failures.saturating_add(1);
+            let growing = FIRST_RETRY.saturating_mul(2_u32.saturating_pow(failures)).min(LAST_RETRY);
             service.call_at = Instant::now() + growing;
+            self.failures.insert(device, (failures.saturating_add(1), service.call_at));
             self.next_link += 1;
             let call =
                 link::call(service.addresses.clone(), position, self.next_link, self.sender.clone(), self.keep_alive);
@@ -237,7 +241,6 @@ impl Lan {
         let service = self.services.entry(name).or_insert_with(|| Service {
             addresses: Vec::new(),
             call_at: now,
-            failures: 0,
             is_calling: false,
             has_waited: false,
         });
@@ -281,9 +284,7 @@ impl Lan {
     pub(crate) fn close(&mut self, device: DeviceId) {
         let handle = self.links.remove(&device);
         if handle.is_some_and(|handle| handle.opened.elapsed() >= STABLE_AFTER) {
-            for service in self.services.values_mut() {
-                service.failures = 0;
-            }
+            self.failures.remove(&device);
         }
     }
 
@@ -294,17 +295,17 @@ impl Lan {
 }
 
 /// How many handshakes each address has now.
-type Counts = Arc<Mutex<BTreeMap<IpAddr, usize>>>;
+pub(crate) type Counts = Arc<Mutex<BTreeMap<IpAddr, usize>>>;
 
 /// Lets one handshake happen.
-struct Permit {
+pub(crate) struct Permit {
     _any: OwnedSemaphorePermit,
     address: IpAddr,
     counts: Counts,
 }
 
 impl Permit {
-    fn new(any: OwnedSemaphorePermit, address: IpAddr, counts: &Counts) -> Option<Self> {
+    pub(crate) fn new(any: OwnedSemaphorePermit, address: IpAddr, counts: &Counts) -> Option<Self> {
         let mut all = counts.lock().unwrap_or_else(PoisonError::into_inner);
         let count = all.entry(address).or_default();
         if *count >= MAX_HANDSHAKES_PER_ADDRESS {

@@ -119,6 +119,8 @@ pub enum Event {
     RelayFull,
     /// The disk has no room for something that another device sends.
     NoSpace,
+    /// The disk has room again.
+    SpaceAgain,
 }
 
 impl std::fmt::Debug for Output {
@@ -146,6 +148,7 @@ impl std::fmt::Debug for Event {
             Self::WrongGeneration => f.write_str("WrongGeneration"),
             Self::RelayFull => f.write_str("RelayFull"),
             Self::NoSpace => f.write_str("NoSpace"),
+            Self::SpaceAgain => f.write_str("SpaceAgain"),
         }
     }
 }
@@ -188,6 +191,8 @@ pub struct Engine {
     synchronisations: u64,
     heads: KnownHeads,
     candidate: Option<Candidate>,
+    /// The shortest packet that the disk had no room for.
+    refused_len: Option<u64>,
     /// When the clipboard last changed, on the steady clock.
     clipboard_at: i128,
     /// When to replace a stale group secret, if nobody else did.
@@ -221,6 +226,7 @@ impl Engine {
             synchronisations: 0,
             heads: KnownHeads::default(),
             candidate: None,
+            refused_len: None,
             clipboard_at: i128::MIN,
             renew_at: None,
             output: VecDeque::new(),

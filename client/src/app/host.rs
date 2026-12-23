@@ -49,6 +49,9 @@ impl Host for AppHost {
             Event::WrongGeneration => self.inner.add_problem(Problem::WrongRecoveryKey),
             Event::RelayFull => self.inner.add_problem(Problem::RelayFull),
             Event::NoSpace => self.inner.add_problem(Problem::Storage),
+            Event::SpaceAgain => {
+                self.inner.update_network(|network| network.problems.retain(|problem| *problem != Problem::Storage));
+            }
             Event::Stored(_) | Event::Delivered { .. } => {}
         }
     }

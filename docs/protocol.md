@@ -407,8 +407,8 @@ among its ancestors". A thief, or anyone who still has the keys of a device remo
 entry that pretends to be older than its removal. Against a removal by the person, this only creates a conflict. But a
 thief that was in the network **before** the device that added the others can cancel these additions, and so make honest
 devices unrelated. For this reason, a device MUST NOT accept entries directly from a device that is removed in its own
-state, the relay refuses them (§8.4), and the apps advise a reset (§12.2) after a theft: it forgets everything that came
-before.
+state, except on a direct connection during the 7 days that follow the removal (§10.3), the relay refuses them (§8.4),
+and the apps advise a reset (§12.2) after a theft: it forgets everything that came before.
 
 **What this means for a thief.** A thief with an unlocked device can at worst make its own removal **undecided**, by
 removing your devices "in parallel". The devices involved are then paused and receive nothing. Any device of yours that
@@ -439,7 +439,7 @@ SHOULD publish a `new group secret` entry, wrapped for every active device and f
 (without it, the entry has no effect in such a network). If several are published, the last applied one wins, and the
 rule above says whether another is needed. Devices use only the group secret of the state, never one from an entry that
 is not applied. A removed or paused device cannot open later secrets, so it can neither read new book entries nor
-recognise the others on the local network.
+find the others on the local network for more than the time given in §10.2.
 
 The secret of the genesis entry is never wrapped for the recovery key. In a network with a recovery key, the first
 device therefore MUST publish a `new group secret` right after the genesis entry, before storing anything on the relay.
@@ -949,9 +949,12 @@ Each side sends `[network_id, device_id, book_head, Sign(IK, "lan-hello", h ‖ 
 handshake hash. If the other side's static key is not yet the `LK` of a device of its book (it was added through
 another device, and this one has not seen the entry yet), it first synchronises the book over this channel (§4.7):
 only devices that hold a group secret can get this far. The same goes for a device that was removed or
-paused: without a relay, this may be the only way to learn that two devices removed each other (§4.5). Then each side MUST check that the other's static key is
+paused: without a relay, this may be the only way to learn that two devices removed each other (§4.5). A device that was removed
+more than 7 days ago, according to the entry that removed it, is refused. If the book has the keys of a device that is not
+active, its static key and its signature are checked first. Then each side MUST check that the other's static key is
 the `LK` of an **active** device of its book, and the signature with that device's `IK`; otherwise it closes the
-connection. At most 2 devices that are not active may be connected at the same time.
+connection. At most 2 devices that the book does not know, and 2 that are removed or paused, may be connected at the
+same time.
 
 ### 10.4 Exchange
 

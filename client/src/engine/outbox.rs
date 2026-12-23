@@ -78,6 +78,8 @@ pub(super) struct Packet {
 /// What goes first on a direct connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Rank {
+    /// The others may only make sense after it.
+    Book,
     Small,
     Copy,
     File,
@@ -85,7 +87,8 @@ pub(super) enum Rank {
 
 impl Packet {
     fn rank(&self) -> Rank {
-        match self.content {
+        match &self.content {
+            Content::Small(bytes) if navette_core::packet::Packet::is_about_book(bytes) => Rank::Book,
             Content::Small(_) => Rank::Small,
             Content::Item { is_clipboard: true, .. } => Rank::Copy,
             Content::Item { .. } => Rank::File,
@@ -437,7 +440,7 @@ impl Outbox {
                 && !(is_taken && packet.asked.contains(&device) && position(packet.body) == 0)
         };
         let left = |packet: &Packet| match packet.rank() {
-            Rank::Small => 0,
+            Rank::Book | Rank::Small => 0,
             Rank::Copy | Rank::File => packet.length().saturating_sub(position(packet.body)),
         };
         let packets = self.packets.iter().filter(is_leaving);
