@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long a one-time copy stays on the clipboard.
 const ONE_TIME_LIFE: Duration = Duration::from_secs(120);
@@ -45,7 +45,7 @@ impl Session {
         }
     }
 
-    /// During the pause, a one-time copy only goes on the clipboard if the person asks for it.
+    /// During the pause, a one-time copy only goes on the clipboard if the person asks for it, and soon.
     fn offer(self: &Arc<Self>, device: String, content: ExchangeContent) {
         let session = Arc::clone(self);
         self.on_window(move |window| {
@@ -57,9 +57,19 @@ impl Session {
                 ..Toast::default()
             };
             let (weak, tag) = (Arc::downgrade(&session), session.board.new_tag());
+            let offered = Instant::now();
             session.board.show((Group::Own, &tag, ""), &toast, move |pressed| {
-                if let Some(session) = weak.upgrade().filter(|_| pressed.argument == COPY) {
+                // Windows can still have it for a moment once it was removed.
+                let is_valid = offered.elapsed() < ONE_TIME_LIFE;
+                if let Some(session) = weak.upgrade().filter(|_| is_valid && pressed.argument == COPY) {
                     session.copy_code(&content);
+                }
+            });
+            let weak = Arc::downgrade(&session);
+            thread::spawn(move || {
+                thread::sleep(ONE_TIME_LIFE);
+                if let Some(session) = weak.upgrade() {
+                    session.board.remove(&tag);
                 }
             });
         });
@@ -167,10 +177,12 @@ impl Session {
     }
 
     /// Copies a code that a notification contains: it stays on this computer, and not for long.
-    pub(crate) fn copy_code(&self, code: &ExchangeContent) {
+    pub(crate) fn copy_code(self: &Arc<Self>, code: &ExchangeContent) {
         if place_for_a_while(code, Privacy::OneTime).is_ok() {
             // Without a network, there is nothing to tell.
             let _ = self.app().map(App::clipboard_changed);
+        } else {
+            notify::tell(self, |texts| (texts.invoke_not_copied(), None));
         }
     }
 
