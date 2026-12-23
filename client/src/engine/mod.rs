@@ -141,6 +141,15 @@ pub enum Event {
         /// The device.
         device: DeviceId,
     },
+    /// The device will never get the item: it was removed, or this one was.
+    Lost {
+        /// The item.
+        item: ItemId,
+        /// The device.
+        device: DeviceId,
+    },
+    /// An answer to a notification did not arrive in time, or could not be sent.
+    ReplyLost,
     /// The item could not be sent in time.
     Failed(ItemId),
     /// The relay had the item, but at least one device did not come for it in time.
@@ -182,6 +191,8 @@ impl std::fmt::Debug for Event {
             Self::Stored(item) => write!(f, "Stored({item:?})"),
             Self::Delivered { item, device, is_kept } => write!(f, "Delivered({item:?}, {device:?}, {is_kept})"),
             Self::Refused { item, device } => write!(f, "Refused({item:?}, {device:?})"),
+            Self::Lost { item, device } => write!(f, "Lost({item:?}, {device:?})"),
+            Self::ReplyLost => f.write_str("ReplyLost"),
             Self::Failed(item) => write!(f, "Failed({item:?})"),
             Self::Expired(item) => write!(f, "Expired({item:?})"),
             Self::Missed(item) => write!(f, "Missed({item:?})"),
@@ -234,8 +245,11 @@ pub struct Engine {
     candidate: Option<Candidate>,
     /// The shortest packet that the disk had no room for.
     refused_len: Option<u64>,
-    /// The last messages sent.
+    /// The last messages sent, and the last answers to notifications.
     messages: VecDeque<ItemId>,
+    replies: VecDeque<ItemId>,
+    /// It has stopped what must stop when this device is removed.
+    was_removed: bool,
     /// When the clipboard last changed, on the steady clock.
     clipboard_at: i128,
     /// When to replace a stale group secret, if nobody else did.
@@ -261,8 +275,11 @@ impl Engine {
         let outbox = Outbox::load(storage, directory.join("outgoing"))?;
         let inbox = Inbox::load(storage, directory.join("incoming"), directory.join("received"))?;
         let orders = Orders::load(storage)?;
+        let replies = outbox.replies().collect();
         let mut engine = Self {
             membership,
+            replies,
+            was_removed: false,
             outbox,
             inbox,
             orders,
@@ -340,10 +357,24 @@ impl Engine {
     }
 
     fn event(&mut self, event: Event) {
-        if let Event::Stored(item) | Event::Delivered { item, .. } | Event::Failed(item) | Event::Expired(item) = &event
-            && self.messages.contains(item)
-        {
+        let item = match &event {
+            Event::Stored(item)
+            | Event::Failed(item)
+            | Event::Expired(item)
+            | Event::Missed(item)
+            | Event::Delivered { item, .. }
+            | Event::Refused { item, .. }
+            | Event::Lost { item, .. } => Some(item),
+            _ => None,
+        };
+        if item.is_some_and(|item| self.messages.contains(item)) {
             return;
+        }
+        let is_lost = !matches!(event, Event::Stored(_) | Event::Delivered { .. });
+        if let Some(position) = self.replies.iter().position(|reply| is_lost && Some(reply) == item) {
+            // It is told once.
+            self.replies.remove(position);
+            return self.output.push_back(Output::Event(Event::ReplyLost));
         }
         self.output.push_back(Output::Event(event));
     }
@@ -369,6 +400,9 @@ impl Engine {
             self.send_packet(&Packet::Announcements(announcements), &self.others(), SHORT_LIFETIME, clock)?;
         }
         self.inbox.forget_stalled(clock);
+        for key in self.inbox.wanted_again(clock) {
+            self.send(relay_frame::request_part(key.sender, key.packet, 0));
+        }
         self.open_waiting(clock)?;
         self.settle(clock)?;
         self.flush(clock)

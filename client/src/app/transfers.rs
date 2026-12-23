@@ -94,6 +94,10 @@ pub(super) struct Preparing {
 }
 
 impl Preparing {
+    pub(super) fn cancel(&self) {
+        self.is_cancelled.store(true, Ordering::Relaxed);
+    }
+
     fn transfer(&self) -> Transfer {
         Transfer {
             id: self.id.clone(),
@@ -170,8 +174,16 @@ impl Inner {
                 }
                 (id, device, name)
             } else {
+                let id = hex(item.as_bytes());
+                // It can come both ways.
+                if let Some(same) = shown.iter_mut().find(|transfer| transfer.id == id) {
+                    if done > same.done {
+                        (same.done, same.length) = (done, length);
+                    }
+                    continue;
+                }
                 let name = super::host::safe_name(name.as_deref().unwrap_or_default());
-                (hex(item.as_bytes()), device.map_or_else(String::new, |device| self.name_of(device)), name)
+                (id, device.map_or_else(String::new, |device| self.name_of(device)), name)
             };
             let (id, device, name) = transfer;
             shown.push(Transfer { id, is_sent, device, name, stage: TransferStage::Moving, done, length, speed: 0 });
@@ -204,7 +216,7 @@ impl App {
     pub fn cancel(&self, id: &str) -> Result<()> {
         let shared = self.inner.shared();
         if let Some(preparing) = shared.preparing.iter().find(|preparing| preparing.id == id) {
-            preparing.is_cancelled.store(true, Ordering::Relaxed);
+            preparing.cancel();
             return Ok(());
         }
         let items = shared.history.sending(id).map_or_else(Vec::new, Sending::awaited);

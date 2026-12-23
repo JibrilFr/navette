@@ -6,7 +6,7 @@ use navette_core::lan::Frame;
 const CATCH_UP: u64 = 10_000;
 
 /// A network without a relay, whose devices all met once.
-fn local_world(count: usize) -> World {
+pub(super) fn local_world(count: usize) -> World {
     let mut world = World::local(count);
     link_all(&mut world);
     for device in &mut world.devices {
@@ -104,52 +104,6 @@ fn a_change_travels_from_device_to_device() {
 }
 
 #[test]
-fn a_removed_device_is_disconnected() {
-    let mut world = local_world(3);
-    let removed = world.devices[2].id;
-    change(&mut world, 0, Operation::Remove(removed));
-    world.wait(RENEWAL_DELAY);
-    assert!(!world.is_linked(0, 2) && !world.is_linked(1, 2) && world.is_linked(0, 1));
-    // The others still know its old secret, but they only listen to what it says of the book.
-    assert!(world.link(0, 2));
-    copy(&mut world, 0, "secret");
-    world.run();
-    world.wait(15_000);
-    assert!(!world.is_linked(0, 2));
-    assert_eq!((world.pasted(1), world.pasted(2)), (vec!["secret".to_owned()], vec![]));
-}
-
-#[test]
-fn a_removed_device_learns_it_and_nothing_else() {
-    let mut world = local_world(3);
-    world.unlink(2);
-    let (kept, removed) = (world.devices[1].id, world.devices[2].id);
-    change(&mut world, 0, Operation::Rename(kept, "before".to_owned()));
-    change(&mut world, 0, Operation::Remove(removed));
-    world.wait(RENEWAL_DELAY);
-    change(&mut world, 0, Operation::Rename(kept, "after".to_owned()));
-    world.run();
-    copy(&mut world, 2, "still there");
-    assert!(world.engine(2).awaited(ItemId([0; 16])).is_empty() && !world.engine(2).is_removed());
-
-    // Another device than the one that removed it tells it.
-    assert!(world.link(1, 2));
-    world.run();
-    assert!(world.engine(2).is_removed() && world.engine(2).connected_devices().is_empty());
-    let state = world.engine(2).membership().book().state().clone();
-    assert_eq!(state.active_device(kept).and_then(|device| device.name()), Some("before"));
-    assert_eq!((world.pasted(0), world.pasted(1)), (vec![], vec![]));
-    // It does not send anything anymore, and does not come back.
-    let clock = world.clock();
-    assert_eq!(world.engine(2).clipboard_recipients(), []);
-    assert!(world.engine(2).send_to(&TEXT, Source::Bytes(b"a"), &[kept], clock).is_err());
-    world.unlink(2);
-    assert!(!world.link(1, 2));
-    world.restart(2);
-    assert!(world.engine(2).is_removed());
-}
-
-#[test]
 fn both_ways_deliver_once() {
     let mut world = world(3);
     assert!(world.link(0, 1));
@@ -242,7 +196,7 @@ fn a_conflict_is_known_even_with_many_other_packets_waiting() {
         // A later version may have small packets of its own.
         let packet = Packet::Announcements(Vec::new()).encode().unwrap();
         let id = [number; 16];
-        let content = Content::Small(packet);
+        let content = Content::Small { bytes: packet, is_direct: false };
         world.engine(1).outbox.add(id, vec![ids[2]], content, 24 * HOUR, clock);
     }
     change(&mut world, 0, Operation::Remove(ids[1]));
@@ -252,17 +206,6 @@ fn a_conflict_is_known_even_with_many_other_packets_waiting() {
         world.run();
     }
     assert_eq!(world.engine(2).membership().book().state().conflicts().len(), 2);
-}
-
-#[test]
-fn a_device_removed_long_ago_is_refused() {
-    let mut world = local_world(3);
-    world.unlink(2);
-    let removed = world.devices[2].id;
-    change(&mut world, 0, Operation::Remove(removed));
-    world.run();
-    world.wait(8 * 24 * HOUR);
-    assert!(!world.link(2, 1));
 }
 
 #[test]
@@ -281,29 +224,6 @@ fn a_copy_is_placed_even_if_the_link_is_lost_just_after() {
         world.wait(CATCH_UP);
         assert_eq!([first, world.pasted(1)].concat(), ["hello"], "cut after {cut}");
     }
-}
-
-#[test]
-fn a_removed_device_cannot_fill_the_inbox() {
-    let mut world = local_world(3);
-    let removed = world.devices[2].id;
-    change(&mut world, 0, Operation::Remove(removed));
-    world.wait(RENEWAL_DELAY);
-    assert!(world.link(2, 0));
-    let (clock, good) = (world.clock(), world.devices[1].id);
-    let start = |number| Frame::Start { packet: [number; 16], age: 0, length: 1_000 };
-    let mut postponed = 0;
-    for number in 0..100 {
-        world.engine(0).link_received(removed, start(number), clock).unwrap();
-    }
-    while let Some(frame) = world.engine(0).link_next(removed, clock).unwrap() {
-        postponed += usize::from(matches!(Frame::decode(&frame), Ok(Some(Frame::Postponed(_)))));
-    }
-    assert_eq!(postponed, 84);
-    world.engine(0).link_received(good, start(200), clock).unwrap();
-    world.run();
-    let from_good = world.engine(0).link_next(good, clock).unwrap();
-    assert_eq!(from_good, None, "it is taken");
 }
 
 #[test]

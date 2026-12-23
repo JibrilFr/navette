@@ -4,28 +4,66 @@ use super::inbox::Waiting;
 use super::links::CATCH_UP_TIME;
 use super::{
     AcceptedItem, AckOutcome, BOOK_WAIT, Clock, Engine, Event, HOUR, Key, MAX_SMALL_ITEM, Output, Route,
-    SHORT_LIFETIME, inbox, packets, relay_frame,
+    SHORT_LIFETIME, inbox, packets, relay_frame, to_u64,
 };
 use crate::{Error, Result};
 use navette_core::book::Entry;
 use navette_core::id::DeviceId;
 use navette_core::packet::{Packet, is_item};
-use navette_core::relay_frame::Part;
+use navette_core::relay_frame::{PART_LEN, Part};
 use std::fs::{self, File};
 use std::io::Read as _;
 
 impl Engine {
     pub(super) fn receive_part(&mut self, part: &Part, clock: Clock) -> Result<()> {
         let key = Key { sender: part.sender, packet: part.packet_id, route: Route::Relay };
-        match self.inbox.part(part, clock)? {
+        let next = match self.inbox.part(part, clock) {
+            Err(Error::Io(_)) if inbox::is_large(part.count) => inbox::Next::NoSpace(0),
+            Err(error) => {
+                // The file is not known to be right anymore: the relay sends it all again at the next connection.
+                self.inbox.remove(key);
+                return Err(error);
+            }
+            Ok(next) => next,
+        };
+        match next {
             inbox::Next::Request(index) => {
-                self.describe(key, clock);
-                self.send(relay_frame::request_part(key.sender, key.packet, index));
+                if part.index == 0 {
+                    self.has_space(part.count.saturating_mul(to_u64(PART_LEN)));
+                }
+                if self.describe(key, clock) {
+                    self.send(relay_frame::request_part(key.sender, key.packet, index));
+                }
             }
             inbox::Next::Complete => self.open_packet(key, false, clock)?,
             inbox::Next::Drop => self.say_received(key),
+            inbox::Next::NoSpace(length) => self.cannot_store(key, part.count, length, clock)?,
             inbox::Next::Wait => {}
         }
+        Ok(())
+    }
+
+    /// The disk has no room for a large packet of the relay. It is asked for again later, but the relay sends nothing
+    /// else while too many packets wait: the next ones are refused.
+    fn cannot_store(&mut self, key: Key, count: u64, length: u64, clock: Clock) -> Result<()> {
+        if self.inbox.ask_later(key, count, clock) {
+            self.inbox.remove(key);
+            self.no_space(key, length);
+            return Ok(());
+        }
+        if !self.describe(key, clock) {
+            return Ok(());
+        }
+        self.no_space(key, length);
+        let coming: Vec<_> = self.inbox.coming().map(|(key, item, ..)| (key, item.item_id())).collect();
+        if let Some((_, item)) = coming.iter().find(|(other, _)| *other == key)
+            && coming.iter().filter(|(_, other)| other == item).count() == 1
+        {
+            return self.refuse(*item, clock);
+        }
+        // It also comes through another way, or it is not a file: its sender sees that nothing confirms it.
+        self.inbox.remove(key);
+        self.say_received(key);
         Ok(())
     }
 
@@ -58,16 +96,21 @@ impl Engine {
             Ok(true) | Err(Error::Core(_)) => {}
             Err(Error::Io(_)) if key.route == Route::Local => {
                 self.inbox.remove(key);
-                self.no_space(key.sender, key.packet, 0);
+                self.no_space(key, 0);
                 return Ok(());
             }
-            // The disk or the protected storage failed: the relay keeps the packet for the next connection.
+            // The disk or the protected storage failed: the relay keeps the packet for the next connection. A large one
+            // must not come again and again.
             Err(error) => {
+                if let Some(count) = self.inbox.large_count(key) {
+                    return self.cannot_store(key, count, 0, clock);
+                }
                 self.inbox.remove(key);
                 return Err(error);
             }
         }
         self.inbox.remove(key);
+        self.inbox.has_taken(key);
         self.outbox.save(self.membership.storage())?;
         self.say_received(key);
         self.flush(clock)
@@ -110,6 +153,10 @@ impl Engine {
             return Ok(false);
         }
         self.heads.insert(head);
+        if self.is_removed() {
+            // Its sender does not know it yet.
+            return Ok(true);
+        }
         self.open_item(key, length, clock)
     }
 
@@ -180,7 +227,10 @@ impl Engine {
                     self.fetch_book();
                 }
                 if self.membership.book().state().is_removed(sender) {
-                    return self.tell_removal(sender, &heads, clock);
+                    return self.tell_removal(sender, sender, &heads, clock);
+                }
+                if self.is_removed() {
+                    return self.tell_removal(sender, self.own_id(), &heads, clock);
                 }
                 let is_member = self.others().contains(&sender) || self.links.contains_key(&sender);
                 if is_member { self.send_entries_after(&heads, &[sender], clock) } else { Ok(()) }

@@ -64,6 +64,8 @@ pub(super) struct World {
     pub(super) is_full: bool,
     /// The relay takes nothing for this device.
     pub(super) skipped: Option<DeviceId>,
+    /// Everything that the relay was given.
+    seen: Vec<Vec<u8>>,
 }
 
 pub(super) struct Device {
@@ -146,6 +148,7 @@ impl World {
             fails: BTreeSet::new(),
             is_full: false,
             skipped: None,
+            seen: Vec::new(),
         }
     }
 
@@ -429,6 +432,7 @@ impl World {
     }
 
     fn receive(&mut self, number: usize, bytes: &[u8]) {
+        self.seen.push(bytes.to_vec());
         let device = self.devices[number].id;
         let mut reader = Reader::new(bytes);
         reader.array_of(2).unwrap();
@@ -635,6 +639,25 @@ impl World {
                 )
             })
             .collect()
+    }
+
+    /// Whether the relay could read this.
+    pub(super) fn has_seen(&self, text: &str) -> bool {
+        self.seen.iter().any(|frame| frame.windows(text.len()).any(|bytes| bytes == text.as_bytes()))
+    }
+
+    /// The parts of the first packet that waits for this device, as the relay sends them, after one that makes no sense.
+    pub(super) fn parts_after_nonsense(&self, number: usize) -> Vec<Vec<u8>> {
+        let id = self.devices[number].id;
+        let packet = self.relay.packets.iter().find(|packet| packet.recipients.contains(&id)).unwrap();
+        let part = |(index, bytes): (usize, &[u8])| {
+            frame(21, 6, |writer| {
+                writer.uint(1).bytes(packet.sender.as_bytes()).uint(2).bytes(&packet.id).uint(3).uint(to_u64(index));
+                writer.uint(4).uint(packet.count).uint(5).bytes(bytes).uint(6).uint(0);
+            })
+        };
+        let parts = packet.parts.iter().map(Vec::as_slice).enumerate();
+        [(0, &b"x"[..])].into_iter().chain(parts).map(part).collect()
     }
 
     pub(super) fn is_allowed(&self, number: usize) -> bool {

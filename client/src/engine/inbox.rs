@@ -29,12 +29,20 @@ pub(super) const MAX_FROM_STRANGER: usize = 16;
 const FREE_SPACE: u64 = 64 * 1024 * 1024;
 /// A packet whose parts stop coming is forgotten after this time.
 const STALLED_AFTER: u64 = 3_600_000;
+/// Without another part for this long, a file does not seem to come anymore.
+const STILL_AFTER: u64 = 60_000;
 /// The start of a packet is kept from this length when a direct connection is lost, so that it can go on later.
 const KEPT_FROM: u64 = 1024 * 1024;
 /// How long it is kept. The sender does not keep the packet longer.
 const KEPT_FOR: Duration = Duration::from_hours(24);
+
 /// How many of them are kept.
 const MAX_KEPT: usize = 16;
+/// How long to wait before asking the relay again for a large packet that could not be stored: twice as long each time.
+const ASK_AFTER: u64 = 10 * 60_000;
+const MAX_DOUBLINGS: u32 = 5;
+/// How many of them. The relay sends nothing else while eight packets wait.
+const MAX_REFUSED: usize = 4;
 
 /// How a packet comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -96,7 +104,7 @@ struct Incoming {
     last_part: u64,
     /// It is complete, but the book has to be synchronised first.
     waiting: Option<Waiting>,
-    /// It is complete, and this item is being opened apart.
+    /// It is complete, and this item is being opened apart, from this packet or from another one that came first.
     opening: Option<ItemId>,
     /// Its start came from an earlier connection.
     is_resumed: bool,
@@ -148,8 +156,22 @@ pub(super) enum Next {
     Complete,
     /// The packet makes no sense: confirm it, so that it does not come again.
     Drop,
+    /// The disk has no room for a packet of this length: it is asked for later.
+    NoSpace(u64),
     /// Nothing.
     Wait,
+}
+
+/// A packet of the relay that could not be stored.
+#[derive(Debug)]
+struct Refused {
+    /// What it takes on the disk.
+    needed: u64,
+    /// When to ask for it again.
+    ask_at: u64,
+    times: u32,
+    /// It was asked for since, and did not come yet.
+    is_asked: bool,
 }
 
 #[derive(Debug)]
@@ -159,6 +181,7 @@ pub(super) struct Inbox {
     packets: BTreeMap<Key, Incoming>,
     /// The packets whose start is kept, since a direct connection was lost.
     kept: BTreeSet<Key>,
+    refused: BTreeMap<Key, Refused>,
     files: Vec<ReceivedFile>,
 }
 
@@ -166,7 +189,8 @@ impl Inbox {
     pub(super) fn load(storage: &Storage, incoming: PathBuf, received: PathBuf) -> Result<Self> {
         fs::create_dir_all(&received)?;
         fs::create_dir_all(&incoming)?;
-        let mut inbox = Self { incoming, received, packets: BTreeMap::new(), kept: BTreeSet::new(), files: Vec::new() };
+        let (packets, kept, refused) = (BTreeMap::new(), BTreeSet::new(), BTreeMap::new());
+        let mut inbox = Self { incoming, received, packets, kept, refused, files: Vec::new() };
         inbox.find_kept()?;
         if let Some(stored) = storage.read(RECEIVED)? {
             let mut reader = Reader::new(&stored);
@@ -257,6 +281,9 @@ impl Inbox {
     /// Stores a part.
     pub(super) fn part(&mut self, part: &Part, clock: Clock) -> Result<Next> {
         let key = Key { sender: part.sender, packet: part.packet_id, route: Route::Relay };
+        if self.packets.get(&key).is_some_and(|known| known.opening.is_some()) {
+            return Ok(Next::Wait);
+        }
         let is_last = part.index.checked_add(1) == Some(part.count);
         let is_right_length =
             if is_last { (1..=PART_LEN).contains(&part.bytes.len()) } else { part.bytes.len() == PART_LEN };
@@ -267,8 +294,7 @@ impl Inbox {
         if part.index == 0 {
             if let Some(known) = self.packets.get(&key).filter(|known| known.count == part.count) {
                 // After a cut, it goes on from where it was.
-                let is_complete = known.waiting.is_some() || known.opening.is_some();
-                return Ok(if is_complete { Next::Wait } else { Next::Request(known.received) });
+                return Ok(if known.waiting.is_some() { Next::Wait } else { Next::Request(known.received) });
             }
             if self.packets.keys().filter(|key| key.route == Route::Relay).count() >= MAX_INCOMING {
                 return Ok(Next::Wait);
@@ -280,16 +306,71 @@ impl Inbox {
             return Ok(Next::Wait);
         }
         let mut file = if received == 0 { File::create(path)? } else { OpenOptions::new().append(true).open(path)? };
-        if let Err(error) = file.write_all(&part.bytes) {
-            // The file is not known to be right anymore: the relay sends it all again at the next connection.
-            drop(file);
-            self.remove(key);
-            return Err(error.into());
-        }
+        file.write_all(&part.bytes)?;
         let packet = self.packets.entry(key).or_insert_with(|| Incoming::new(part.count, 0, None, part.age, clock));
         packet.received += 1;
         packet.last_part = clock.steady;
-        Ok(if packet.received == packet.count { Next::Complete } else { Next::Request(packet.received) })
+        let next = if packet.received == packet.count { Next::Complete } else { Next::Request(packet.received) };
+        let length = part.count.saturating_mul(to_u64(PART_LEN));
+        let is_refused = part.index == 0 && is_large(part.count) && !self.has_room(needed(length), None);
+        Ok(if is_refused { Next::NoSpace(length) } else { next })
+    }
+
+    /// How many parts a packet of the relay has, if it is large.
+    pub(super) fn large_count(&self, key: Key) -> Option<u64> {
+        let packet = self.packets.get(&key).filter(|_| key.route == Route::Relay)?;
+        is_large(packet.count).then_some(packet.count)
+    }
+
+    /// Asks the relay again later for a large packet that could not be stored. Returns false if too many of them wait.
+    pub(super) fn ask_later(&mut self, key: Key, count: u64, clock: Clock) -> bool {
+        if self.refused.len() >= MAX_REFUSED && !self.refused.contains_key(&key) {
+            return false;
+        }
+        let needed = needed(count.saturating_mul(to_u64(PART_LEN)));
+        let refused = self.refused.entry(key).or_insert(Refused { needed, ask_at: 0, times: 0, is_asked: false });
+        let wait = ASK_AFTER.saturating_mul(2_u64.saturating_pow(refused.times.min(MAX_DOUBLINGS)));
+        refused.times = refused.times.saturating_add(1);
+        refused.is_asked = false;
+        refused.ask_at = clock.steady.saturating_add(wait);
+        true
+    }
+
+    /// The packets to ask the relay for again now, since the disk has room for them.
+    pub(super) fn wanted_again(&mut self, clock: Clock) -> Vec<Key> {
+        let mut wanted = Vec::new();
+        // Those that did not come although they were asked for are not at the relay anymore, or are coming.
+        self.refused.retain(|_, refused| !refused.is_asked || refused.ask_at > clock.steady);
+        let due = self.refused.values().filter(|refused| refused.ask_at <= clock.steady);
+        let Some(needed) = due.map(|refused| refused.needed).min() else { return wanted };
+        self.has_room(needed, None);
+        let available = fs4::available_space(&self.incoming).unwrap_or(u64::MAX);
+        for (key, refused) in self.refused.iter_mut().filter(|(_, refused)| refused.ask_at <= clock.steady) {
+            refused.ask_at = clock.steady.saturating_add(ASK_AFTER);
+            refused.is_asked = refused.needed <= available;
+            if refused.is_asked {
+                wanted.push(*key);
+            }
+        }
+        wanted
+    }
+
+    /// The packet does not have to come again.
+    pub(super) fn has_taken(&mut self, key: Key) {
+        self.refused.remove(&key);
+    }
+
+    /// Whether the disk has this many bytes. If not, the starts that were kept make room, except this one.
+    fn has_room(&mut self, needed: u64, spared: Option<Key>) -> bool {
+        let is_full = |inbox: &Self| fs4::available_space(&inbox.incoming).is_ok_and(|available| available < needed);
+        if is_full(self) {
+            for other in self.kept.clone() {
+                if Some(other) != spared {
+                    self.remove(other);
+                }
+            }
+        }
+        !is_full(self)
     }
 
     /// A packet starts on a direct connection.
@@ -339,17 +420,8 @@ impl Inbox {
         }
         // Its content is written next to it once it is verified. Small packets make room rather than take it: they say
         // what was received or removed.
-        let spared = if length > super::MAX_SMALL { FREE_SPACE } else { 0 };
-        let needed = needed.saturating_add(spared);
-        let is_full = |inbox: &Self| fs4::available_space(&inbox.incoming).is_ok_and(|available| available < needed);
-        if is_full(self) {
-            for other in self.kept.clone() {
-                if other != key {
-                    self.remove(other);
-                }
-            }
-        }
-        Ok(is_full(self).then_some(Start::NoSpace))
+        let free = if length > super::MAX_SMALL { FREE_SPACE } else { 0 };
+        Ok((!self.has_room(needed.saturating_add(free), Some(key))).then_some(Start::NoSpace))
     }
 
     /// The packets of this device whose start is here, and how many bytes of them.
@@ -362,6 +434,10 @@ impl Inbox {
     pub(super) fn piece(&mut self, key: Key, bytes: &[u8], clock: Clock) -> Result<bool> {
         // It may have been forgotten.
         let Some(packet) = self.packets.get_mut(&key) else { return Ok(false) };
+        if packet.opening.is_some() {
+            // The connection came back meanwhile, and the other device does not know yet that all of it is here.
+            return Ok(false);
+        }
         packet.received = packet.received.saturating_add(to_u64(bytes.len()));
         packet.last_part = clock.steady;
         let Some(file) = packet.file.as_mut().filter(|_| !bytes.is_empty() && packet.received <= packet.count) else {
@@ -385,15 +461,15 @@ impl Inbox {
     }
 
     /// The direct connection is closed: the other device sends again what was not confirmed. The start of a large packet
-    /// is kept, and what is being opened goes on.
-    pub(super) fn forget_link(&mut self, device: DeviceId) {
+    /// is kept if the device is known, and what is being opened goes on.
+    pub(super) fn forget_link(&mut self, device: DeviceId, is_known: bool) {
         let is_gone = |(key, packet): &(&Key, &Incoming)| {
             key.sender == device && key.route == Route::Local && packet.opening.is_none()
         };
         let is_kept = |packet: &Incoming| packet.received >= KEPT_FROM && packet.received < packet.count;
         let gone: Vec<_> = self.packets.iter().filter(is_gone).map(|(key, packet)| (*key, is_kept(packet))).collect();
         for (key, is_kept) in gone {
-            if is_kept && self.kept.len() < MAX_KEPT {
+            if is_kept && is_known && self.kept.len() < MAX_KEPT {
                 self.packets.remove(&key);
                 self.kept.insert(key);
             } else {
@@ -407,10 +483,10 @@ impl Inbox {
         self.packets.get(&key).is_some_and(|packet| packet.is_resumed)
     }
 
+    /// This item of a complete packet is being opened. From now on, only [`Self::opened`] can free the packet.
     pub(super) fn set_opening(&mut self, key: Key, item: ItemId) {
         if let Some(packet) = self.packets.get_mut(&key) {
-            packet.opening = Some(item);
-            packet.waiting = None;
+            (packet.opening, packet.waiting) = (Some(item), None);
         }
     }
 
@@ -418,9 +494,22 @@ impl Inbox {
         self.packets.values().any(|packet| packet.opening == Some(item))
     }
 
+    /// The item of this packet was opened, or could not be. Returns the other packets of the same item.
+    pub(super) fn opened(&mut self, key: Key, item: ItemId) -> Vec<Key> {
+        let mut others = Vec::new();
+        for (other, packet) in self.packets.iter_mut().filter(|(_, packet)| packet.opening == Some(item)) {
+            packet.opening = None;
+            if *other != key {
+                others.push(*other);
+            }
+        }
+        others
+    }
+
     pub(super) fn forget_opening(&mut self) {
         let is_opening = |(_, packet): &(&Key, &Incoming)| packet.opening.is_some();
         for key in self.packets.iter().filter(is_opening).map(|(key, _)| *key).collect::<Vec<_>>() {
+            self.packets.remove(&key);
             self.remove(key);
         }
     }
@@ -439,6 +528,11 @@ impl Inbox {
         if let Some(packet) = self.packets.get_mut(&key) {
             packet.description = description;
         }
+    }
+
+    /// Whether the relay stopped sending this packet: its sender may have withdrawn it.
+    pub(super) fn is_still(&self, key: Key, clock: Clock) -> bool {
+        self.packets.get(&key).is_none_or(|packet| clock.steady >= packet.last_part.saturating_add(STILL_AFTER))
     }
 
     /// The files that are coming: where from, what they are, how many bytes came and how many there are.
@@ -487,7 +581,11 @@ impl Inbox {
         self.packets.iter().filter(|(_, packet)| is_ready(packet)).map(|(key, _)| *key).collect()
     }
 
+    /// Forgets a packet, unless it is being opened: another thread reads its file then.
     pub(super) fn remove(&mut self, key: Key) {
+        if self.packets.get(&key).is_some_and(|packet| packet.opening.is_some()) {
+            return;
+        }
         self.packets.remove(&key);
         self.kept.remove(&key);
         // If this fails, the next start removes the file.
@@ -516,8 +614,19 @@ impl Inbox {
         let time = |packet: &Incoming| {
             packet.waiting.map_or(packet.last_part.saturating_add(STALLED_AFTER), |waiting| waiting.deadline)
         };
-        self.packets.values().filter(|packet| packet.opening.is_none()).map(time).min()
+        let refused = self.refused.values().map(|refused| refused.ask_at);
+        self.packets.values().filter(|packet| packet.opening.is_none()).map(time).chain(refused).min()
     }
+}
+
+/// Whether a packet of the relay with this many parts is large.
+pub(super) fn is_large(count: u64) -> bool {
+    count.saturating_mul(to_u64(PART_LEN)) > super::MAX_SMALL
+}
+
+/// What a large packet takes on the disk: its content is written next to it once it is verified.
+fn needed(length: u64) -> u64 {
+    length.saturating_mul(2).saturating_add(FREE_SPACE)
 }
 
 /// Whether the start of a packet can still be useful.

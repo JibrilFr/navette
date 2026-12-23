@@ -28,8 +28,9 @@ const REFUSED_RETRY: Duration = Duration::from_mins(30);
 const STABLE_AFTER: Duration = Duration::from_mins(1);
 /// How long to wait for a relay to confirm the last changes, before leaving it for another one.
 const LEAVE_TIMEOUT: Duration = Duration::from_secs(10);
-/// How often to tell how far the files are.
+/// How often to tell how far the files are, while they move and when they do not.
 const TELL_EVERY: Duration = Duration::from_millis(200);
+const TELL_STILL_EVERY: Duration = Duration::from_secs(1);
 
 /// The state of the connection, to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,8 +162,13 @@ struct Synchronisation<H> {
     lan: Option<Lan>,
     /// The large items that are being opened.
     opening: JoinSet<Box<LargeItem>>,
-    /// When it was last told how far the files are, if there are some.
+    /// How far the files are, as it was last told, and when, if there are some.
+    told: Vec<Transfer>,
     told_at: Option<Instant>,
+    /// They did not move since.
+    is_still: bool,
+    /// What the engine last said: a device that was removed almost stops trying.
+    is_removed: bool,
 }
 
 /// Runs until [`Command::Stop`], or until every sender of commands is dropped, and gives the engine back.
@@ -189,7 +195,10 @@ pub async fn synchronise<H: Host>(
         failures: 0,
         lan: None,
         opening: JoinSet::new(),
+        told: Vec::new(),
         told_at: None,
+        is_still: false,
+        is_removed: false,
     };
     if this.engine.relay().is_none() {
         this.host.link(Link::NoRelay);
@@ -197,8 +206,9 @@ pub async fn synchronise<H: Host>(
     this.follow_relay();
     loop {
         this.flush();
-        this.tell_transfers();
-        match this.next(&mut commands).await {
+        let clock = this.host.clock();
+        this.tell_transfers(clock);
+        match this.next(&mut commands, clock).await {
             Happened::Command(Some(Command::Run(run))) => {
                 let clock = this.host.clock();
                 run(&mut this.engine, clock);
@@ -250,11 +260,10 @@ pub async fn synchronise<H: Host>(
 }
 
 impl<H: Host> Synchronisation<H> {
-    async fn next(&mut self, commands: &mut mpsc::UnboundedReceiver<Command>) -> Happened {
-        let clock = self.host.clock();
+    async fn next(&mut self, commands: &mut mpsc::UnboundedReceiver<Command>, clock: Clock) -> Happened {
         let longest = match (self.told_at, self.leave_at) {
-            (Some(_), _) => 200,
-            (None, Some(_)) => 1_000,
+            (Some(_), _) if !self.is_still => 200,
+            (Some(_), _) | (None, Some(_)) => 1_000,
             (None, None) => 60_000,
         };
         // The timers of the system can stop while the device sleeps: a long wait is cut, and the clock read again.
@@ -320,16 +329,18 @@ impl<H: Host> Synchronisation<H> {
         self.feed_links();
     }
 
-    fn tell_transfers(&mut self) {
+    fn tell_transfers(&mut self, clock: Clock) {
         if self.told_at.is_some_and(|time| time.elapsed() < TELL_EVERY) {
             return;
         }
-        let transfers = self.engine.transfers();
-        let is_over = transfers.is_empty();
-        if !is_over || self.told_at.is_some() {
-            self.host.transfers(transfers);
+        let transfers = self.engine.transfers(clock);
+        self.is_still = transfers == self.told;
+        if self.is_still && self.told_at.is_none_or(|time| time.elapsed() < TELL_STILL_EVERY) {
+            return;
         }
-        self.told_at = (!is_over).then(Instant::now);
+        self.told_at = (!transfers.is_empty()).then(Instant::now);
+        self.told.clone_from(&transfers);
+        self.host.transfers(transfers);
     }
 
     /// Gives frames to the direct connections, as many as they can take.
@@ -439,8 +450,13 @@ impl<H: Host> Synchronisation<H> {
 
     /// Connects to the relay of the book, which may just have changed.
     fn follow_relay(&mut self) {
+        let was_removed = std::mem::replace(&mut self.is_removed, self.engine.is_removed());
         if self.engine.relay() == self.relay.as_ref() {
             self.leave_at = None;
+            if was_removed && !self.is_removed && matches!(self.connection, Connection::Closed(_)) {
+                self.failures = 0;
+                self.open();
+            }
             return;
         }
         // The other devices learn the change from the old relay: it must have it first.
@@ -457,7 +473,11 @@ impl<H: Host> Synchronisation<H> {
         }
         self.relay = self.engine.relay().cloned();
         self.failures = 0;
-        if self.relay.is_some() {
+        if self.relay.is_some() && self.is_removed {
+            // The relay most likely refuses it, but someone may undo it.
+            self.connection = Connection::Closed(Instant::now() + REFUSED_RETRY);
+            self.host.link(Link::Waiting(RelayError::Revoked));
+        } else if self.relay.is_some() {
             self.open();
         } else {
             self.connection = Connection::None;
@@ -467,12 +487,6 @@ impl<H: Host> Synchronisation<H> {
 
     fn open(&mut self) {
         let Some(relay) = self.relay.clone() else { return };
-        if self.engine.is_removed() {
-            // The relay would refuse it for ever.
-            self.connection = Connection::None;
-            self.host.link(Link::Waiting(RelayError::Revoked));
-            return;
-        }
         let connector = self.connector.clone();
         self.connection =
             Connection::Opening(tokio::spawn(async move { connector.open(&relay, "connect").await.map(Box::new) }));
@@ -562,6 +576,7 @@ impl<H: Host> Synchronisation<H> {
         let exponential = growing.min(LAST_RETRY);
         self.failures = self.failures.saturating_add(1);
         let wait = match error {
+            _ if self.engine.is_removed() => REFUSED_RETRY,
             RelayError::Busy | RelayError::Replaced | RelayError::OutOfService => exponential.max(BUSY_RETRY),
             RelayError::Refused
             | RelayError::Revoked
