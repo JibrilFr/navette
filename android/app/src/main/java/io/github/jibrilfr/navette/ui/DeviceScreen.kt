@@ -128,19 +128,21 @@ fun Confirmation(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
+    isDangerous: Boolean = true,
 ) {
+    val palette = LocalPalette.current
     AlertDialog(
         onDismiss,
         {
             TextButton({
                 onDismiss()
                 onConfirm()
-            }) { Text(confirm, color = LocalPalette.current.problem) }
+            }) { Text(confirm, color = if (isDangerous) palette.problem else palette.ink) }
         },
         modifier,
-        { TextButton(onDismiss) { Text(stringResource(R.string.cancel), color = LocalPalette.current.ink) } },
+        { TextButton(onDismiss) { Text(stringResource(R.string.cancel), color = palette.ink) } },
         title = { Text(title) },
         text = { Text(text) },
-        containerColor = LocalPalette.current.surface,
+        containerColor = palette.surface,
     )
 }

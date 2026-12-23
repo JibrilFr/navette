@@ -4,70 +4,42 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
-import io.github.jibrilfr.navette.core.OutgoingFile
 import java.io.File
 import java.io.InputStream
 
-/** Files that another app shares. The core needs a path, so they are copied, sent, then erased. */
+/** Files that another app shares. The core needs a path, so each one is copied, sent, then erased. */
 object OutgoingFiles {
     /** A file that was opened: it can still be read once the activity that received it is closed. */
     class Opened(
         val name: String,
-        val type: String?,
-        val input: InputStream,
+        val type: String? = null,
+        /** How many bytes it has, if the other app says it. */
+        val length: Long? = null,
+        /** It is null if the file cannot be read. */
+        val input: InputStream? = null,
     )
 
-    /** Opens the files. One that cannot be read is null. */
     fun open(
         context: Context,
         uris: List<Uri>,
-    ): List<Opened?> =
+    ): List<Opened> =
         uris.map { uri ->
+            val fallback = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
             // Another app answers here: whatever it does wrong must not stop this one.
-            runCatching { if (isForeign(context, uri)) openOne(context, uri) else null }
+            runCatching { if (isForeign(context, uri)) openOne(context, uri, fallback) else null }
                 .onFailure { Log.w("Navette", "file not opened: ${it::class.simpleName}") }
-                .getOrNull()
+                .getOrNull() ?: Opened(fallback)
         }
 
-    /**
-     * Copies the files, up to [limit] bytes each, gives them to [send], and erases the copies. Returns false if one
-     * could not be read.
-     */
-    inline fun use(
-        context: Context,
-        opened: List<Opened?>,
-        limit: Long,
-        send: (List<OutgoingFile>) -> Unit,
-    ): Boolean {
-        val directory = File(directory(context), System.nanoTime().toString()).apply { mkdirs() }
-        try {
-            val files =
-                opened.mapIndexedNotNull { at, file ->
-                    file?.let { copy(it, File(directory, at.toString()), limit) }
-                }
-            if (files.isNotEmpty()) send(files)
-            return files.size == opened.size
-        } finally {
-            directory.deleteRecursively()
-        }
-    }
+    /** Where the next file is copied. */
+    fun newCopy(context: Context) = File(directory(context).apply { mkdirs() }, System.nanoTime().toString())
 
     /** Erases what a send that was cut short left behind. */
     fun clearLeftovers(context: Context) {
         directory(context).deleteRecursively()
     }
 
-    fun directory(context: Context) = File(context.cacheDir, "sending")
-
-    fun copy(
-        file: Opened,
-        target: File,
-        limit: Long,
-    ): OutgoingFile? =
-        runCatching {
-            file.input.use { input -> target.outputStream().use { input.copyAtMost(it, limit + 1) } }
-            OutgoingFile(target.path, file.name, file.type)
-        }.onFailure { Log.w("Navette", "file not read: ${it::class.simpleName}") }.getOrNull()
+    private fun directory(context: Context) = File(context.cacheDir, "sending")
 
     /** A file of the app itself must not leave because another app asked. Android ignores what is before the `@`. */
     private fun isForeign(
@@ -79,17 +51,32 @@ object OutgoingFiles {
     private fun openOne(
         context: Context,
         uri: Uri,
-    ): Opened? {
-        val name = name(context, uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
-        val type = context.contentResolver.getType(uri)
-        return context.contentResolver.openInputStream(uri)?.let { Opened(name, type, it) }
+        fallback: String,
+    ): Opened {
+        val (name, length) = describe(context, uri)
+        val input =
+            runCatching { context.contentResolver.openInputStream(uri) }
+                .onFailure { Log.w("Navette", "file not read: ${it::class.simpleName}") }
+                .getOrNull()
+        return Opened(name ?: fallback, context.contentResolver.getType(uri), length, input)
     }
 
-    private fun name(
+    private fun describe(
         context: Context,
         uri: Uri,
-    ): String? =
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null
-        }
+    ): Pair<String?, Long?> {
+        val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val described =
+            context.contentResolver.query(uri, columns, null, null, null)?.use { row ->
+                // Some apps answer with other columns than those that were asked.
+                val name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val length = row.getColumnIndex(OpenableColumns.SIZE)
+                val isThere = row.moveToFirst()
+                Pair(
+                    if (isThere && name >= 0 && !row.isNull(name)) row.getString(name) else null,
+                    if (isThere && length >= 0 && !row.isNull(length)) row.getLong(length) else null,
+                )
+            }
+        return described ?: Pair(null, null)
+    }
 }

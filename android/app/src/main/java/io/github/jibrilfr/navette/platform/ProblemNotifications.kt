@@ -1,0 +1,100 @@
+package io.github.jibrilfr.navette.platform
+
+import android.content.Context
+import android.content.res.Resources
+import androidx.core.app.NotificationCompat
+import io.github.jibrilfr.navette.R
+import io.github.jibrilfr.navette.core.Delivery
+import io.github.jibrilfr.navette.core.Exchange
+import io.github.jibrilfr.navette.core.ExchangeKind
+import io.github.jibrilfr.navette.core.IncomingFile
+import io.github.jibrilfr.navette.ui.Sentence
+import io.github.jibrilfr.navette.ui.names
+import io.github.jibrilfr.navette.ui.read
+import io.github.jibrilfr.navette.ui.sentence
+
+/** Tells what went wrong while nobody was looking: what it is, for which device, and what can be done. */
+object ProblemNotifications {
+    private const val NOT_DELIVERED_ID = 2
+    private const val COPY_FAILED_ID = 3
+    private const val NOT_SENT_ID = 5
+    private const val NOT_SAVED_ID = 6
+
+    /** Something that was sent will not arrive. What it was is only unknown if the person already forgot it. */
+    fun notDelivered(
+        context: Context,
+        exchange: Exchange?,
+    ) {
+        val resources = context.resources
+        val notification = problem(context, resources.read(lostTitle(exchange?.delivery)))
+        if (exchange != null) {
+            val what = resources.nameOf(exchange.kind)
+            val delivery = exchange.delivery
+            if (delivery is Delivery.Missed && delivery.canResend) {
+                notification.setContentText(what).addAction(NotificationActions.resend(context, exchange.id))
+            } else if (delivery is Delivery.Missed && exchange.kind is ExchangeKind.File) {
+                setLongText(notification, what + "\n" + context.getString(R.string.choose_again))
+            } else {
+                notification.setContentText(what)
+            }
+        }
+        Notifications.show(context, NOT_DELIVERED_ID, notification, tag = exchange?.id)
+    }
+
+    fun forgetNotDelivered(
+        context: Context,
+        exchange: String,
+    ) = Notifications.hide(context, NOT_DELIVERED_ID, exchange)
+
+    /** These files did not even leave. */
+    fun notSent(
+        context: Context,
+        unsent: List<Unsent>,
+        devices: List<String>,
+    ) = unsent.forEach { file ->
+        val title = context.getString(R.string.file_not_sent, file.name, context.resources.names(devices))
+        val notification = problem(context, title)
+        setLongText(notification, context.getString(file.reason))
+        Notifications.show(context, NOT_SENT_ID, notification, tag = file.name)
+    }
+
+    fun fileNotSaved(
+        context: Context,
+        file: IncomingFile,
+    ) {
+        val notification = problem(context, context.getString(R.string.file_not_saved)).setContentText(file.name)
+        Notifications.show(context, NOT_SAVED_ID, notification, tag = file.id)
+    }
+
+    fun copyFailed(context: Context) =
+        Notifications.show(context, COPY_FAILED_ID, problem(context, context.getString(R.string.copy_failed)))
+
+    private fun setLongText(
+        notification: NotificationCompat.Builder,
+        text: String,
+    ) = notification.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+
+    private fun problem(
+        context: Context,
+        title: String,
+    ) = Notifications
+        .builder(context, Notifications.PROBLEMS)
+        .setContentTitle(title)
+        .setContentIntent(Notifications.open(context))
+        .setAutoCancel(true)
+}
+
+/** Some devices may still get it: then the title does not name those that will not. */
+internal fun lostTitle(delivery: Delivery?): Sentence =
+    when (delivery) {
+        is Delivery.Missed, is Delivery.Refused -> delivery.sentence()
+        else -> null
+    } ?: Sentence.Plain(R.string.not_delivered)
+
+/** What something is, without its content. */
+internal fun Resources.nameOf(kind: ExchangeKind): String =
+    when (kind) {
+        is ExchangeKind.Text -> getString(R.string.a_text)
+        ExchangeKind.Image -> getString(R.string.an_image)
+        is ExchangeKind.File -> kind.name
+    }

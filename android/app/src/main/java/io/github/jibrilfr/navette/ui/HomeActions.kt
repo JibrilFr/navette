@@ -1,7 +1,6 @@
 package io.github.jibrilfr.navette.ui
 
 import io.github.jibrilfr.navette.core.Device
-import io.github.jibrilfr.navette.core.Problem
 
 /** What the home screen can open. */
 class HomeActions(
@@ -11,5 +10,7 @@ class HomeActions(
     val onSettings: () -> Unit,
     val onSendClipboard: () -> Unit,
     val onSendFile: () -> Unit,
-    val onProblem: (Problem) -> Unit,
+    val onRecover: () -> Unit,
+    val onJoinAgain: () -> Unit,
+    val onLeave: () -> Unit,
 )

@@ -1,11 +1,7 @@
 package io.github.jibrilfr.navette.ui
 
-import android.Manifest
 import android.app.Activity
-import android.content.pm.PackageManager
 import android.view.WindowManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,7 +42,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -53,7 +49,9 @@ import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Pairing
 import io.github.jibrilfr.navette.core.qrCode
+import io.github.jibrilfr.navette.platform.Access
 import io.github.jibrilfr.navette.platform.LocalNetwork
+import io.github.jibrilfr.navette.platform.Right
 import kotlinx.coroutines.launch
 
 /** Shows a code to another device, to add it. */
@@ -125,6 +123,7 @@ fun JoinScreen(
     session: Session,
     pairing: Pairing,
     scanned: String?,
+    rights: Rights,
     onBack: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
@@ -135,13 +134,16 @@ fun JoinScreen(
     var relay by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf(defaultName(context)) }
     var isScanning by rememberSaveable { mutableStateOf(false) }
-    val permission =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isScanning = it }
-    AskLocalNetwork(session)
+    // The camera is only spoken of once the person needed it.
+    var isCameraRefused by rememberSaveable { mutableStateOf(false) }
+    val scan = rememberAction()
     val join = { text: String ->
         isScanning = false
-        session.scope.launch { LocalNetwork.listen(context) }
-        action.run { session.ask { it.join(text, relay, name, deviceKind(context)) } }
+        action.run {
+            rights.ask(Right.NEARBY)
+            session.scope.launch { LocalNetwork.listen(context) }
+            session.ask { it.join(text, relay, name, deviceKind(context)) }
+        }
     }
     Page(stringResource(R.string.welcome_join), onBack, modifier) {
         if (pairing != Pairing.None) {
@@ -159,21 +161,31 @@ fun JoinScreen(
                 isEnabled = name.isNotBlank(),
                 isBusy = action.isRunning,
             )
+            NearbyNotice(rights)
             return@Page
         }
-        if (isScanning) {
+        if (isScanning && rights.isGranted(Right.CAMERA)) {
             Scanner(join, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
         } else {
             MainButton(
                 stringResource(R.string.scan),
                 {
-                    val camera = Manifest.permission.CAMERA
-                    val state = ContextCompat.checkSelfPermission(context, camera)
-                    if (state == PackageManager.PERMISSION_GRANTED) isScanning = true else permission.launch(camera)
+                    scan.run {
+                        isScanning = rights.ask(Right.CAMERA)
+                        isCameraRefused = !isScanning
+                    }
                 },
                 isEnabled = name.isNotBlank(),
                 isBusy = action.isRunning,
             )
+            if (isCameraRefused && !rights.isGranted(Right.CAMERA)) {
+                RightNotice(Right.CAMERA, {
+                    scan.run {
+                        rights.allow(Right.CAMERA)
+                        isScanning = rights.isGranted(Right.CAMERA)
+                    }
+                })
+            }
         }
         OutlinedTextField(
             code,
@@ -200,6 +212,24 @@ fun JoinScreen(
             isEnabled = code.isNotBlank() && name.isNotBlank(),
             isBusy = action.isRunning,
         )
+        NearbyNotice(rights)
+    }
+}
+
+/** Finding a device on the same network needs a permission: says so before Android asks, or once it was refused. */
+@Composable
+internal fun NearbyNotice(rights: Rights) {
+    val scope = rememberCoroutineScope()
+    when (rights.access(Right.NEARBY)) {
+        Access.GRANTED -> {}
+
+        Access.CAN_ASK -> {
+            Explanation(R.string.nearby_explained)
+        }
+
+        Access.BLOCKED -> {
+            RightNotice(Right.NEARBY, { scope.launch { rights.allow(Right.NEARBY) } }, isNeeded = true)
+        }
     }
 }
 

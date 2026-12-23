@@ -35,13 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.jibrilfr.navette.R
-import io.github.jibrilfr.navette.core.Failure
 
 /** A screen with a title and a way back. */
 @Composable
@@ -138,36 +135,6 @@ fun IconTile(
     Box(modifier.size(46.dp).background(palette.hollow, RoundedCornerShape(15.dp)), Alignment.Center) {
         Icon(painterResource(icon), null, tint = palette.ink)
     }
-}
-
-/** Says something important, next to what it is about. */
-@Composable
-fun Notice(
-    text: String,
-    modifier: Modifier = Modifier,
-    isProblem: Boolean = true,
-    onClick: (() -> Unit)? = null,
-) {
-    val palette = LocalPalette.current
-    val color = if (isProblem) palette.problem else palette.ink
-    val shape = RoundedCornerShape(18.dp)
-    val content = @Composable {
-        Text(text, Modifier.padding(16.dp, 14.dp), color = color, style = MaterialTheme.typography.bodyMedium)
-    }
-    val full = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
-    if (onClick == null) {
-        Surface(full, shape, palette.hollow, content = content)
-    } else {
-        Surface(onClick, full, shape = shape, color = palette.hollow, content = content)
-    }
-}
-
-@Composable
-fun FailureNotice(
-    failure: Failure?,
-    modifier: Modifier = Modifier,
-) {
-    if (failure != null) Notice(stringResource(failure.message()), modifier)
 }
 
 @Composable

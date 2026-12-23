@@ -8,48 +8,36 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.jibrilfr.navette.NavetteApp
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.Failure
-import io.github.jibrilfr.navette.ui.DeviceRow
-import io.github.jibrilfr.navette.ui.Frame
-import io.github.jibrilfr.navette.ui.LinkRow
-import io.github.jibrilfr.navette.ui.LocalPalette
+import io.github.jibrilfr.navette.outcome
 import io.github.jibrilfr.navette.ui.NavetteTheme
+import io.github.jibrilfr.navette.ui.ShareSheet
+import io.github.jibrilfr.navette.ui.Sharing
 import io.github.jibrilfr.navette.ui.message
+import io.github.jibrilfr.navette.ui.names
+import io.github.jibrilfr.navette.ui.read
+import io.github.jibrilfr.navette.ui.sentence
 import io.github.jibrilfr.navette.ui.usesSystemColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.seconds
 
 /** Sends what another app shares. The person chooses where, unless they picked a device in the share menu. */
 class ShareActivity : ComponentActivity() {
     private val session by lazy { (application as NavetteApp).session }
-    private var choices by mutableStateOf<List<Device>>(emptyList())
+    private var sharing by mutableStateOf<Sharing>(Sharing.Sending)
     private var isSending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,7 +48,7 @@ class ShareActivity : ComponentActivity() {
             finish()
             return
         }
-        setContent { NavetteTheme(usesSystemColors(this)) { Sheet() } }
+        setContent { NavetteTheme(usesSystemColors(this)) { ShareSheet(sharing, ::send, ::finish) } }
         lifecycleScope.launch { start() }
     }
 
@@ -80,58 +68,67 @@ class ShareActivity : ComponentActivity() {
         val target = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID) ?: intent.getStringExtra(TARGET)
         val chosen = devices.filter { it.id == target }
         when {
-            shown.state?.network == null -> end(R.string.failure_no_network)
-            devices.isEmpty() -> end(R.string.failure_no_recipient)
+            shown.state?.network == null -> end(getString(R.string.failure_no_network))
+            devices.isEmpty() -> end(getString(R.string.failure_no_recipient))
             chosen.isNotEmpty() -> send(chosen)
             target == ShareTargets.ALL -> send(devices)
-            else -> choices = lastFirst(devices)
+            else -> sharing = Sharing.Choosing(lastFirst(devices))
         }
     }
 
     private fun send(devices: List<Device>) {
         if (isSending) return
         isSending = true
-        choices = emptyList()
-        val ids = devices.map(Device::id)
+        sharing = Sharing.Sending
         val files = files()
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-        // It goes on even if the person leaves. Android then takes back the right to open the files:
-        // all are opened first.
+        // It goes on even if the person leaves.
         session.scope.launch(Dispatchers.Main) {
-            val result =
-                try {
-                    when {
-                        files.isNotEmpty() -> sendFiles(files, ids)
-                        text.isNullOrEmpty() -> R.string.nothing_to_send
-                        else -> session.ask { it.sendText(text, ids) }.let { R.string.sent }
-                    }
-                } catch (failure: Failure) {
-                    failure.message()
-                }
             // Android then suggests first the devices that are used the most.
-            ShortcutManagerCompat.reportShortcutUsed(applicationContext, ids.singleOrNull() ?: ShareTargets.ALL)
-            if (devices.size == 1) preferences().edit { putString(LAST, ids.first()) }
-            end(result)
+            val target = devices.singleOrNull()?.id
+            ShortcutManagerCompat.reportShortcutUsed(applicationContext, target ?: ShareTargets.ALL)
+            if (target != null) preferences().edit { putString(LAST, target) }
+            when {
+                files.isNotEmpty() -> sendFiles(files, devices)
+                text.isNullOrEmpty() -> end(getString(R.string.nothing_to_send))
+                else -> sendText(text, devices)
+            }
         }
+    }
+
+    private suspend fun sendText(
+        text: String,
+        devices: List<Device>,
+    ) {
+        val result =
+            try {
+                val exchange = session.ask { it.sendText(text, devices.map(Device::id)) }
+                told(listOf(exchange))
+            } catch (failure: Failure) {
+                getString(failure.message())
+            }
+        end(result)
     }
 
     private suspend fun sendFiles(
         files: List<Uri>,
-        devices: List<String>,
-    ): Int =
-        withContext(Dispatchers.IO) {
-            val opened = OutgoingFiles.open(applicationContext, files)
-            val limit = session.ask { it.maxFileLen(devices) }.toLong()
-            val areAllRead =
-                OutgoingFiles.use(applicationContext, opened, limit) { list ->
-                    session
-                        .ask { it.sendFiles(list, devices) }
-                        .failed
-                        .firstOrNull()
-                        ?.let { throw it.failure }
-                }
-            if (areAllRead) R.string.sent else R.string.file_not_read
+        devices: List<Device>,
+    ) {
+        val outbox = session.outbox
+        val departure = outbox.await(outbox.send(files, devices), devices, PATIENCE)
+        val unsent = departure?.unsent.orEmpty()
+        val names = devices.map(Device::name)
+        when {
+            departure == null -> end(getString(R.string.sending_goes_on))
+            unsent.isEmpty() -> end(told(departure.exchanges))
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> sharing = Sharing.Failed(unsent, names)
+            else -> ProblemNotifications.notSent(applicationContext, unsent, names)
         }
+    }
+
+    /** What happened to it, in words. */
+    private suspend fun told(exchanges: List<String>) =
+        session.outcome(exchanges).sentence()?.let(resources::read) ?: getString(R.string.sending)
 
     private fun files(): List<Uri> =
         when (intent.action) {
@@ -151,41 +148,18 @@ class ShareActivity : ComponentActivity() {
 
     private fun preferences() = getSharedPreferences("sharing", MODE_PRIVATE)
 
-    private fun end(text: Int) {
+    private fun end(text: String) {
         Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
         finish()
-    }
-
-    @OptIn(ExperimentalMaterial3Api::class)
-    @Composable
-    private fun Sheet() {
-        ModalBottomSheet(::finish, containerColor = LocalPalette.current.background) {
-            Column(
-                Modifier.fillMaxWidth().padding(20.dp, 0.dp, 20.dp, 20.dp).navigationBarsPadding(),
-                Arrangement.spacedBy(16.dp),
-                Alignment.CenterHorizontally,
-            ) {
-                if (choices.isEmpty()) {
-                    Text(stringResource(R.string.sending), style = MaterialTheme.typography.titleMedium)
-                    CircularProgressIndicator()
-                } else {
-                    Text(stringResource(R.string.send_to_which), style = MaterialTheme.typography.titleMedium)
-                    Frame {
-                        if (choices.size > 1) {
-                            val all = choices
-                            LinkRow(stringResource(R.string.all_devices), R.drawable.ic_stat_navette, { send(all) })
-                        }
-                        choices.forEach { device -> DeviceRow(device, { send(listOf(device)) }) }
-                    }
-                }
-            }
-        }
     }
 
     companion object {
         private const val TARGET = "io.github.jibrilfr.navette.TARGET"
         private const val LAST = "last"
         private const val SENDING = "sending"
+
+        /** Beyond, the files are large: the person can do something else meanwhile. */
+        private val PATIENCE = 2.seconds
 
         fun intent(
             context: Context,

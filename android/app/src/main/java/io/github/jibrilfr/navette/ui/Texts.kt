@@ -42,6 +42,10 @@ fun Failure.message(): Int =
         is Failure.Unexpected -> R.string.failure_unexpected
     }
 
+/** For the clipboard, no recipient means that the person turned the sharing off. */
+@StringRes
+fun Failure.clipboardMessage(): Int = if (this is Failure.NoRecipient) R.string.clipboard_not_shared_help else message()
+
 @StringRes
 fun Problem.message(): Int =
     when (this) {
@@ -69,23 +73,42 @@ fun Device.status(context: Context): String =
         }
 
         else -> {
-            lastSeen?.let { stringResource(R.string.last_seen, moment(context, it)) }
-                ?: stringResource(R.string.not_connected)
+            lastSeen?.let { seen(context, it.toLong()) } ?: stringResource(R.string.not_connected)
         }
     }
 
+private fun seen(
+    context: Context,
+    time: Long,
+) = if (isJustNow(time, System.currentTimeMillis())) {
+    context.getString(R.string.seen_just_now)
+} else {
+    context.getString(R.string.last_seen, moment(context, time.toULong()))
+}
+
+/** When it happened. The clock of the phone may have been set back since: that is just now too. */
 fun moment(
     context: Context,
     time: ULong,
+    now: Long = System.currentTimeMillis(),
 ): String =
-    DateUtils
-        .getRelativeDateTimeString(
-            context,
-            time.toLong(),
-            DateUtils.MINUTE_IN_MILLIS,
-            DateUtils.WEEK_IN_MILLIS,
-            0,
-        ).toString()
+    if (isJustNow(time.toLong(), now)) {
+        context.getString(R.string.just_now)
+    } else {
+        DateUtils
+            .getRelativeDateTimeString(
+                context,
+                time.toLong(),
+                DateUtils.MINUTE_IN_MILLIS,
+                DateUtils.WEEK_IN_MILLIS,
+                0,
+            ).toString()
+    }
+
+internal fun isJustNow(
+    time: Long,
+    now: Long,
+) = now - time < DateUtils.MINUTE_IN_MILLIS
 
 /** The language of the words that people read, compare or keep. */
 fun wordLanguage(context: Context): Language {

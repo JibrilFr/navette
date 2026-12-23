@@ -134,6 +134,11 @@
             </intent-filter>
         </service>
 
+        <!-- The buttons of the notifications. -->
+        <receiver
+            android:name=".platform.NotificationActions"
+            android:exported="false" />
+
         <receiver
             android:name=".phone.StopRinging"
             android:exported="false" />

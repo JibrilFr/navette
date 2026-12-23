@@ -19,6 +19,7 @@ import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.IncomingFile
 import io.github.jibrilfr.navette.core.LinkState
 import io.github.jibrilfr.navette.core.Network
+import io.github.jibrilfr.navette.core.Problem
 import io.github.jibrilfr.navette.phone.RingingNotification
 
 /** The notifications. None of them shows a content. */
@@ -26,10 +27,8 @@ object Notifications {
     /** Its own channel, so that the person can hide it without hiding the others. */
     const val CONNECTION = "connection"
     private const val FILES = "files"
-    private const val PROBLEMS = "problems"
+    const val PROBLEMS = "problems"
     const val CONNECTION_ID = 1
-    private const val NOT_DELIVERED_ID = 2
-    private const val COPY_FAILED_ID = 3
     private const val FIRST_FILE_ID = 1000
 
     fun createChannels(context: Context) {
@@ -53,7 +52,9 @@ object Notifications {
         val others = network?.devices.orEmpty().count { it.isConnected && !it.isThis }
         val text =
             when {
+                Problem.REMOVED in network?.problems.orEmpty() -> context.getString(R.string.headline_removed)
                 others > 0 -> context.resources.getQuantityString(R.plurals.connected_to, others, others)
+                Problem.REFUSED in network?.problems.orEmpty() -> context.getString(R.string.refused_by_relay)
                 network?.link == LinkState.Connected -> context.getString(R.string.connected)
                 network?.link == LinkState.Local -> context.getString(R.string.headline_nobody)
                 else -> context.getString(R.string.waiting_for_network)
@@ -92,27 +93,7 @@ object Notifications {
         show(context, id, notification)
     }
 
-    fun fileNotSaved(
-        context: Context,
-        file: IncomingFile,
-    ) {
-        val notification = problem(context, R.string.file_not_saved).setContentText(file.name)
-        show(context, fileId(file), notification)
-    }
-
-    fun notDelivered(context: Context) = show(context, NOT_DELIVERED_ID, problem(context, R.string.not_delivered))
-
-    fun copyFailed(context: Context) = show(context, COPY_FAILED_ID, problem(context, R.string.copy_failed))
-
     private fun fileId(file: IncomingFile) = FIRST_FILE_ID + (file.id.hashCode() and Short.MAX_VALUE.toInt())
-
-    private fun problem(
-        context: Context,
-        @StringRes text: Int,
-    ) = builder(context, PROBLEMS)
-        .setContentTitle(context.getString(text))
-        .setContentIntent(open(context))
-        .setAutoCancel(true)
 
     internal fun builder(
         context: Context,
@@ -122,7 +103,7 @@ object Notifications {
         .setSmallIcon(R.drawable.ic_stat_navette)
         .setColor(ContextCompat.getColor(context, R.color.brand))
 
-    private fun open(context: Context): PendingIntent {
+    internal fun open(context: Context): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
     }
@@ -131,14 +112,21 @@ object Notifications {
         context: Context,
         id: Int,
         notification: NotificationCompat.Builder,
+        tag: String? = null,
         change: (Notification) -> Unit = {},
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val state = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             if (state != PackageManager.PERMISSION_GRANTED) return
         }
-        NotificationManagerCompat.from(context).notify(id, notification.build().also(change))
+        NotificationManagerCompat.from(context).notify(tag, id, notification.build().also(change))
     }
+
+    internal fun hide(
+        context: Context,
+        id: Int,
+        tag: String? = null,
+    ) = NotificationManagerCompat.from(context).cancel(tag, id)
 }
 
 internal fun channel(

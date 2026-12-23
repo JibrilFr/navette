@@ -20,6 +20,8 @@ import io.github.jibrilfr.navette.platform.Clipboard
 import io.github.jibrilfr.navette.platform.KeystoreStorage
 import io.github.jibrilfr.navette.platform.LocalNetwork
 import io.github.jibrilfr.navette.platform.Notifications
+import io.github.jibrilfr.navette.platform.Outbox
+import io.github.jibrilfr.navette.platform.ProblemNotifications
 import io.github.jibrilfr.navette.platform.ReceivedFiles
 import io.github.jibrilfr.navette.platform.SendTile
 import io.github.jibrilfr.navette.platform.ShareTargets
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -68,10 +71,16 @@ class Session(
 
     val shown: StateFlow<Shown> = mutableShown.asStateFlow()
 
+    private val mutableTurns = MutableStateFlow(0)
+
+    /** Moves each time the core has something new, even what [shown] does not list. */
+    val turns: StateFlow<Int> = mutableTurns.asStateFlow()
+
     /** The code that another app scanned, until the person used it or left the screen. */
     val scanned = MutableStateFlow<String?>(null)
     val creator = Creator(this, storage)
     val phone = PhoneLink(app, this)
+    val outbox = Outbox(app, this)
 
     val isConnected: Boolean
         get() {
@@ -84,7 +93,10 @@ class Session(
         // One at a time, in the order they arrived: the last one must stay on the clipboard.
         scope.launch {
             for (copy in copies) {
-                if (!Clipboard.put(app, copy.content, copy.isOneTime, copy.isSensitive)) Notifications.copyFailed(app)
+                if (!Clipboard.put(app, copy.content, copy.isOneTime, copy.isSensitive)) {
+                    ProblemNotifications
+                        .copyFailed(app)
+                }
                 if (copy.isOneTime) scope.launch { Clipboard.eraseOneTime(app) }
             }
         }
@@ -174,6 +186,7 @@ class Session(
         val before = mutableShown.value.state?.network
         val state = core.state()
         mutableShown.value = Shown(state, core.history())
+        mutableTurns.update { it + 1 }
         val network = state.network
         if (network == before) return
         SyncService.update(app, network)
@@ -220,7 +233,7 @@ class Session(
                 val saved = ReceivedFiles.save(app, file)
                 if (saved == null) {
                     // It stays in the core, and is given again at the next start.
-                    Notifications.fileNotSaved(app, file)
+                    ProblemNotifications.fileNotSaved(app, file)
                 } else {
                     ask { it.fileSaved(file.id, saved.toString()) }
                     Notifications.fileReceived(app, file, saved)
@@ -228,7 +241,7 @@ class Session(
             }
         }
 
-        override fun notDelivered(exchange: Exchange?) = Notifications.notDelivered(app)
+        override fun notDelivered(exchange: Exchange?) = ProblemNotifications.notDelivered(app, exchange)
     }
 
     /** A copy that waits for its turn. */

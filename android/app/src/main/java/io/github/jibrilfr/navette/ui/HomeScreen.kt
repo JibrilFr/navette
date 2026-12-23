@@ -1,5 +1,6 @@
 package io.github.jibrilfr.navette.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,24 +37,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.jibrilfr.navette.R
+import io.github.jibrilfr.navette.core.Delivery
 import io.github.jibrilfr.navette.core.Device
+import io.github.jibrilfr.navette.core.Exchange
 import io.github.jibrilfr.navette.core.LinkState
 import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.core.Problem
+import io.github.jibrilfr.navette.isOver
 import io.github.jibrilfr.navette.platform.ShareTargets
 
 @Composable
 fun HomeScreen(
     network: Network,
-    isSending: Boolean,
+    sent: Delivery?,
+    last: Exchange?,
     actions: HomeActions,
+    rights: Rights,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalPalette.current
+    val isRemoved = Problem.REMOVED in network.problems
     Column(
         modifier.fillMaxSize().background(palette.background).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -70,30 +79,63 @@ fun HomeScreen(
             Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 560.dp), Arrangement.spacedBy(16.dp)) {
-                network.problems.forEach { problem ->
-                    val onClick = { actions.onProblem(problem) }
-                    Notice(stringResource(problem.message()), onClick = onClick.takeIf { problem == Problem.CONFLICT })
-                }
-                Devices(network, actions)
-                LinkRow(stringResource(R.string.recent_exchanges), R.drawable.ic_recent, actions.onRecent)
-                val canSend = network.devices.size > 1
-                MainButton(
-                    stringResource(R.string.send_clipboard),
-                    actions.onSendClipboard,
-                    icon = R.drawable.ic_copy,
-                    isEnabled = canSend,
-                    isBusy = isSending,
+                Problems(network, actions)
+                // One thing to do at a time.
+                if (network.problems.isEmpty()) HomeRight(rights, isLocal = network.relay == null)
+                if (!isRemoved) Devices(network, actions)
+                LinkRow(
+                    stringResource(R.string.recent_exchanges),
+                    R.drawable.ic_recent,
+                    actions.onRecent,
+                    detail = last?.awaited(),
                 )
-                MainButton(
-                    stringResource(R.string.send_file),
-                    actions.onSendFile,
-                    icon = R.drawable.ic_file,
-                    isMain = false,
-                    isEnabled = canSend && !isSending,
-                )
+                if (!isRemoved) SendButtons(sent, network.devices.size > 1, actions)
             }
         }
     }
+}
+
+@Composable
+private fun Problems(
+    network: Network,
+    actions: HomeActions,
+) = shownProblems(network.problems).forEach { problem ->
+    if (problem.isRemoval) {
+        RemovalNotice(problem, actions.onJoinAgain, actions.onLeave)
+    } else {
+        Notice(stringResource(problem.message()), onClick = actions.onRecover.takeIf { problem == Problem.CONFLICT })
+    }
+}
+
+/** Once this device was removed, nothing else matters. */
+internal fun shownProblems(problems: List<Problem>): List<Problem> =
+    if (Problem.REMOVED in problems) listOf(Problem.REMOVED) else problems
+
+/** What the last thing that was sent still waits for. */
+@Composable
+private fun Exchange.awaited(): String? = if (delivery.isOver) null else delivery.read()
+
+@Composable
+private fun SendButtons(
+    sent: Delivery?,
+    canSend: Boolean,
+    actions: HomeActions,
+) {
+    MainButton(
+        sent?.read() ?: stringResource(R.string.send_clipboard),
+        actions.onSendClipboard,
+        // The button is the same for TalkBack: only what it says of the sending changes.
+        Modifier.semantics { if (sent != null) liveRegion = LiveRegionMode.Polite },
+        icon = if (sent == Delivery.Arrived) R.drawable.ic_check else R.drawable.ic_copy,
+        isEnabled = canSend,
+    )
+    MainButton(
+        stringResource(R.string.send_file),
+        actions.onSendFile,
+        icon = R.drawable.ic_file,
+        isMain = false,
+        isEnabled = canSend,
+    )
 }
 
 @Composable
@@ -130,6 +172,7 @@ private fun headline(network: Network): String {
     val others = network.devices.filterNot(Device::isThis)
     val connected = others.filter(Device::isConnected)
     return when {
+        Problem.REMOVED in network.problems -> stringResource(R.string.headline_removed)
         others.isEmpty() -> stringResource(R.string.headline_alone)
         connected.size == 1 -> stringResource(R.string.headline_connected_to, connected.first().shownName())
         connected.isNotEmpty() -> pluralStringResource(R.plurals.connected_to, connected.size, connected.size)
@@ -192,9 +235,9 @@ fun DeviceRow(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (!device.isThis && !(device.receivesCopies && device.sendsCopies)) {
+                clipboardLimit(device)?.let { text ->
                     Text(
-                        stringResource(R.string.clipboard_cut),
+                        stringResource(text),
                         color = palette.soft,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -204,3 +247,12 @@ fun DeviceRow(
         }
     }
 }
+
+/** What does not go through the clipboard of this device, if anything. */
+@StringRes
+internal fun clipboardLimit(device: Device): Int? =
+    when {
+        device.isThis || (device.receivesCopies && device.sendsCopies) -> null
+        device.receivesCopies || device.sendsCopies -> R.string.clipboard_cut
+        else -> R.string.clipboard_not_shared
+    }

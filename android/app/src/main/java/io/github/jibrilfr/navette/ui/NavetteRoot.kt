@@ -1,18 +1,10 @@
 package io.github.jibrilfr.navette.ui
 
-import android.Manifest
-import android.net.Uri
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -30,40 +21,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jibrilfr.navette.Creation
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
-import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.Exchange
 import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.core.Pairing
-import io.github.jibrilfr.navette.core.Problem
 import io.github.jibrilfr.navette.core.State
-import io.github.jibrilfr.navette.platform.Clipboard
-import io.github.jibrilfr.navette.platform.ShareActivity
-
-/** The screens. The home screen, or the welcome screen, is always under the others. */
-private object Screens {
-    const val HOME = "home"
-    const val WAY = "way"
-    const val CREATE = "create"
-    const val CREATE_LOCAL = "create-local"
-    const val JOIN = "join"
-    const val RECOVER = "recover"
-    const val INVITE = "invite"
-    const val HISTORY = "history"
-    const val SETTINGS = "settings"
-    const val PHONE = "phone"
-    const val APPS = "apps"
-    const val DEVICE = "device/"
-}
-
-private val SETTINGS_SCREENS = listOf(Screens.SETTINGS, Screens.PHONE, Screens.APPS)
-
-/** Where the way back leads. */
-private fun parent(screen: String) =
-    when (screen) {
-        Screens.PHONE -> Screens.SETTINGS
-        Screens.APPS -> Screens.PHONE
-        else -> Screens.HOME
-    }
+import io.github.jibrilfr.navette.platform.Right
 
 @Composable
 fun NavetteRoot(
@@ -73,6 +35,7 @@ fun NavetteRoot(
     modifier: Modifier = Modifier,
 ) {
     val shown by session.shown.collectAsStateWithLifecycle()
+    val rights = rememberRights { if (it == Right.NEARBY) session.useLocalNetwork() } ?: return
     LifecycleResumeEffect(session) {
         session.resume()
         onPauseOrDispose {}
@@ -82,7 +45,7 @@ fun NavetteRoot(
         if (shown.isBroken) {
             BrokenScreen(session)
         } else if (state != null) {
-            CurrentScreen(session, state, shown.history) { network, screen, onScreen ->
+            CurrentScreen(session, state, shown.history, rights) { network, screen, onScreen ->
                 when (screen) {
                     Screens.PHONE -> {
                         PhoneScreen(session.phone, { onScreen(Screens.APPS) }, { onScreen(Screens.SETTINGS) })
@@ -95,7 +58,7 @@ fun NavetteRoot(
                     else -> {
                         val onPhone = { onScreen(Screens.PHONE) }
                         val onBack = { onScreen(Screens.HOME) }
-                        SettingsScreen(session, network, usesSystemColors, onSystemColors, onPhone, onBack)
+                        SettingsScreen(session, network, rights, usesSystemColors, onSystemColors, onPhone, onBack)
                     }
                 }
             }
@@ -108,6 +71,7 @@ private fun CurrentScreen(
     session: Session,
     state: State,
     history: List<Exchange>,
+    rights: Rights,
     settings: @Composable (network: Network, screen: String, onScreen: (String) -> Unit) -> Unit,
 ) {
     var screen by rememberSaveable { mutableStateOf(Screens.HOME) }
@@ -145,12 +109,12 @@ private fun CurrentScreen(
         }
 
         screen == Screens.JOIN && (network == null || pairing != Pairing.None) -> {
-            JoinScreen(session, pairing, scanned, endPairing, endPairing)
+            JoinScreen(session, pairing, scanned, rights, endPairing, endPairing)
         }
 
         // The network appears a little before its words.
         network == null || creation == Creation.Running -> {
-            FirstScreens(session, screen, creation == Creation.Running, { screen = it })
+            FirstScreens(session, screen, creation == Creation.Running, rights, { screen = it })
         }
 
         else -> {
@@ -158,7 +122,7 @@ private fun CurrentScreen(
                 in SETTINGS_SCREENS -> settings(network, screen) { screen = it }
                 Screens.INVITE -> InviteScreen(session, pairing, network.relay, endPairing)
                 Screens.HISTORY -> HistoryScreen(session, history, home)
-                else -> NetworkScreens(session, network, screen, { screen = it })
+                else -> NetworkScreens(session, network, history.firstOrNull(), rights, screen, { screen = it })
             }
         }
     }
@@ -227,6 +191,7 @@ private fun FirstScreens(
     session: Session,
     screen: String,
     isCreating: Boolean,
+    rights: Rights,
     onScreen: (String) -> Unit,
 ) {
     val chooseWay = { onScreen(Screens.WAY) }
@@ -236,7 +201,7 @@ private fun FirstScreens(
         }
 
         screen == Screens.CREATE_LOCAL -> {
-            CreateLocalScreen(session, chooseWay)
+            CreateLocalScreen(session, rights, chooseWay)
         }
 
         screen == Screens.WAY -> {
@@ -246,63 +211,5 @@ private fun FirstScreens(
         else -> {
             WelcomeScreen(chooseWay, { onScreen(Screens.JOIN) }, { onScreen(Screens.RECOVER) })
         }
-    }
-}
-
-/** The home screen and the devices, that can send files. */
-@Composable
-private fun NetworkScreens(
-    session: Session,
-    network: Network,
-    screen: String,
-    onScreen: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    val action = rememberAction()
-    val messages = remember { SnackbarHostState() }
-    var target by rememberSaveable { mutableStateOf<String?>(null) }
-    val files =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-            if (uris.isNotEmpty()) context.startActivity(ShareActivity.intent(context, uris, target))
-        }
-    AskPermissions(session)
-    val empty = stringResource(R.string.clipboard_empty)
-    val failure = action.failure?.let { stringResource(it.message()) }
-    LaunchedEffect(action.failure) { failure?.let { messages.showSnackbar(it) } }
-    val device = network.devices.find { Screens.DEVICE + it.id == screen }
-    val own = network.devices.find(Device::isThis)
-    Box(Modifier.fillMaxSize()) {
-        if (device != null && own != null) {
-            DeviceScreen(session, device, own, { onScreen(Screens.HOME) }, {
-                target = device.id
-                files.launch(arrayOf("*/*"))
-            })
-        } else {
-            val actions =
-                HomeActions(
-                    onDevice = { onScreen(Screens.DEVICE + it.id) },
-                    onAdd = { onScreen(Screens.INVITE) },
-                    onRecent = { onScreen(Screens.HISTORY) },
-                    onSettings = { onScreen(Screens.SETTINGS) },
-                    onSendClipboard = {
-                        action.run {
-                            val copied = Clipboard.read(context)
-                            if (copied == null) {
-                                messages.showSnackbar(empty)
-                            } else {
-                                session.ask { it.sendClipboard(copied.content, copied.isSensitive, false) }
-                                Toast.makeText(context, R.string.sent, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    },
-                    onSendFile = {
-                        target = null
-                        files.launch(arrayOf("*/*"))
-                    },
-                    onProblem = { if (it == Problem.CONFLICT) onScreen(Screens.RECOVER) },
-                )
-            HomeScreen(network, action.isRunning, actions)
-        }
-        SnackbarHost(messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
     }
 }
