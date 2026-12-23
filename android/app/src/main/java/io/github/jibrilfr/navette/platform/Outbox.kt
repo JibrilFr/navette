@@ -136,14 +136,15 @@ class Outbox(
         }
     }
 
-    /** Stops a transfer, wherever it is. */
-    suspend fun cancel(transfer: String) {
-        if (copies.stop(transfer)) return
-        try {
+    /** Stops a transfer, wherever it is. Returns false if it could not: it goes on, or it ended meanwhile. */
+    suspend fun cancel(transfer: String): Boolean {
+        if (Copies.isCopy(transfer)) return copies.stop(transfer)
+        return try {
             session.ask { it.cancel(transfer) }
+            true
         } catch (failure: Failure) {
-            // It ended meanwhile.
             Log.w("Navette", "not cancelled: ${failure::class.simpleName}")
+            false
         }
     }
 

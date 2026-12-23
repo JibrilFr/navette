@@ -9,24 +9,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.concurrent.ConcurrentHashMap
 
 /** The large files that are on their way, in both directions. */
 class Transfers(
     private val session: Session,
 ) {
     private val steady = SteadyTransfers(::replace)
-    private val stopped = MutableStateFlow(emptySet<String>())
-
-    /** What the core calls a file that was copied first. */
-    private val names = ConcurrentHashMap<String, String>()
+    private val stopped = Stopped { session.outbox.cancel(it) }
     private val mutableShown = MutableStateFlow(emptyList<Followed>())
     val shown: StateFlow<List<Followed>> = mutableShown.asStateFlow()
 
     suspend fun follow() =
-        combine(session.shown, session.outbox.copies.shown, stopped, ::Sources).collectLatest { sources ->
+        combine(session.shown, session.outbox.copies.shown, stopped.ids, ::Sources).collectLatest { sources ->
             do {
                 val now = System.currentTimeMillis()
                 val followed = steady.update(sources.transfers, now, sources::isOver)
@@ -36,21 +31,15 @@ class Transfers(
             } while (next != null)
         }
 
-    /** The person stops it: it leaves the screen at once. */
-    suspend fun cancel(transfer: String) {
-        stopped.update { it + transfer }
-        val name = names[transfer] ?: transfer
-        stopped.update { it + name }
-        session.outbox.cancel(name)
-    }
+    /** The person stops it: it leaves the screen at once, unless it cannot be stopped. */
+    suspend fun cancel(transfer: String) = stopped.stop(transfer)
 
     private fun replace(
         before: String,
         after: String,
     ) {
-        names[before] = after
         // The person stopped it between its copy and its departure.
-        if (before in stopped.value) session.scope.launch { cancel(after) }
+        if (stopped.rename(before, after)) session.scope.launch { cancel(after) }
     }
 
     private class Sources(
