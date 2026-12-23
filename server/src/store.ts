@@ -22,6 +22,14 @@ export interface Packet {
   start?: { recipients: Uint8Array[]; age: number; lifetime: number };
 }
 
+export interface Stored {
+  /** How many parts are stored, from the first one. */
+  stored: number;
+  /** With the first part: the recipients that will not get the packet. */
+  skipped: Uint8Array[];
+  expiresAt: number;
+}
+
 export interface WaitingPart {
   sender: Uint8Array;
   packetId: Uint8Array;
@@ -42,11 +50,12 @@ const SCHEMA = `
   );
   CREATE TABLE IF NOT EXISTS device (id BLOB PRIMARY KEY, key BLOB, announcements BLOB) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS packet (
-    id INTEGER PRIMARY KEY, sender BLOB, packet_id BLOB, created_at INTEGER, expires_at INTEGER, parts INTEGER,
-    stored INTEGER, waiting INTEGER, UNIQUE (sender, packet_id)
+    id INTEGER PRIMARY KEY AUTOINCREMENT, sender BLOB, packet_id BLOB, created_at INTEGER, expires_at INTEGER,
+    keep_until INTEGER, parts INTEGER, stored INTEGER, size INTEGER, waiting INTEGER, UNIQUE (sender, packet_id)
   );
   CREATE TABLE IF NOT EXISTS part (id INTEGER PRIMARY KEY, bytes BLOB);
   CREATE TABLE IF NOT EXISTS delivery (recipient BLOB, packet INTEGER, PRIMARY KEY (recipient, packet)) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS delivery_packet ON delivery (packet);
   CREATE TABLE IF NOT EXISTS entry (id BLOB, author BLOB, bytes BLOB, PRIMARY KEY (author, id));
 `;
 
@@ -115,11 +124,13 @@ export class Store {
     this.#run("INSERT INTO device VALUES (?, ?, NULL) ON CONFLICT DO UPDATE SET key = excluded.key", device, key);
   }
 
-  /** Forgets a device and what was waiting for it. The entries it stored may still be needed by the others. */
+  /** Forgets a device, what was waiting for it, and its unfinished packets. The entries it stored may still be needed by the others. */
   revoke(device: Uint8Array): void {
     this.#run("DELETE FROM device WHERE id = ?", device);
     const waiting = this.#all("SELECT packet FROM delivery WHERE recipient = ?", device);
     for (const { packet } of waiting) this.#deliver(device, Number(packet));
+    const unfinished = this.#all("SELECT id FROM packet WHERE sender = ? AND stored < parts", device);
+    for (const { id } of unfinished) this.#deletePacket(Number(id));
   }
 
   nextSequence(): number {
@@ -130,36 +141,51 @@ export class Store {
   // --- Packets ---
 
   /** Stores a part. Returns how many parts are stored now, or why the packet is refused. */
-  putPart(packet: Packet, now: number): { stored: number; expiresAt: number } | { refusal: number } {
+  putPart(packet: Packet, now: number): Stored | { refusal: number } {
     return this.#storage.transactionSync(() => {
-      const known = this.#packet(packet.sender, packet.packetId) ?? this.#startPacket(packet, now);
-      if (typeof known === "number") return { refusal: known };
-      const { id, parts, stored, expiresAt } = known;
+      const known = this.#packet(packet.sender, packet.packetId);
+      const started = known ? { ...known, skipped: [] } : this.#startPacket(packet, now);
+      if (typeof started === "number") return { refusal: started };
+      const { id, parts, stored, skipped, expiresAt } = started;
       // Parts come in order. Another one tells the device where to start again after a cut.
-      if (packet.index !== stored || packet.count !== parts) return { stored, expiresAt };
+      if (packet.index !== stored || packet.count !== parts) return { stored, skipped, expiresAt };
+      const used = this.#count("SELECT COALESCE(SUM(size), 0) AS n FROM packet");
+      if (used + packet.bytes.length > Limits.waitingBytes) {
+        this.#deletePacket(id);
+        return { refusal: Refusal.full };
+      }
       this.#run("INSERT INTO part VALUES (?, ?)", partRow(id, stored), packet.bytes);
-      this.#run("UPDATE packet SET stored = ? WHERE id = ?", stored + 1, id);
-      return { stored: stored + 1, expiresAt };
+      // A packet that its sender gave up must not take room for days.
+      const row = this.#first(
+        `UPDATE packet SET stored = stored + 1, size = size + ?,
+         expires_at = CASE WHEN stored + 1 = parts THEN keep_until ELSE MIN(keep_until, ?) END
+         WHERE id = ? RETURNING expires_at`,
+        ...[packet.bytes.length, now + Limits.incompleteLifetime, id],
+      );
+      return { stored: stored + 1, skipped, expiresAt: Number(row?.expires_at) };
     });
   }
 
   #startPacket({ sender, packetId, count, start }: Packet, now: number) {
-    if (!start) return Refusal.noRecipient; // it expired or was withdrawn meanwhile
+    if (!start) return Refusal.unknown;
     const allowed = start.recipients.filter((device) => this.deviceKey(device));
     if (allowed.length === 0) return Refusal.noRecipient;
-    const reserved = this.#count("SELECT COALESCE(SUM(parts), 0) AS n FROM packet");
-    const isFull = (device: Uint8Array) =>
-      this.#count("SELECT COUNT(*) AS n FROM delivery WHERE recipient = ?", device) >= Limits.packetsPerDevice;
-    if (reserved + count > Limits.waitingParts || allowed.some(isFull)) return Refusal.full;
-    const expiresAt = now + start.lifetime;
+    // A device that has been away for long must not prevent the others from receiving.
+    const recipients = allowed.filter(
+      (device) =>
+        this.#count("SELECT COUNT(*) AS n FROM delivery WHERE recipient = ?", device) < Limits.packetsPerDevice,
+    );
+    if (recipients.length === 0) return Refusal.full;
+    const keepUntil = now + start.lifetime;
     const id = Number(
       this.#first(
-        "INSERT INTO packet VALUES (NULL, ?, ?, ?, ?, ?, 0, ?) RETURNING id",
-        ...[sender, packetId, now - start.age, expiresAt, count, allowed.length],
+        "INSERT INTO packet VALUES (NULL, ?, ?, ?, ?, ?, ?, 0, 0, ?) RETURNING id",
+        ...[sender, packetId, now - start.age, keepUntil, keepUntil, count, recipients.length],
       )?.id,
     );
-    for (const device of allowed) this.#run("INSERT INTO delivery VALUES (?, ?)", device, id);
-    return { id, parts: count, stored: 0, expiresAt };
+    for (const device of recipients) this.#run("INSERT INTO delivery VALUES (?, ?)", device, id);
+    const skipped = start.recipients.filter((device) => !recipients.includes(device));
+    return { id, parts: count, stored: 0, skipped, expiresAt: keepUntil };
   }
 
   recipients(sender: Uint8Array, packetId: Uint8Array): Uint8Array[] {
@@ -210,28 +236,39 @@ export class Store {
     this.#storage.transactionSync(() => this.#deliver(device, packet));
   }
 
-  withdraw(sender: Uint8Array, packetId: Uint8Array): void {
+  /** Returns the devices that were waiting for the packet. */
+  withdraw(sender: Uint8Array, packetId: Uint8Array): Uint8Array[] {
+    const recipients = this.recipients(sender, packetId);
     const packet = this.#packet(sender, packetId);
     if (packet) this.#storage.transactionSync(() => this.#deletePacket(packet.id));
+    return recipients;
   }
 
-  /** Deletes what is too old, and returns when to come back. */
-  expire(now: number): number | undefined {
+  /** Deletes what is too old. Returns when to come back, and the devices that were waiting for it. */
+  expire(now: number): { next: number | undefined; recipients: Uint8Array[] } {
+    const query = "SELECT DISTINCT recipient FROM delivery JOIN packet ON id = packet WHERE expires_at <= ?";
+    const recipients = this.#all(query, now).map((row) => bytes(row.recipient));
     for (const { id } of this.#all("SELECT id FROM packet WHERE expires_at <= ?", now)) this.#deletePacket(Number(id));
     const next = this.#first("SELECT MIN(expires_at) AS next FROM packet")?.next;
-    return typeof next === "number" ? next : undefined;
+    return { next: typeof next === "number" ? next : undefined, recipients };
   }
 
   // --- The book and the receive keys ---
 
-  /** Stores entries of the device book, up to the limit. Returns how many are stored. */
+  /** Stores entries of the device book, up to the limits. Returns how many are stored. */
   putEntries(author: Uint8Array, entries: readonly Entry[]): number {
     return this.#storage.transactionSync(() => {
       let room = Limits.entriesPerDevice - this.#count("SELECT COUNT(*) AS n FROM entry WHERE author = ?", author);
+      const size = "SELECT COALESCE(SUM(LENGTH(bytes)), 0) AS n FROM entry";
+      let bytesLeft = Math.min(
+        Limits.bookBytes - this.#count(size),
+        Limits.bookBytesPerDevice - this.#count(`${size} WHERE author = ?`, author),
+      );
       let stored = 0;
       for (const [id, entry] of entries) {
-        const isKnown = this.#first("SELECT 1 FROM entry WHERE author = ? AND id = ?", author, id);
-        if (!isKnown && room-- <= 0) break;
+        const known = this.#first("SELECT LENGTH(bytes) AS size FROM entry WHERE author = ? AND id = ?", author, id);
+        bytesLeft -= entry.length - Number(known?.size ?? 0);
+        if (bytesLeft < 0 || (!known && room-- <= 0)) break;
         this.#putEntry(author, id, entry);
         stored++;
       }

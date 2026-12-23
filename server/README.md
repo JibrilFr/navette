@@ -4,16 +4,24 @@ The relay Navette's apps talk through: a Cloudflare Worker that forwards end-to-
 
 It follows [`docs/protocol.md`](../docs/protocol.md) §8 and §12.3. It has **not been audited**.
 
-| File | What it does |
-|---|---|
-| `src/index.ts` | receives the connections, limits them, and hands them to the relay |
-| `src/relay.ts` | the only Durable Object: setup, authentication, orders, packets, recovery, pairing |
-| `src/store.ts` | what it keeps, in SQLite |
-| `src/frames.ts` | frames and limits |
-| `src/cbor.ts`, `src/crypto.ts` | encoding, hashes and signatures |
+| File                           | What it does                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
+| `src/index.ts`                 | receives the connections, limits them, and hands them to the relay                 |
+| `src/connection.ts`            | what is remembered about each connection                                           |
+| `src/relay.ts`                 | the only Durable Object: setup, authentication, orders, packets, recovery, pairing |
+| `src/store.ts`                 | what it keeps, in SQLite                                                           |
+| `src/frames.ts`                | frames and limits                                                                  |
+| `src/cbor.ts`, `src/crypto.ts` | encoding, hashes and signatures                                                    |
 
 The relay fits in Cloudflare's free plan and sleeps between two messages. It needs one secret, `SETUP_CODE`: the app
 generates it when you add a relay.
+
+## Deploy
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/JibrilFr/navette/tree/main/server)
+
+Cloudflare copies this folder to a repository of yours, asks for `SETUP_CODE`, and gives you an address ending in
+`workers.dev`: enter it in the app.
 
 ## Develop
 

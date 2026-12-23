@@ -317,7 +317,7 @@ describe("packets", () => {
     expect((await a.next(25)).get(2)).toBe(0);
     await send(a, [phone]);
     await runInDurableObject(stub(), (_, { storage }) =>
-      storage.sql.exec("UPDATE packet SET parts = ?", Limits.waitingParts),
+      storage.sql.exec("UPDATE packet SET size = ?", Limits.waitingBytes),
     );
     a.send(20, parts([phone.id], random(16), HELLO)[0] as Value);
     expect((await a.next(25)).get(2)).toBe(1);

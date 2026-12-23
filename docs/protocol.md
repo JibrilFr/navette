@@ -641,17 +641,22 @@ The relay closes the connection on any invalid frame. Unknown frame types are in
 | 1000 | done (setup, recovery) |
 | 4000 | invalid frame |
 | 4001 | refused: wrong signature, unknown device, wrong setup code |
-| 4002 | too slow: 30 seconds to authenticate, 2 minutes to pair |
+| 4002 | too slow: 30 seconds to authenticate or set up, 2 minutes to pair, 2 minutes to recover and 15 more once the book is read |
 | 4003 | replaced by a newer connection of the same device |
 | 4004 | revoked, or the relay was set up or recovered again |
-| 4005 | too many frames |
+| 4005 | too many frames, or too many connections that are not authenticated: the oldest one makes room |
 | 4006 | pairing: the other side is not there, or left |
+| 1011 | the relay itself failed, for example because the free plan is used up until midnight UTC |
+
+A device closed with 4005 waits for the next minute, and one closed with 1011 for longer and longer, before it connects
+again. The relay treats the frames of one connection in order, each one completely before the next. It checks the times
+above when a frame or a new connection arrives, so a connection can stay open a little longer.
 
 A device checks that its connection still works by sending the **text** message `ping`; the relay answers `pong`
 without waking up, so this costs nothing. The answer can overtake the answers to earlier frames.
 
 Before the WebSocket opens, the relay answers with an HTTP status: 409 if it was never set up, 429 if there are too many
-connections from this address, 503 if it was deployed without a `SETUP_CODE` of at least 16 characters.
+connections from this address, 503 if it was deployed without a `SETUP_CODE` of 16 to 256 characters.
 `GET /v1/health` answers `{"service": "navette-relay", "protocol": 1, "ready": true}`.
 
 ### 8.2 Setup
@@ -712,7 +717,8 @@ signed_order = [order, bstr .size 64]   ; Sign(author key, "relay-order", enc([r
 ```
 
 Frame `[10, signed_order]` sends an order; the relay answers `[11, {1: uint}]` with the new sequence, or `[12, {1:
-uint}]` with its current sequence if the order's was wrong, so that the device can retry. A device that applies a
+uint, 2: uint}]` with its current sequence and the reason: 0 the sequence of the order was wrong, so the device can
+retry; 1 the list is full (64 devices). A device that applies a
 removal or an addition in the book MUST send the matching order. Revoking a device closes its connection and deletes
 its pending packets. A device whose own book says a device is removed but the relay still allows it sends the missing
 revocation. **Paused** devices are not revoked: they must still be able to reach the relay to settle the conflict.
@@ -727,8 +733,9 @@ A packet travels in **parts** of 1 MiB (the last one may be shorter), at most 12
 ```text
 device → relay : [20, {? 1: [+ recipient device_ids], 2: packet_id (bstr .size 16), 3: index, 4: number of parts,
                        5: bstr, ? 6: age (uint, ms), ? 7: lifetime (uint, ms)}]   ; 1, 6 and 7 with part 0 only
-relay  → device: [24, {1: packet_id, 2: uint}]     ; how many parts are stored, from the first one
-relay  → device: [25, {1: packet_id, 2: uint}]     ; refused: 0 no allowed recipient, 1 full
+relay  → device: [24, {1: packet_id, 2: uint,      ; how many parts are stored, from the first one
+                       ? 3: [+ device_ids]}]       ; after part 0: the recipients that will not get the packet
+relay  → device: [25, {1: packet_id, 2: uint}]     ; refused: 0 no allowed recipient, 1 full, 2 unknown packet
 device → relay : [27, {1: packet_id}]              ; withdraw a packet from those who have not received it yet
 
 relay  → device: [21, {1: sender device_id, 2: packet_id, 3: index, 4: number of parts, 5: bstr, 6: age (uint, ms)}]
@@ -740,7 +747,9 @@ relay  → device: [23, {}]                   ; every packet that was waiting at
 - The sender sends the parts in order. The relay stores a part only if it is the next one, and frame 24 always tells
   where to go on: after a cut, the sender sends part 0 again and continues from there. The packet is safe on the relay
   when frame 24 gives the number of parts.
-- The relay ignores recipients that are not on its allow list.
+- The relay skips the recipients that are not on its allow list, and those for which too many packets wait already.
+- A refused packet is not kept at all: the sender starts again with part 0 (at once if it was unknown, later if the
+  relay is full). The relay forgets a packet that stays incomplete for an hour.
 - The relay sends part 0 of a complete packet as soon as it can, and the receiver asks for the others one by one, so
   neither side holds a whole file in memory. If the packet has expired or was withdrawn, no answer comes.
 - At most 8 packets are sent and not confirmed. A device confirms a packet once it has stored or refused it. What it
@@ -764,7 +773,7 @@ The relay also keeps, for any device that connects later:
 
 ```text
 device → relay : [30, {1: [* [entry_id, bstr]]}]   ; store sealed or unencrypted book entries, at most 80 KiB each
-relay  → device: [34, {1: uint}]                   ; how many were stored, from the first one: fewer if it is full
+relay  → device: [34, {1: uint}]                   ; how many were stored, from the first one: fewer if it is full (§14)
 device → relay : [31, {}]                          ; fetch every entry
 relay  → device: [35, {1: [* [entry_id, bstr]], 2: bool}]   ; in as many frames as needed; true with the last one
 device → relay : [32, {1: [* bstr]}]               ; my receive key announcements, at most 9, instead of the last ones
@@ -784,7 +793,8 @@ relay  → device: [36, {1: [* [device_id, bstr]]}]  ; enc([* bstr]) of each dev
   clear fields of the item header (`created_at`, `book_head`, key epochs). The kind of item, its flags, its name and
   type are inside the encrypted content.
 - Packets are kept for the retention set in the book (default **24 hours**, 1 hour to 7 days), and deleted as soon as
-  every recipient has confirmed delivery.
+  every recipient has confirmed delivery. Cloudflare itself can restore the database of a relay for 30 days, so whoever
+  controls the Cloudflare account can get back packets that were deleted, still encrypted.
 - The relay rejects oversized frames before reading them, and logs nothing. Its limits (§14) keep it within
   Cloudflare's free plan.
 - It checks signatures with the runtime's Ed25519, which does not refuse every key that §1.3 refuses. This is harmless:
@@ -1070,12 +1080,16 @@ device.
 | Item content through the relay | 100 MiB (padded size at most 112 MiB) |
 | Name of a device | 64 Unicode scalar values |
 | Devices in a network | 32 |
-| Pending packets on the relay | 1 000 per device, 640 parts of 1 MiB for the network |
-| Book entries stored on the relay | 4 096 per device |
+| Pending packets on the relay | 4 000 per device, 640 MiB for the network |
+| Book entries stored on the relay | 4 096 entries and 4 MiB per device, 12 MiB for the network |
+| Announcement of a receive key, stored on the relay | 1 024 bytes |
 | Devices on the allow list of the relay | 64 |
 | Frames per device | 1 200 per minute |
 | New connections per IP address (IPv6: per /64) | 60 per minute |
-| Frames 110 | 16 MiB |
+| Connections that are not authenticated | 64 to connect, 32 to pair, 16 to set up, 16 to recover; from one IP address 16, 4, 4 and 4 |
+| Frames | 1 MiB + 4 KiB; frame 110: 16 MiB, with at most 8 192 entries |
+| Values (numbers, strings, lists…) in one frame | 16 384; frame 110: 32 768 |
+| Pairing through the relay | 512 messages and 16 MiB per connection |
 | Clock tolerance for items from the future | 10 minutes |
 | Invitation lifetime | 90 seconds, one handshake |
 | Pairing handshake | 30 seconds |
