@@ -5,7 +5,7 @@ use crate::instance::Order;
 use crate::phone::Phones;
 use crate::secrets::DpapiStore;
 use crate::ui::{MainWindow, Model, Problem, Screen};
-use crate::{downloads, integration, notify, phone, print, show};
+use crate::{downloads, integration, notify, phone, print, show, trial};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{
     App, Config, Exchange, ExchangeContent, ExchangeKind, IncomingFile, OutgoingFile, Platform, ReceivedCopy,
@@ -29,8 +29,6 @@ const WORDS: &str = "words-to-keep";
 const SETUP_CODE: &str = "setup-code";
 /// How long a one-time copy stays on the clipboard.
 const ONE_TIME_LIFE: Duration = Duration::from_secs(120);
-/// Time left to the app that copies.
-const SETTLING: Duration = Duration::from_millis(120);
 const KEEP_ALIVE: Duration = Duration::from_secs(120);
 
 /// What the core tells.
@@ -271,8 +269,8 @@ impl Session {
     }
 
     fn save(self: &Arc<Self>, file: &IncomingFile) {
-        let folder = dirs::download_dir().map(|folder| folder.join("Navette"));
-        let saved = folder.and_then(|folder| downloads::save(&file.path, &folder, &file.name, &file.id).ok());
+        let saved =
+            downloads::folder().and_then(|folder| downloads::save(&file.path, &folder, &file.name, &file.id).ok());
         let name = file.name.clone();
         let Some(path) = saved else {
             // It stays in the core, and is given again at the next start.
@@ -290,26 +288,17 @@ impl Session {
     /// Sends what is copied, as long as Navette runs.
     fn watch_clipboard(self: &Arc<Self>) {
         loop {
-            if let Ok(monitor) = clipboard_win::Monitor::new() {
-                self.follow_clipboard(monitor);
+            if let Ok(watcher) = clipboard::Watcher::new() {
+                self.follow_clipboard(watcher);
             }
             // Windows refused: this is tried again as long as Navette runs.
             thread::sleep(Duration::from_secs(5));
         }
     }
 
-    fn follow_clipboard(self: &Arc<Self>, mut monitor: clipboard_win::Monitor) {
+    fn follow_clipboard(self: &Arc<Self>, mut watcher: clipboard::Watcher) {
         let mut copies = TripleCopy::default();
-        while let Ok(true) = monitor.recv() {
-            // The other app often needs the clipboard again just after: reading at once would make its copy fail.
-            let start = Instant::now();
-            let mut times = vec![start];
-            while start.elapsed() < SETTLING {
-                thread::sleep(Duration::from_millis(10));
-                while let Ok(true) = monitor.try_recv() {
-                    times.push(Instant::now());
-                }
-            }
+        while let Some(times) = watcher.wait() {
             if self.app().is_ok_and(|app| app.state().network.is_none()) {
                 continue;
             }
@@ -435,7 +424,7 @@ impl Session {
             });
             return;
         }
-        let last = integration::last_device();
+        let last = integration::text(integration::LAST_DEVICE).unwrap_or_default();
         others.sort_by_key(|device| device.id != last);
         let names: Vec<_> =
             files.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
@@ -465,7 +454,7 @@ impl Session {
             return Err(failed.failure.into());
         }
         // Only the order of the next choice depends on it.
-        let _ = integration::set_last_device(device);
+        let _ = integration::set_text(integration::LAST_DEVICE, device);
         Ok(())
     }
 
@@ -643,7 +632,7 @@ impl Session {
 
 /// The recovery words are in the language of Windows.
 fn language() -> Language {
-    if sys_locale::get_locale().is_some_and(|locale| locale.starts_with("fr")) {
+    if trial::language().or_else(sys_locale::get_locale).is_some_and(|locale| locale.starts_with("fr")) {
         Language::French
     } else {
         Language::English

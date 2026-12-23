@@ -1,12 +1,22 @@
 //! The files received, saved in `Downloads\Navette`.
 
+use crate::trial;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
+use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const MAX_COPIES: u32 = 10_000;
+
+/// Where they go.
+pub(crate) fn folder() -> Option<PathBuf> {
+    match trial::directory() {
+        Some(directory) => Some(directory.join("Downloads")),
+        None => dirs::download_dir().map(|folder| folder.join("Navette")),
+    }
+}
 
 /// Saves a file under this name, or a close one: nothing is replaced. It only has its name once it is complete: if
 /// Navette stops before, the next try starts again with the same `id`.
@@ -60,7 +70,9 @@ fn create(folder: &Path, name: &str) -> io::Result<PathBuf> {
 
 /// Shows a file in the Explorer. It is never opened: it may be a program.
 pub(crate) fn reveal(path: &Path) {
-    use std::os::windows::process::CommandExt as _;
+    if let Some(directory) = trial::directory() {
+        return trial::note(directory, &format!("reveal {}", path.display()));
+    }
     // A path cannot contain a quote.
     let _ = Command::new(windows().join("explorer.exe")).raw_arg(format!("/select,\"{}\"", path.display())).spawn();
 }

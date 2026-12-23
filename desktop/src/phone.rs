@@ -5,6 +5,7 @@
 use crate::integration::APP_ID;
 use crate::notify;
 use crate::session::Session;
+use crate::trial;
 use crate::ui::{Model, Texts};
 use navette_client::app::ReceivedMessage;
 use navette_core::message::{Message, Notification, Ringing};
@@ -187,6 +188,9 @@ impl Phones {
 
 /// Removes the notifications of the last time: their buttons do nothing anymore.
 pub(crate) fn clean() {
+    if trial::directory().is_some() {
+        return;
+    }
     // There may be none.
     let _ = ToastNotificationManager::History()
         .and_then(|history| history.RemoveGroupWithId(&GROUP.into(), &APP_ID.into()));
