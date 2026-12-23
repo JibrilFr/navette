@@ -140,6 +140,8 @@
     <string name="failure_unexpected">Something unexpected happened.</string>
     <string name="problem_storage">Navette cannot save its data. Check the free space.</string>
     <string name="problem_conflict">Two devices removed each other. Tap to settle it with your recovery words.</string>
+    <string name="failure_cancelled">It was cancelled.</string>
+    <string name="problem_refused">Your relay does not accept this device anymore. It may have been removed from the network.</string>
     <string name="problem_removed">This device was removed from the network. Leave the network in the settings, then join it again.</string>
     <string name="problem_wrong_recovery_key">The relay was taken over with other recovery words.</string>
     <string name="problem_relay_full">The relay is full. It will work again when your devices come back.</string>

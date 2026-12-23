@@ -38,6 +38,7 @@ fun Failure.message(): Int =
         is Failure.NotFound -> R.string.failure_not_found
         is Failure.NotAllowed -> R.string.failure_not_allowed
         is Failure.Storage -> R.string.problem_storage
+        is Failure.Cancelled -> R.string.failure_cancelled
         is Failure.Unexpected -> R.string.failure_unexpected
     }
 
@@ -46,6 +47,7 @@ fun Problem.message(): Int =
     when (this) {
         Problem.CONFLICT -> R.string.problem_conflict
         Problem.REMOVED -> R.string.problem_removed
+        Problem.REFUSED -> R.string.problem_refused
         Problem.WRONG_RECOVERY_KEY -> R.string.problem_wrong_recovery_key
         Problem.RELAY_FULL -> R.string.problem_relay_full
         Problem.NEEDS_UPDATE -> R.string.problem_needs_update

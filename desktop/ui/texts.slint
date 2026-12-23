@@ -28,6 +28,7 @@ export global Texts {
         if (problem == Problem.not-allowed) { return @tr("This is not possible now."); }
         if (problem == Problem.storage) { return @tr("Navette cannot save its data. Check the free space."); }
         if (problem == Problem.conflict) { return @tr("Two devices removed each other. Click to settle it with your recovery words."); }
+        if (problem == Problem.relay-refused) { return @tr("Your relay does not accept this device anymore. It may have been removed from the network."); }
         if (problem == Problem.wrong-recovery-key) { return @tr("The relay was taken over with other recovery words."); }
         if (problem == Problem.relay-full) { return @tr("The relay is full. It will work again when your devices come back."); }
         if (problem == Problem.needs-update) { return @tr("Another device has a newer version: update Navette."); }

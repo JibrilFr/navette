@@ -228,7 +228,7 @@ class Session(
             }
         }
 
-        override fun notDelivered() = Notifications.notDelivered(app)
+        override fun notDelivered(exchange: Exchange?) = Notifications.notDelivered(app)
     }
 
     /** A copy that waits for its turn. */

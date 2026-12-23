@@ -138,6 +138,8 @@
     <string name="failure_unexpected">Un problème inattendu s’est produit.</string>
     <string name="problem_storage">Navette ne peut pas enregistrer ses données. Vérifie l’espace libre.</string>
     <string name="problem_conflict">Deux appareils se sont retirés l’un l’autre. Appuie pour trancher avec tes mots de secours.</string>
+    <string name="failure_cancelled">Envoi annulé.</string>
+    <string name="problem_refused">Ton relais n’accepte plus cet appareil. Il a peut-être été retiré du réseau.</string>
     <string name="problem_removed">Cet appareil a été retiré du réseau. Quitte le réseau dans les réglages, puis rejoins-le.</string>
     <string name="problem_wrong_recovery_key">Le relais a été repris avec d’autres mots de secours.</string>
     <string name="problem_relay_full">Le relais est plein. Il remarchera quand tes appareils reviendront.</string>

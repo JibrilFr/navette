@@ -932,6 +932,10 @@ msgid "Two devices removed each other. Click to settle it with your recovery wor
 msgstr "Deux appareils se sont retirés l’un l’autre. Clique pour régler ça avec tes mots de secours."
 
 msgctxt "Texts"
+msgid "Your relay does not accept this device anymore. It may have been removed from the network."
+msgstr "Ton relais n’accepte plus cet appareil. Il a peut-être été retiré du réseau."
+
+msgctxt "Texts"
 msgid "The relay was taken over with other recovery words."
 msgstr "Le relais a été repris avec d’autres mots de secours."
 
