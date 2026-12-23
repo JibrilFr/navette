@@ -24,29 +24,31 @@ export component Notice inherits Opening {
 }
 
 // Asks before something that cannot be undone. `is-asking` shows the question.
-export component Question inherits VerticalLayout {
+export component Question inherits Opening {
     in property <string> question;
     in property <string> answer;
     callback confirmed();
     callback cancelled();
-    spacing: 12px;
     // It is often lower than the button that opened it.
-    init => { root.ensure-visible(ScrollBehavior.smooth); }
-    Notice {
-        text: root.question;
-        is-problem: false;
-    }
-    Pair {
-        MainButton {
-            text: @tr("Cancel");
-            is-main: false;
-            horizontal-stretch: 1;
-            clicked => { root.cancelled(); }
+    comes-into-view: true;
+    VerticalLayout {
+        spacing: 12px;
+        Notice {
+            text: root.question;
+            is-problem: false;
         }
-        MainButton {
-            text: root.answer;
-            horizontal-stretch: 1;
-            clicked => { root.confirmed(); }
+        Pair {
+            MainButton {
+                text: @tr("Cancel");
+                is-main: false;
+                horizontal-stretch: 1;
+                clicked => { root.cancelled(); }
+            }
+            MainButton {
+                text: root.answer;
+                horizontal-stretch: 1;
+                clicked => { root.confirmed(); }
+            }
         }
     }
 }
@@ -168,6 +170,7 @@ export component SendingRow inherits Opening {
     accessible-role: AccessibleRole.text;
     accessible-label: title + ", " + state;
     accessible-live-region: polite;
+    comes-into-view: true;
 
     HorizontalLayout {
         padding: 12px;
@@ -207,6 +210,14 @@ export component SendingRow inherits Opening {
                 text: Texts.resend();
                 label: Texts.resend() + ", " + root.title;
                 clicked => { Model.resend(root.sending.ids); }
+            }
+        }
+        if root.step == DeliveryStep.waiting || root.step == DeliveryStep.stored: VerticalLayout {
+            alignment: center;
+            SmallButton {
+                text: @tr("Cancel");
+                label: @tr("Cancel {}", root.title);
+                clicked => { Model.cancel(root.sending.ids); }
             }
         }
         if root.step != DeliveryStep.sending: VerticalLayout {

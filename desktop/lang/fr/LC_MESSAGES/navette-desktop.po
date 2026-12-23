@@ -1117,6 +1117,26 @@ msgctxt "Texts"
 msgid "Refused by {}"
 msgstr "Refusé par {}"
 
+msgctxt "Texts"
+msgid "{} GB"
+msgstr "{} Go"
+
+msgctxt "Texts"
+msgid "{} MB"
+msgstr "{} Mo"
+
+msgctxt "Texts"
+msgid "{} KB"
+msgstr "{} ko"
+
+msgctxt "Texts"
+msgid "{0} of {1}"
+msgstr "{0} sur {1}"
+
+msgctxt "Texts"
+msgid "{0} of {1} · {2}/s"
+msgstr "{0} sur {1} · {2}/s"
+
 msgctxt "Question"
 msgid "Cancel"
 msgstr "Annuler"
@@ -1145,6 +1165,14 @@ msgctxt "SendingRow"
 msgid "Close"
 msgstr "Fermer"
 
+msgctxt "SendingRow"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "SendingRow"
+msgid "Cancel {}"
+msgstr "Annuler {}"
+
 msgctxt "NotSentCard"
 msgid "And {} others."
 msgstr "Et {} autres."
@@ -1156,3 +1184,31 @@ msgstr "Fermer"
 msgctxt "Several"
 msgid "{} did not get it"
 msgstr "{} ne l’ont pas reçu"
+
+msgctxt "Decimal mark"
+msgid "."
+msgstr ","
+
+msgctxt "TransferCard"
+msgid "On its way to {}"
+msgstr "En route vers {}"
+
+msgctxt "TransferCard"
+msgid "From {}"
+msgstr "De {}"
+
+msgctxt "TransferCard"
+msgid "Preparing…"
+msgstr "Préparation…"
+
+msgctxt "TransferCard"
+msgid "Checking…"
+msgstr "Vérification…"
+
+msgctxt "TransferCard"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "TransferCard"
+msgid "Cancel {}"
+msgstr "Annuler {}"

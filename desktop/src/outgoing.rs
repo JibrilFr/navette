@@ -1,17 +1,18 @@
 //! What the person sends: the clipboard, and files.
 
 use crate::clipboard::{self, Clip};
+use crate::moves::{self, Moves};
 use crate::sendings::Sendings;
 use crate::session::{Result, Session, lock};
 use crate::ui::{MainWindow, Model, Problem};
 use crate::{integration, sent, show};
-use navette_client::app::{Exchange, OutgoingFile};
+use navette_client::app::{Delivery, Exchange, OutgoingFile, Transfer};
 use slint::ComponentHandle as _;
 use std::fs::{File, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// What waits here.
 #[derive(Default)]
@@ -19,6 +20,9 @@ pub(crate) struct Outgoing {
     /// The files that wait for the choice of a device.
     waiting: Mutex<Vec<PathBuf>>,
     pub(crate) sendings: Mutex<Sendings>,
+    pub(crate) moves: Mutex<Moves>,
+    /// When what is shown changes by itself.
+    alarm: Mutex<Option<Instant>>,
 }
 
 /// A file that did not leave, and why.
@@ -78,21 +82,56 @@ impl Session {
     /// Shows how far everything that the person sent went.
     pub(crate) fn show_sendings(self: &Arc<Self>) {
         let Ok(app) = self.app() else { return };
+        let now = Instant::now();
+        let is_over = |transfer: &Transfer| {
+            let delivery = app.exchange(&transfer.id).map(|exchange| exchange.delivery);
+            delivery.is_some_and(|delivery| !matches!(delivery, Delivery::Sending { .. } | Delivery::Waiting { .. }))
+        };
+        let (transfers, first) = lock(&self.outgoing.moves).update(now, app.state().transfers, is_over);
+        let (mut lines, second) = lock(&self.outgoing.sendings).lines(now, |id| app.exchange(id));
         // A large file has its own place, with its progress.
-        let moving: Vec<_> = app.state().transfers.into_iter().map(|transfer| transfer.id).collect();
-        let find = |id: &str| app.exchange(id);
-        let (mut lines, next) = lock(&self.outgoing.sendings).lines(Instant::now(), find);
-        lines.retain(|line| !line.ids.iter().all(|id| moving.contains(id)));
-        self.on_window(move |window| sent::show(window, &lines));
-        if let Some(next) = next {
-            let session = Arc::downgrade(self);
-            thread::spawn(move || {
-                thread::sleep(next);
-                if let Some(session) = session.upgrade() {
-                    session.show_sendings();
-                }
-            });
+        lines.retain(|line| !line.ids.iter().all(|id| transfers.iter().any(|transfer| transfer.id == *id)));
+        self.on_window(move |window| {
+            moves::show(window, &transfers);
+            sent::show(window, &lines);
+        });
+        if let Some(next) = first.into_iter().chain(second).min() {
+            self.show_sendings_after(next);
         }
+    }
+
+    fn show_sendings_after(self: &Arc<Self>, delay: Duration) {
+        let now = Instant::now();
+        let mut alarm = lock(&self.outgoing.alarm);
+        if alarm.is_some_and(|alarm| alarm > now && alarm <= now + delay) {
+            return;
+        }
+        *alarm = Some(now + delay);
+        let session = Arc::downgrade(self);
+        thread::spawn(move || {
+            thread::sleep(delay);
+            if let Some(session) = session.upgrade() {
+                session.show_sendings();
+            }
+        });
+    }
+
+    /// Stops what the person sent, for the devices that do not have it yet.
+    pub(crate) fn cancel(self: &Arc<Self>, ids: Vec<String>) {
+        self.run(move |session| {
+            for id in ids {
+                // It may have arrived meanwhile: its line tells it.
+                let _ = session.app()?.cancel(&id);
+            }
+            session.refresh();
+            Ok(())
+        });
+    }
+
+    /// Stops a large file, here and on the other device.
+    pub(crate) fn cancel_transfer(self: &Arc<Self>, id: String) {
+        lock(&self.outgoing.moves).stop(&id);
+        self.cancel(vec![id]);
     }
 
     /// The person saw it.

@@ -7,6 +7,8 @@ export enum ExchangeKind { text, secret, image, file }
 
 // How far something that was sent went.
 export enum DeliveryStep { unknown, sending, waiting, stored, arrived, replaced, missed, refused, cancelled }
+export enum TransferStep { preparing, moving, checking }
+export enum SizeUnit { kilobytes, megabytes, gigabytes }
 // Whether what is copied here leaves by itself, and whether what is copied elsewhere arrives.
 export enum Sharing { nothing, leaving, arriving, both }
 
@@ -64,6 +66,21 @@ export struct Sending {
     delivery: Delivery,
 }
 
+// A large file on its way.
+export struct Transfer {
+    id: string,
+    is-sent: bool,
+    name: string,
+    name-start: string,
+    name-end: string,
+    device: string,
+    step: TransferStep,
+    // From 0 to 1.
+    share: float,
+    // How much was done, and how fast.
+    amount: string,
+}
+
 // A file that did not leave.
 export struct NotSent {
     title: string,
@@ -114,6 +131,7 @@ export global Model {
     // The answer to the last thing asked.
     in property <bool> is-busy;
     in-out property <Problem> problem: none;
+    in property <[Transfer]> transfers;
     in property <[Sending]> sendings;
     in property <[NotSent]> not-sent;
 
@@ -163,6 +181,9 @@ export global Model {
     callback join-again();
     callback resend(string);
     callback dismiss(string);
+    // Stops what was sent, wherever it is.
+    callback cancel(string);
+    callback cancel-transfer(string);
     callback forget-not-sent();
     callback set-starts-with-windows(bool);
     callback set-has-menu(bool);

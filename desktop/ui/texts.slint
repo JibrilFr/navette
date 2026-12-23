@@ -1,5 +1,5 @@
 // Texts that depend on a value, or that the Rust side needs.
-import { Delivery, DeliveryStep, Problem } from "model.slint";
+import { Delivery, DeliveryStep, Problem, SizeUnit } from "model.slint";
 
 export global Texts {
     public pure function problem(problem: Problem) -> string {
@@ -75,6 +75,16 @@ export global Texts {
     public pure function your-copy() -> string { return @tr("Your copy"); }
     public pure function resend() -> string { return @tr("Send again"); }
     public pure function files(count: int) -> string { return @tr("{n} file" | "{n} files" % count); }
+    public pure function decimal-mark() -> string { return @tr("Decimal mark" => "."); }
+    public pure function size(number: string, unit: SizeUnit) -> string {
+        if (unit == SizeUnit.gigabytes) { return @tr("{} GB", number); }
+        if (unit == SizeUnit.megabytes) { return @tr("{} MB", number); }
+        return @tr("{} KB", number);
+    }
+    public pure function amount(done: string, length: string) -> string { return @tr("{0} of {1}", done, length); }
+    public pure function moving(done: string, length: string, speed: string) -> string {
+        return @tr("{0} of {1} · {2}/s", done, length, speed);
+    }
     public pure function not-sent(name: string, device: string) -> string {
         return device == "" ? @tr("{} was not sent", name) : @tr("{0} was not sent to {1}", name, device);
     }

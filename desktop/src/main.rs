@@ -10,6 +10,7 @@ mod downloads;
 mod incoming;
 mod instance;
 mod integration;
+mod moves;
 mod names;
 mod network;
 mod notify;
@@ -24,6 +25,7 @@ mod sendings;
 mod sent;
 mod session;
 mod show;
+mod size;
 mod toast;
 #[cfg(test)]
 mod translations;

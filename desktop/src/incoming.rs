@@ -2,7 +2,7 @@
 
 use crate::clipboard::{self, Clip, Privacy, TripleCopy};
 use crate::passages::Passages;
-use crate::session::Session;
+use crate::session::{Session, lock};
 use crate::ui::Problem;
 use crate::{downloads, integration, notify, show};
 use navette_client::app::{ExchangeContent, ExchangeKind, IncomingFile, ReceivedCopy};
@@ -36,6 +36,7 @@ impl Session {
     }
 
     pub(crate) fn save(self: &Arc<Self>, file: &IncomingFile) {
+        lock(&self.outgoing.moves).stop(&file.id);
         let saved =
             downloads::folder().and_then(|folder| downloads::save(&file.path, &folder, &file.name, &file.id).ok());
         let name = file.name.clone();

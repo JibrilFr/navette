@@ -1,0 +1,85 @@
+// A large file on its way.
+import { Theme } from "theme.slint";
+import { Icon, Name, SilentSoft, SmallButton } from "components.slint";
+import { Model, Transfer, TransferStep } from "model.slint";
+import { Opening } from "motion.slint";
+import { Texts } from "texts.slint";
+
+export component TransferCard inherits Opening {
+    in property <Transfer> transfer;
+    property <string> way: transfer.device == "" ? "" : transfer.is-sent ? @tr("On its way to {}", transfer.device) : @tr("From {}", transfer.device);
+    property <string> state: transfer.step == TransferStep.preparing ? @tr("Preparing…")
+        : transfer.step == TransferStep.checking ? @tr("Checking…") : transfer.amount;
+    border-radius: 16px;
+    background: Theme.hollow;
+    accessible-role: progress-indicator;
+    accessible-label: transfer.name + ", " + way + ", " + state;
+    accessible-value: Math.round(transfer.share * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    comes-into-view: transfer.is-sent;
+
+    VerticalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        padding-bottom: 14px;
+        spacing: 9px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: transfer.is-sent ? @image-url("images/send.svg") : @image-url("images/download.svg");
+                    width: 20px;
+                    height: 20px;
+                    colorize: Theme.soft;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Name {
+                    start: transfer.name-start;
+                    end: transfer.name-end;
+                }
+                if root.way != "": SilentSoft { text: root.way; }
+            }
+            // Once everything has travelled, there is nothing left to stop.
+            if transfer.step != TransferStep.checking: VerticalLayout {
+                alignment: center;
+                SmallButton {
+                    text: @tr("Cancel");
+                    label: @tr("Cancel {}", transfer.name);
+                    clicked => { Model.cancel-transfer(transfer.id); }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-right: 4px;
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.surface;
+                clip: true;
+                // It is prepared first, then it travels: the second bar covers the first one, and nothing goes back.
+                Rectangle {
+                    x: 0;
+                    width: parent.width * (transfer.step == TransferStep.preparing ? transfer.share : 1);
+                    background: Theme.soft;
+                    opacity: transfer.is-sent ? 0.45 : 0;
+                    border-radius: 3px;
+                    animate width { duration: 250ms; }
+                }
+                Rectangle {
+                    x: 0;
+                    width: parent.width * (transfer.step == TransferStep.preparing ? 0 : transfer.share);
+                    background: Theme.action;
+                    border-radius: 3px;
+                    animate width { duration: 250ms; }
+                }
+            }
+        }
+        SilentSoft { text: root.state; }
+    }
+}

@@ -37,9 +37,13 @@ export component Entering inherits Rectangle {
 
 // Opens in height, instead of pushing the rest at once.
 export component Opening inherits Rectangle {
+    // The screen scrolls to show it.
+    in property <bool> comes-into-view;
     property <float> share: 0;
     animate share { duration: 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     init => { root.share = 1; }
+    // Before that, it is not as high as it will be.
+    changed share => { if (root.share == 1 && root.comes-into-view) { root.ensure-visible(ScrollBehavior.smooth); } }
     height: inner.preferred-height * root.share;
     opacity: root.share;
     clip: root.share < 1;
