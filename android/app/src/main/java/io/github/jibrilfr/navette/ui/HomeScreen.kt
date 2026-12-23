@@ -49,6 +49,7 @@ fun HomeScreen(
     shuttle: Shuttle,
     passage: Passage,
     modifier: Modifier = Modifier,
+    help: @Composable () -> Unit = {},
 ) {
     val network = view.network
     val isRemoved = Problem.REMOVED in network.problems
@@ -63,7 +64,10 @@ fun HomeScreen(
         TransferCards(view.transfers, actions.onCancel)
         if (!isRemoved) Devices(network, actions, passage)
         RecentRow(view.last, actions.onRecent)
-        if (!isRemoved) SendButtons(view, actions)
+        if (!isRemoved) {
+            SendButtons(view, actions)
+            help()
+        }
     }
 }
 

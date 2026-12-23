@@ -22,6 +22,7 @@ internal class Kit(
     val rights: Rights,
     val courier: Courier,
     val navigation: Navigation,
+    val firstTry: FirstTry,
     val usesSystemColors: Boolean,
     val onSystemColors: (Boolean) -> Unit,
 )
@@ -162,7 +163,9 @@ private fun Home(
             .firstOrNull()
     val view =
         HomeView(network, place.view.transfers, last, courier.clipboard.delivery, courier.files.delivery)
-    HomeScreen(view, actions, kit.rights, courier.shuttle, place.passage)
+    HomeScreen(view, actions, kit.rights, courier.shuttle, place.passage) {
+        FirstTryCard(kit.firstTry, last, courier::show)
+    }
 }
 
 @Composable

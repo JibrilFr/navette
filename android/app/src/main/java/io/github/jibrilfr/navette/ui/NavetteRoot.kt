@@ -56,7 +56,8 @@ fun NavetteRoot(
         if (view.network == null && current == Screens.WELCOME) asked = Screens.HOME
     }
     val navigation = remember(session, courier) { Navigation(session, courier) { asked = it } }
-    val kit = Kit(session, rights, courier, navigation, usesSystemColors, onSystemColors)
+    val firstTry = rememberFirstTry(view, current)
+    val kit = Kit(session, rights, courier, navigation, firstTry, usesSystemColors, onSystemColors)
     var seen by remember { mutableStateOf(current) }
     StatusBar(isUnderSky(seen))
     Box(modifier.fillMaxSize().background(LocalPalette.current.background)) {

@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalResources
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Device
+import io.github.jibrilfr.navette.core.Exchange
 import io.github.jibrilfr.navette.core.Failure
 import io.github.jibrilfr.navette.platform.Clipboard
 import io.github.jibrilfr.navette.platform.Unsent
@@ -64,6 +65,12 @@ class Courier(
                 clipboard.follow(listOf(session.ask { it.sendClipboard(copied.content, copied.isSensitive, false) }))
             }
         }
+
+    /** Something arrived. If it was sent from outside of these screens, they did not tell it yet. */
+    fun show(sent: Exchange) {
+        val isTold = action.isRunning || clipboard.has(sent.id) || files.has(sent.id)
+        if (!isTold) clipboard.follow(listOf(sent.id))
+    }
 
     fun chooseFiles(device: Device?) {
         target = device?.id

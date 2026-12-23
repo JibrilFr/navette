@@ -29,10 +29,14 @@ class Journey(
     var delivery by mutableStateOf<Delivery?>(null)
         private set
     private var following: Job? = null
+    private var followed = emptyList<String>()
+
+    fun has(exchange: String) = exchange in followed
 
     /** Only the last one: what was sent before is in the list of the exchanges. */
     fun follow(exchanges: List<String>) {
         following?.cancel()
+        followed = exchanges
         delivery = null
         val trip = shuttle.newTrip()
         val states = session.follow(exchanges).onEach(trip::at)
