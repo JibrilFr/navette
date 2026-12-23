@@ -2,6 +2,7 @@
 //!
 //! The person chooses on the phone what it sends. Everything here comes from outside, and is only ever shown as text.
 
+use crate::calls::Calls;
 use crate::integration::APP_ID;
 use crate::notify;
 use crate::session::Session;
@@ -13,14 +14,9 @@ use slint::ComponentHandle as _;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::{IPropertyValue, TypedEventHandler};
-use windows::Media::Control::{
-    GlobalSystemMediaTransportControlsSession as Player,
-    GlobalSystemMediaTransportControlsSessionManager as PlayerManager,
-    GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback,
-};
 use windows::UI::Notifications::{ToastActivatedEventArgs, ToastNotification, ToastNotificationManager};
 use windows::core::{HSTRING, IInspectable, Interface as _, Result};
 
@@ -35,23 +31,8 @@ const MAX_SHOWN: usize = 50;
 /// The longest title and text, in characters: Windows refuses a notification that is too large.
 const MAX_TITLE: usize = 120;
 const MAX_TEXT: usize = 700;
-/// A phone that is away for longer does not hold the next calls.
-const LONGEST_AWAY: Duration = Duration::from_mins(2);
-/// After this time, music that starts again would be a surprise.
-const LONGEST_PAUSE: Duration = Duration::from_hours(2);
 /// A phone stops by itself before.
 const LONGEST_RINGING: Duration = Duration::from_secs(75);
-
-/// The players that were paused for a call.
-#[derive(Default)]
-struct Calls {
-    /// The phones that are in a call.
-    phones: BTreeSet<String>,
-    paused: Vec<Player>,
-    paused_at: Option<Instant>,
-    /// Since when a phone in a call is not connected.
-    away: BTreeMap<String, Instant>,
-}
 
 /// The notifications that can still be clicked. Windows only tells it while they are kept here.
 #[derive(Default)]
@@ -63,7 +44,7 @@ struct Shown {
 
 #[derive(Default)]
 pub(crate) struct Phones {
-    calls: Mutex<Calls>,
+    calls: Calls,
     shown: Mutex<Shown>,
 }
 
@@ -76,7 +57,7 @@ impl Phones {
     pub(crate) fn receive(&self, session: &Arc<Session>, received: ReceivedMessage) {
         let ReceivedMessage { device_id, device, message } = received;
         match message {
-            Message::Call { is_active } => self.call(device_id, is_active),
+            Message::Call { is_active } => self.calls.changed(device_id, is_active),
             Message::Notification(notification) => notify(session, device_id, device, notification),
             Message::NotificationGone { key } => {
                 // In the same queue as those that appear.
@@ -115,39 +96,9 @@ impl Phones {
         }
     }
 
-    fn call(&self, phone: String, is_active: bool) {
-        let mut calls = lock(&self.calls);
-        let was_calling = !calls.phones.is_empty();
-        if is_active {
-            calls.phones.insert(phone);
-        } else {
-            calls.phones.remove(&phone);
-            calls.away.remove(&phone);
-        }
-        if !calls.phones.is_empty() {
-            if !was_calling {
-                calls.paused.extend(pause_players().unwrap_or_default());
-                calls.paused_at = Some(Instant::now());
-            }
-            return;
-        }
-        let paused = std::mem::take(&mut calls.paused);
-        if calls.paused_at.take().is_some_and(|time| time.elapsed() < LONGEST_PAUSE) {
-            paused.iter().for_each(resume);
-        }
-    }
-
-    /// Looks at the phones that are connected: one that left during a call cannot tell its end. If it comes back, it
-    /// does.
+    /// Looks at the phones that are connected.
     pub(crate) fn follow(&self, connected: &BTreeSet<&str>) {
-        // A player can take long to answer: this comes again soon.
-        let Ok(mut calls) = self.calls.try_lock() else { return };
-        let Calls { phones, away, .. } = &mut *calls;
-        away.retain(|phone, _| !connected.contains(phone.as_str()));
-        phones.retain(|phone| {
-            connected.contains(phone.as_str())
-                || away.entry(phone.clone()).or_insert_with(Instant::now).elapsed() < LONGEST_AWAY
-        });
+        self.calls.follow(connected);
     }
 
     /// Forgets what comes from phones that are not in the network anymore.
@@ -194,27 +145,6 @@ pub(crate) fn clean() {
     // There may be none.
     let _ = ToastNotificationManager::History()
         .and_then(|history| history.RemoveGroupWithId(&GROUP.into(), &APP_ID.into()));
-}
-
-/// Pauses what plays, and returns it.
-fn pause_players() -> Result<Vec<Player>> {
-    let sessions = PlayerManager::RequestAsync()?.join()?.GetSessions()?;
-    Ok(sessions
-        .into_iter()
-        .filter(|player| is(player, Playback::Playing))
-        .filter(|player| player.TryPauseAsync().and_then(|pausing| pausing.join()).unwrap_or(false))
-        .collect())
-}
-
-fn is(player: &Player, status: Playback) -> bool {
-    player.GetPlaybackInfo().and_then(|info| info.PlaybackStatus()).is_ok_and(|current| current == status)
-}
-
-/// The person may have played it again or closed it meanwhile.
-fn resume(player: &Player) {
-    if is(player, Playback::Paused) {
-        let _ = player.TryPlayAsync().and_then(|playing| playing.join());
-    }
 }
 
 /// Windows names each notification with 64 characters at most.
@@ -373,20 +303,6 @@ mod tests {
     #[test]
     fn a_long_text_is_cut_between_two_characters() {
         assert_eq!((cut("éàü", 2), cut("éàü", 3)), ("éà…".to_owned(), "éàü".to_owned()));
-    }
-
-    #[test]
-    fn a_phone_that_leaves_during_a_call_is_forgotten_later() {
-        let phones = Phones::default();
-        lock(&phones.calls).phones.insert("phone".to_owned());
-        phones.follow(&BTreeSet::from(["phone"]));
-        assert!(lock(&phones.calls).away.is_empty());
-        phones.follow(&BTreeSet::new());
-        assert_eq!(lock(&phones.calls).phones.len(), 1);
-        let Some(before) = Instant::now().checked_sub(LONGEST_AWAY) else { return };
-        lock(&phones.calls).away.insert("phone".to_owned(), before);
-        phones.follow(&BTreeSet::new());
-        assert!(lock(&phones.calls).phones.is_empty());
     }
 
     #[test]

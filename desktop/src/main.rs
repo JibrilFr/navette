@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod calls;
 mod clipboard;
 mod downloads;
 mod instance;
