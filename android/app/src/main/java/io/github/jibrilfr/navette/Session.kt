@@ -135,6 +135,8 @@ class Session(
         if (current.isBroken) scope.launch(Dispatchers.IO) { open() }
         current.state?.network?.let { SyncService.update(app, it) }
         phone.resume()
+        // The local network can also be allowed in the settings of Android, while no screen is there to notice it.
+        scope.launch { ask { it.useLocalNetwork(LocalNetwork.isAllowed(app)) } }
         checkConnection()
     }
 
