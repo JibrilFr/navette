@@ -299,6 +299,8 @@ impl From<Failure> for Problem {
             Failure::NotFound => Self::NotFound,
             Failure::NotAllowed => Self::NotAllowed,
             Failure::Storage => Self::Storage,
+            // The person knows it.
+            Failure::Cancelled => Self::None,
             Failure::Unexpected => Self::Unexpected,
         }
     }
@@ -309,6 +311,7 @@ impl From<app::Problem> for Problem {
         match problem {
             app::Problem::Conflict => Self::Conflict,
             app::Problem::Removed => Self::Removed,
+            app::Problem::Refused => Self::RelayRefused,
             app::Problem::WrongRecoveryKey => Self::WrongRecoveryKey,
             app::Problem::RelayFull => Self::RelayFull,
             app::Problem::NeedsUpdate => Self::NeedsUpdate,

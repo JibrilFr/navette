@@ -1,8 +1,8 @@
 //! What the engine does with the book of the network: its changes, and what follows from them.
 
 use super::{
-    Clock, DeviceId, ENTRIES_LEN, Engine, EntryId, Event, InviterEnd, InviterReady, Operation, Packet, RENEWAL_DELAY,
-    RecoveryKeys, Result, SHORT_LIFETIME, Signer, rng,
+    Clock, Content, DeviceId, ENTRIES_LEN, Engine, EntryId, Event, InviterEnd, InviterReady, Operation, Outbox, Output,
+    Packet, RENEWAL_DELAY, RecoveryKeys, Result, SHORT_LIFETIME, Signer, rng,
 };
 use navette_core::book::{Book, GroupSecrets};
 
@@ -107,9 +107,51 @@ impl Engine {
         Ok(())
     }
 
+    /// Tells a device, which has these heads, that one of them was removed. The one that was removed does not have the
+    /// secret made since: this goes on a direct connection only, which is encrypted, and says nothing that came after.
+    pub(super) fn tell_removal(
+        &mut self,
+        to: DeviceId,
+        removed: DeviceId,
+        heads: &[EntryId],
+        clock: Clock,
+    ) -> Result<()> {
+        if !self.links.contains_key(&to) {
+            return Ok(());
+        }
+        let entries: Vec<_> = self.membership.book().removals_for(removed, heads).into_iter().cloned().collect();
+        for entries in split(entries, |entry| entry.encoded().len()) {
+            let (id, bytes) = (Outbox::new_id()?, Packet::ClearEntries(entries).encode()?);
+            self.outbox.add(id, vec![to], Content::Small { bytes, is_direct: true }, SHORT_LIFETIME, clock);
+        }
+        Ok(())
+    }
+
+    /// Whether another device removed this one: it only talks of the book, since someone may undo it.
+    #[must_use]
+    pub fn is_removed(&self) -> bool {
+        self.membership.book().state().is_removed(self.own_id())
+    }
+
+    /// This device may have just learnt that it was removed: it stops everything.
+    fn check_removal(&mut self) -> Result<()> {
+        let is_removed = self.is_removed();
+        if !std::mem::replace(&mut self.was_removed, is_removed) && is_removed {
+            for (item, device) in self.outbox.withdraw_all() {
+                self.event(Event::Lost { item, device });
+            }
+            self.outbox.save(self.membership.storage())?;
+            // The next connections only talk of the book. The others may learn it there.
+            let links = self.links.keys().map(|device| Output::CloseLink(*device));
+            self.output.extend(links);
+        }
+        Ok(())
+    }
+
     /// Brings the group secret and the relay in line with the book.
     pub(super) fn settle(&mut self, clock: Clock) -> Result<()> {
         self.heads.insert(self.membership.book().head());
+        self.check_removal()?;
         self.check_links(clock)?;
         let is_synchronised = self.session.as_ref().is_some_and(|session| session.synchronisations > 0);
         if !is_synchronised && !self.is_local_only() {

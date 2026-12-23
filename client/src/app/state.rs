@@ -1,6 +1,6 @@
 //! What the screens show.
 
-use super::{Inner, hex};
+use super::{Inner, Transfer, hex};
 use crate::Error;
 use crate::engine::Engine;
 use crate::relay::{Link, RelayError};
@@ -18,6 +18,8 @@ pub struct State {
     pub network: Option<Network>,
     /// The device being added, or the network being joined.
     pub pairing: Pairing,
+    /// The large files on their way.
+    pub transfers: Vec<Transfer>,
 }
 
 /// A network, seen from this device.
@@ -75,6 +77,8 @@ pub enum Problem {
     Conflict,
     /// This device was removed from the network.
     Removed,
+    /// The relay does not accept this device anymore: it may have been removed, or the relay may have been set up again.
+    Refused,
     /// The recovery key of the relay is not the one of the network.
     WrongRecoveryKey,
     /// The relay has no more room.
@@ -200,6 +204,9 @@ pub enum Failure {
     /// The disk is full, or the storage does not work.
     #[error("the storage failed")]
     Storage,
+    /// The person stopped it.
+    #[error("it was cancelled")]
+    Cancelled,
     /// Something that should not happen.
     #[error("something unexpected happened")]
     Unexpected,
@@ -337,6 +344,10 @@ impl Inner {
             (Problem::Removed, is_removed),
             (Problem::NeedsUpdate, state.needs_update()),
         ];
+        if is_removed {
+            // The relay may have said it first.
+            problems.retain(|problem| *problem != Problem::Refused);
+        }
         for (problem, is_there) in found {
             problems.retain(|other| *other != problem);
             if is_there {

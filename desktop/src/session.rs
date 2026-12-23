@@ -73,7 +73,7 @@ impl Platform for Desktop {
         let _ = self.messages.send(message);
     }
 
-    fn not_delivered(&self) {
+    fn not_delivered(&self, _exchange: Option<Exchange>) {
         let _ = self.events.send(Event::NotDelivered);
     }
 }
@@ -385,7 +385,8 @@ impl Session {
         let Ok(Some(Clip::Content { content, is_private, .. })) = clipboard::read() else {
             return Err(Problem::NothingToSend);
         };
-        Ok(self.app()?.send_clipboard(content, is_private, false)?)
+        self.app()?.send_clipboard(content, is_private, false)?;
+        Ok(())
     }
 
     /// Lets the person choose files, then sends them.
@@ -459,7 +460,10 @@ impl Session {
                 Ok(OutgoingFile { path, name, mime_type: None })
             })
             .collect::<Result<Vec<_>>>()?;
-        self.app()?.send_files(files, &devices)?;
+        let sent = self.app()?.send_files(files, &devices)?;
+        if let Some(failed) = sent.failed.first() {
+            return Err(failed.failure.into());
+        }
         // Only the order of the next choice depends on it.
         let _ = integration::set_last_device(device);
         Ok(())

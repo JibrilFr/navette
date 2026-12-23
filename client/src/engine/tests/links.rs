@@ -6,7 +6,7 @@ use navette_core::lan::Frame;
 const CATCH_UP: u64 = 10_000;
 
 /// A network without a relay, whose devices all met once.
-fn local_world(count: usize) -> World {
+pub(super) fn local_world(count: usize) -> World {
     let mut world = World::local(count);
     link_all(&mut world);
     for device in &mut world.devices {
@@ -65,6 +65,7 @@ fn an_absent_device_gets_the_latest_copy_and_every_file() {
     let failures = |event: &&Event| matches!(event, Event::Failed(_) | Event::Expired(_));
     let events: Vec<_> = world.devices[0].events.iter().filter(failures).collect();
     assert_eq!(events, [&Event::Failed(file)]);
+    assert!(world.devices[0].events.iter().any(|event| matches!(event, Event::Missed(_))));
 }
 
 #[test]
@@ -100,22 +101,6 @@ fn a_change_travels_from_device_to_device() {
     assert!(world.link(1, 2));
     world.run();
     assert_same_book(&mut world);
-}
-
-#[test]
-fn a_removed_device_is_disconnected() {
-    let mut world = local_world(3);
-    let removed = world.devices[2].id;
-    change(&mut world, 0, Operation::Remove(removed));
-    world.wait(RENEWAL_DELAY);
-    assert!(!world.is_linked(0, 2) && !world.is_linked(1, 2) && world.is_linked(0, 1));
-    // The others still know its old secret, but they only listen to what it says of the book.
-    assert!(world.link(0, 2));
-    copy(&mut world, 0, "secret");
-    world.run();
-    world.wait(15_000);
-    assert!(!world.is_linked(0, 2));
-    assert_eq!((world.pasted(1), world.pasted(2)), (vec!["secret".to_owned()], vec![]));
 }
 
 #[test]
@@ -211,7 +196,7 @@ fn a_conflict_is_known_even_with_many_other_packets_waiting() {
         // A later version may have small packets of its own.
         let packet = Packet::Announcements(Vec::new()).encode().unwrap();
         let id = [number; 16];
-        let content = Content::Small(packet);
+        let content = Content::Small { bytes: packet, is_direct: false };
         world.engine(1).outbox.add(id, vec![ids[2]], content, 24 * HOUR, clock);
     }
     change(&mut world, 0, Operation::Remove(ids[1]));
@@ -221,17 +206,6 @@ fn a_conflict_is_known_even_with_many_other_packets_waiting() {
         world.run();
     }
     assert_eq!(world.engine(2).membership().book().state().conflicts().len(), 2);
-}
-
-#[test]
-fn a_device_removed_long_ago_is_refused() {
-    let mut world = local_world(3);
-    world.unlink(2);
-    let removed = world.devices[2].id;
-    change(&mut world, 0, Operation::Remove(removed));
-    world.run();
-    world.wait(8 * 24 * HOUR);
-    assert!(!world.link(2, 1));
 }
 
 #[test]
@@ -250,29 +224,6 @@ fn a_copy_is_placed_even_if_the_link_is_lost_just_after() {
         world.wait(CATCH_UP);
         assert_eq!([first, world.pasted(1)].concat(), ["hello"], "cut after {cut}");
     }
-}
-
-#[test]
-fn a_removed_device_cannot_fill_the_inbox() {
-    let mut world = local_world(3);
-    let removed = world.devices[2].id;
-    change(&mut world, 0, Operation::Remove(removed));
-    world.wait(RENEWAL_DELAY);
-    assert!(world.link(2, 0));
-    let (clock, good) = (world.clock(), world.devices[1].id);
-    let start = |number| Frame::Start { packet: [number; 16], age: 0, length: 1_000 };
-    let mut postponed = 0;
-    for number in 0..100 {
-        world.engine(0).link_received(removed, start(number), clock).unwrap();
-    }
-    while let Some(frame) = world.engine(0).link_next(removed, clock).unwrap() {
-        postponed += usize::from(matches!(Frame::decode(&frame), Ok(Some(Frame::Postponed(_)))));
-    }
-    assert_eq!(postponed, 84);
-    world.engine(0).link_received(good, start(200), clock).unwrap();
-    world.run();
-    let from_good = world.engine(0).link_next(good, clock).unwrap();
-    assert_eq!(from_good, None, "it is taken");
 }
 
 #[test]
@@ -319,12 +270,22 @@ fn a_full_relay_does_not_keep_a_linked_device_awake() {
 
 #[test]
 fn nothing_is_lost_with_links_1() {
-    nothing_is_lost_with_links(1..=20);
+    nothing_is_lost_with_links(1..=10);
 }
 
 #[test]
 fn nothing_is_lost_with_links_2() {
-    nothing_is_lost_with_links(21..=40);
+    nothing_is_lost_with_links(11..=20);
+}
+
+#[test]
+fn nothing_is_lost_with_links_3() {
+    nothing_is_lost_with_links(21..=30);
+}
+
+#[test]
+fn nothing_is_lost_with_links_4() {
+    nothing_is_lost_with_links(31..=40);
 }
 
 fn nothing_is_lost_with_links(seeds: std::ops::RangeInclusive<u64>) {
@@ -354,7 +315,8 @@ fn nothing_is_lost_with_links(seeds: std::ops::RangeInclusive<u64>) {
                 }
                 7 => {
                     let others: Vec<usize> = (0..3).filter(|&other| other != number).collect();
-                    let length = below(700_000);
+                    // Some are large enough to go on from where they stopped.
+                    let length = below(if step % 4 == 0 { 3_000_000 } else { 500_000 });
                     send_file(&mut world, number, &others, &vec![7; length]);
                     files += 2;
                 }

@@ -15,7 +15,7 @@ use navette_core::relay_frame::{self, PART_LEN, PacketStart, Refusal};
 use navette_core::rng;
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub(super) type PacketId = [u8; 16];
 
@@ -35,6 +35,8 @@ pub(super) enum Purpose {
     Clipboard,
     /// The person sent it to some devices.
     Direct,
+    /// The person answers a notification: it is a message, but they must know if it does not arrive.
+    Reply,
     /// It only makes sense for a moment: a restart forgets it, and nobody is told if it does not arrive.
     Message,
 }
@@ -51,7 +53,11 @@ pub(super) enum Content {
         confirmed: BTreeSet<DeviceId>,
     },
     /// A small packet, already padded.
-    Small(Vec<u8>),
+    Small {
+        bytes: Vec<u8>,
+        /// The relay must not see it: it only goes on a direct connection, which is encrypted.
+        is_direct: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +73,8 @@ enum Progress {
 #[derive(Debug)]
 pub(super) struct Packet {
     id: PacketId,
+    /// The identifiers it had when the relay took it for some of its recipients only.
+    former: Vec<PacketId>,
     /// The name of the file that holds its chunks.
     body: PacketId,
     recipients: Vec<DeviceId>,
@@ -83,6 +91,8 @@ pub(super) struct Packet {
     lifetime: u64,
     content: Content,
     progress: Progress,
+    /// How many parts the relay has, while it is in flight.
+    parts: u64,
 }
 
 /// What goes first on a direct connection.
@@ -98,9 +108,9 @@ pub(super) enum Rank {
 impl Packet {
     fn rank(&self) -> Rank {
         match &self.content {
-            Content::Small(bytes) if navette_core::packet::Packet::is_about_book(bytes) => Rank::Book,
-            Content::Small(_) => Rank::Small,
-            Content::Item { purpose: Purpose::Clipboard | Purpose::Message, .. } => Rank::Copy,
+            Content::Small { bytes, .. } if navette_core::packet::Packet::is_about_book(bytes) => Rank::Book,
+            Content::Small { .. } => Rank::Small,
+            Content::Item { purpose: Purpose::Clipboard | Purpose::Reply | Purpose::Message, .. } => Rank::Copy,
             Content::Item { .. } => Rank::File,
         }
     }
@@ -115,7 +125,7 @@ impl Packet {
     fn length(&self) -> u64 {
         match &self.content {
             Content::Item { packet, .. } => packet.length(),
-            Content::Small(bytes) => to_u64(bytes.len()),
+            Content::Small { bytes, .. } => to_u64(bytes.len()),
         }
     }
 
@@ -126,8 +136,23 @@ impl Packet {
     fn item(&self) -> Option<&SealedItem> {
         match &self.content {
             Content::Item { packet, .. } => Some(packet.item()),
-            Content::Small(_) => None,
+            Content::Small { .. } => None,
         }
+    }
+
+    /// Every identifier that the relay knows it by.
+    fn ids(&self) -> impl Iterator<Item = PacketId> {
+        self.former.iter().copied().chain([self.id])
+    }
+
+    /// Those of these recipients that did not confirm the item.
+    fn unconfirmed(&self) -> Vec<DeviceId> {
+        let Content::Item { confirmed, .. } = &self.content else { return Vec::new() };
+        self.recipients.iter().copied().filter(|device| !confirmed.contains(device)).collect()
+    }
+
+    fn is_direct(&self) -> bool {
+        matches!(self.content, Content::Small { is_direct: true, .. })
     }
 
     fn try_later(&mut self, clock: Clock) {
@@ -163,9 +188,24 @@ pub(super) enum Outcome {
 pub(super) struct Outbox {
     directory: PathBuf,
     packets: Vec<Packet>,
-    /// Packets that the relay must forget.
-    withdrawn: Vec<PacketId>,
+    withdrawn: Vec<Withdrawn>,
 }
+
+/// A packet that the relay must forget. It does not answer, so it is told again at each connection for a while: what
+/// was sent just before a cut may not have arrived.
+#[derive(Debug)]
+struct Withdrawn {
+    id: PacketId,
+    /// When the relay was first told, on the steady clock.
+    told_at: Option<u64>,
+    /// It was told on this connection.
+    is_told: bool,
+}
+
+/// How long to tell the relay again.
+const TOLD_FOR: u64 = super::HOUR;
+/// How many packets it is told about: without a relay, nothing else forgets them.
+const MAX_WITHDRAWN: usize = 256;
 
 impl Outbox {
     pub(super) fn load(storage: &Storage, directory: PathBuf) -> Result<Self> {
@@ -175,7 +215,7 @@ impl Outbox {
             let mut reader = Reader::new(&stored);
             reader.array_of(2)?;
             for _ in 0..reader.array()? {
-                outbox.withdrawn.push(reader.fixed()?);
+                outbox.withdraw_ids([reader.fixed()?]);
             }
             for _ in 0..reader.array()? {
                 outbox.packets.push(read_packet(&mut reader)?);
@@ -198,8 +238,8 @@ impl Outbox {
     pub(super) fn save(&self, storage: &Storage) -> Result<()> {
         let mut writer = Writer::new();
         writer.array(2).array(self.withdrawn.len());
-        for id in &self.withdrawn {
-            writer.bytes(id);
+        for withdrawn in &self.withdrawn {
+            writer.bytes(&withdrawn.id);
         }
         let kept: Vec<&Packet> =
             self.packets.iter().filter(|packet| packet.is_kept() && !packet.is_message()).collect();
@@ -231,6 +271,7 @@ impl Outbox {
         let (pending, progress) = (recipients.clone(), Progress::Waiting);
         self.packets.push(Packet {
             id,
+            former: Vec::new(),
             body: id,
             recipients,
             pending,
@@ -241,6 +282,7 @@ impl Outbox {
             lifetime,
             content,
             progress,
+            parts: 0,
         });
     }
 
@@ -261,6 +303,51 @@ impl Outbox {
         }
     }
 
+    /// The person does not want to send this item anymore.
+    pub(super) fn withdraw(&mut self, item: ItemId) {
+        let is_it = |packet: &Packet| packet.item().is_some_and(|sealed| sealed.item_id() == item);
+        while let Some(position) = self.packets.iter().position(is_it) {
+            let packet = self.remove(position);
+            self.withdraw_ids(packet.iter().flat_map(Packet::ids));
+        }
+    }
+
+    fn withdraw_ids(&mut self, ids: impl IntoIterator<Item = PacketId>) {
+        self.withdrawn.extend(ids.into_iter().map(|id| Withdrawn { id, told_at: None, is_told: false }));
+        let excess = self.withdrawn.len().saturating_sub(MAX_WITHDRAWN);
+        self.withdrawn.drain(..excess);
+    }
+
+    /// Takes back everything that was sent by the person, since this device was removed. Returns the items, and the
+    /// devices that did not get them.
+    pub(super) fn withdraw_all(&mut self) -> Vec<(ItemId, DeviceId)> {
+        let mut lost = Vec::new();
+        while let Some(position) = self.packets.iter().position(|packet| packet.item().is_some()) {
+            let Some(packet) = self.remove(position) else { break };
+            self.withdraw_ids(packet.ids());
+            let Some(item) = packet.item().map(SealedItem::item_id) else { continue };
+            lost.extend(packet.unconfirmed().into_iter().map(|device| (item, device)));
+        }
+        lost
+    }
+
+    /// The answers to notifications that did not arrive yet.
+    pub(super) fn replies(&self) -> impl Iterator<Item = ItemId> {
+        let is_reply = |packet: &&Packet| matches!(packet.content, Content::Item { purpose: Purpose::Reply, .. });
+        self.packets.iter().filter(is_reply).filter_map(|packet| Some(packet.item()?.item_id()))
+    }
+
+    /// The items from this length that did not reach every device: their packet, their length, and how many bytes the
+    /// relay has if they go there now.
+    pub(super) fn leaving(&self, min_length: u64) -> impl Iterator<Item = (ItemId, PacketId, u64, Option<u64>)> {
+        let packets = self.packets.iter().filter(move |packet| packet.length() >= min_length);
+        packets.filter(|packet| packet.progress != Progress::Stored).filter_map(|packet| {
+            let at_relay = packet.parts.saturating_mul(to_u64(PART_LEN)).min(packet.length());
+            let at_relay = (packet.progress == Progress::InFlight).then_some(at_relay);
+            Some((packet.item()?.item_id(), packet.body, packet.length(), at_relay))
+        })
+    }
+
     fn remove(&mut self, position: usize) -> Option<Packet> {
         let packet = (position < self.packets.len()).then(|| self.packets.remove(position))?;
         // If this fails, the next start removes the file.
@@ -268,20 +355,32 @@ impl Outbox {
         Some(packet)
     }
 
-    /// Forgets the previous copies, now that `recipients` get a later one.
-    pub(super) fn replace_clipboard(&mut self, recipients: &[DeviceId]) {
+    /// The recipients of an item that did not confirm it yet.
+    pub(super) fn awaited(&self, item: ItemId) -> Vec<DeviceId> {
+        let is_it = |packet: &&Packet| packet.item().is_some_and(|sealed| sealed.item_id() == item);
+        self.packets.iter().filter(is_it).flat_map(Packet::unconfirmed).collect()
+    }
+
+    /// Forgets the previous copies, now that `recipients` get a later one. Returns them.
+    pub(super) fn replace_clipboard(&mut self, recipients: &[DeviceId]) -> Vec<ItemId> {
+        let mut replaced = Vec::new();
         while let Some(position) = self.packets.iter().position(|packet| {
             matches!(&packet.content, Content::Item { purpose: Purpose::Clipboard, .. })
                 && packet.recipients.iter().all(|recipient| recipients.contains(recipient))
         }) {
             if let Some(packet) = self.remove(position) {
-                self.withdrawn.push(packet.id);
+                self.withdraw_ids(packet.ids());
+                replaced.extend(packet.item().map(SealedItem::item_id));
             }
         }
+        replaced
     }
 
     /// The connection is lost: what was in flight starts again at the next one.
     pub(super) fn disconnected(&mut self) {
+        for withdrawn in &mut self.withdrawn {
+            withdrawn.is_told = false;
+        }
         for packet in &mut self.packets {
             if packet.progress != Progress::Stored {
                 packet.progress = Progress::Waiting;
@@ -294,26 +393,31 @@ impl Outbox {
         self.packets.retain(|packet| packet.is_kept() || packet.pending.iter().any(|device| linked.contains(device)));
     }
 
-    /// Forgets the devices that were removed. Returns the items that nobody receives anymore.
+    /// Forgets the devices that were removed. Returns the items that they will never get.
     /// Those in `linked` still learn what this device knows of the book.
-    pub(super) fn forget_removed(&mut self, state: &State, linked: &BTreeSet<DeviceId>) -> Vec<ItemId> {
-        let mut failed = Vec::new();
+    pub(super) fn forget_removed(&mut self, state: &State, linked: &BTreeSet<DeviceId>) -> Vec<(ItemId, DeviceId)> {
+        let mut lost = Vec::new();
         let mut position = 0;
         while let Some(packet) = self.packets.get_mut(position) {
-            let before = packet.pending.len();
-            let is_item = packet.item().is_some();
-            packet.pending.retain(|device| !state.is_removed(*device) || (!is_item && linked.contains(device)));
+            let item = packet.item().map(SealedItem::item_id);
+            packet.pending.retain(|device| !state.is_removed(*device) || (item.is_none() && linked.contains(device)));
+            if let Some(item) = item {
+                let removed = packet.unconfirmed().into_iter().filter(|device| state.is_removed(*device));
+                lost.extend(removed.map(|device| (item, device)));
+                packet.recipients.retain(|device| !state.is_removed(*device));
+            }
+            let is_awaited = item.is_some() && !packet.unconfirmed().is_empty();
             // What is in flight ends with the answer of the relay.
-            if packet.pending.len() == before || !packet.pending.is_empty() || packet.progress == Progress::InFlight {
+            if !packet.pending.is_empty() || packet.progress == Progress::InFlight {
                 position += 1;
-            } else if packet.item().is_some() && packet.recipients.iter().any(|device| !state.is_removed(*device)) {
+            } else if is_awaited {
                 packet.progress = Progress::Stored;
                 position += 1;
             } else {
-                failed.extend(self.remove(position).and_then(|packet| Some(packet.item()?.item_id())));
+                self.remove(position);
             }
         }
-        failed
+        lost
     }
 
     /// Forgets the packets that are too old. Returns the items that did not reach every device in time, whether the
@@ -333,7 +437,14 @@ impl Outbox {
     /// The frames to send now, and the items given up because they cannot be read. The devices in `linked` do not need
     /// the relay.
     pub(super) fn next(&mut self, linked: &BTreeSet<DeviceId>, clock: Clock) -> (Vec<Vec<u8>>, Vec<ItemId>) {
-        let mut frames: Vec<Vec<u8>> = self.withdrawn.drain(..).map(relay_frame::withdraw).collect();
+        let mut frames = Vec::new();
+        self.withdrawn
+            .retain(|withdrawn| withdrawn.told_at.is_none_or(|at| clock.steady < at.saturating_add(TOLD_FOR)));
+        for withdrawn in self.withdrawn.iter_mut().filter(|withdrawn| !withdrawn.is_told) {
+            withdrawn.is_told = true;
+            withdrawn.told_at.get_or_insert(clock.steady);
+            frames.push(relay_frame::withdraw(withdrawn.id));
+        }
         let mut failed = Vec::new();
         let mut in_flight = self.packets.iter().filter(|packet| packet.progress == Progress::InFlight).count();
         let mut position = 0;
@@ -345,7 +456,7 @@ impl Outbox {
             };
             if is_ready && in_flight < MAX_IN_FLIGHT {
                 packet.asked = packet.pending.iter().copied().filter(|device| !linked.contains(device)).collect();
-                if packet.asked.is_empty() || packet.length() > RELAY_MAX_PADDED_LEN {
+                if packet.asked.is_empty() || packet.length() > RELAY_MAX_PADDED_LEN || packet.is_direct() {
                     // Nothing for the relay: no time to wait for.
                     packet.progress = Progress::Waiting;
                     position += 1;
@@ -360,6 +471,7 @@ impl Outbox {
                 in_flight += 1;
                 if let Some(packet) = self.packets.get_mut(position) {
                     packet.progress = Progress::InFlight;
+                    packet.parts = 0;
                 }
             }
             position += 1;
@@ -370,7 +482,7 @@ impl Outbox {
     fn piece(&self, packet: &Packet, start: u64, length: usize) -> Result<Vec<u8>> {
         match &packet.content {
             Content::Item { packet: item, .. } => item.read(&self.body(packet.body), start, length),
-            Content::Small(bytes) => {
+            Content::Small { bytes, .. } => {
                 let start = usize::try_from(start).map_err(|_| Error::Damaged)?;
                 Ok(bytes.iter().skip(start).take(length).copied().collect())
             }
@@ -390,6 +502,7 @@ impl Outbox {
         let Some(position) = self.in_flight(id) else { return Outcome::Nothing };
         let Some(packet) = self.packets.get_mut(position) else { return Outcome::Nothing };
         packet.skipped.extend(skipped);
+        packet.parts = parts;
         let Some(packet) = self.packets.get(position) else { return Outcome::Nothing };
         if parts < packet.part_count() {
             return match self.part(packet, parts, clock) {
@@ -405,7 +518,7 @@ impl Outbox {
         if !packet.pending.is_empty()
             && let Ok(id) = Self::new_id()
         {
-            packet.id = id;
+            packet.former.push(std::mem::replace(&mut packet.id, id));
             if packet.pending.iter().any(|device| skipped.contains(device)) {
                 // They were not allowed yet, or too much is waiting for them: it is sent again, to them only.
                 packet.try_later(clock);
@@ -542,14 +655,14 @@ impl Outbox {
             let was_stored = *progress == Progress::Stored;
             let packet = self.remove(position);
             // After a cut, it was being sent again.
-            self.withdrawn.extend(packet.filter(|_| !was_stored).map(|packet| packet.id));
+            self.withdraw_ids(packet.filter(|_| !was_stored).map(|packet| packet.id));
         }
         is_new
     }
 
-    /// Whether everything that is not an item was sent.
+    /// Whether the relay has everything that is not an item.
     pub(super) fn is_settled(&self) -> bool {
-        self.packets.iter().all(|packet| packet.item().is_some())
+        self.packets.iter().all(|packet| packet.item().is_some() || packet.is_direct())
     }
 
     /// When [`Self::next`] can have something to do, on the steady clock.
@@ -568,7 +681,7 @@ impl Outbox {
 }
 
 fn write_packet(writer: &mut Writer, packet: &Packet) {
-    writer.array(10).bytes(&packet.id).bytes(&packet.body);
+    writer.array(11).bytes(&packet.id).bytes(&packet.body);
     for devices in [&packet.recipients, &packet.pending, &packet.skipped] {
         writer.array(devices.len());
         for device in devices {
@@ -577,21 +690,30 @@ fn write_packet(writer: &mut Writer, packet: &Packet) {
     }
     writer.uint(packet.created.0).uint(packet.lifetime).uint(u64::from(packet.progress == Progress::Stored));
     match &packet.content {
-        Content::Small(bytes) => {
+        Content::Small { bytes, .. } => {
             writer.uint(0).bytes(bytes);
         }
         Content::Item { packet, purpose, confirmed } => {
-            writer.uint(if *purpose == Purpose::Clipboard { 1 } else { 2 }).array(2).bytes(&packet.item().encode());
+            writer.uint(match purpose {
+                Purpose::Clipboard => 1,
+                Purpose::Direct | Purpose::Message => 2,
+                Purpose::Reply => 3,
+            });
+            writer.array(2).bytes(&packet.item().encode());
             writer.array(confirmed.len());
             for device in confirmed {
                 writer.bytes(device.as_bytes());
             }
         }
     }
+    writer.array(packet.former.len());
+    for id in &packet.former {
+        writer.bytes(id);
+    }
 }
 
 fn read_packet(reader: &mut Reader<'_>) -> Result<Packet> {
-    reader.array_of(10)?;
+    let fields = reader.array()?;
     let id = reader.fixed()?;
     let body = reader.fixed()?;
     let devices = |reader: &mut Reader<'_>| -> Result<Vec<DeviceId>> {
@@ -604,16 +726,24 @@ fn read_packet(reader: &mut Reader<'_>) -> Result<Packet> {
     let lifetime = reader.uint()?;
     let progress = if reader.uint()? == 1 { Progress::Stored } else { Progress::Waiting };
     let content = match reader.uint()? {
-        0 => Content::Small(reader.bytes()?.to_vec()),
+        0 => Content::Small { bytes: reader.bytes()?.to_vec(), is_direct: false },
         kind => {
             reader.array_of(2)?;
             let packet = ItemPacket::new(SealedItem::decode(reader.bytes()?)?)?;
-            let purpose = if kind == 1 { Purpose::Clipboard } else { Purpose::Direct };
+            let purpose = match kind {
+                1 => Purpose::Clipboard,
+                3 => Purpose::Reply,
+                _ => Purpose::Direct,
+            };
             Content::Item { packet, purpose, confirmed: devices(reader)?.into_iter().collect() }
         }
     };
+    // An earlier version did not keep them.
+    let former = if fields > 10 { reader.array()? } else { 0 };
+    let former = (0..former).map(|_| Ok(reader.fixed()?)).collect::<Result<_>>()?;
     Ok(Packet {
         id,
+        former,
         body,
         recipients,
         pending,
@@ -624,17 +754,10 @@ fn read_packet(reader: &mut Reader<'_>) -> Result<Packet> {
         lifetime,
         content,
         progress,
+        parts: 0,
     })
 }
 
 pub(super) fn to_u64(length: usize) -> u64 {
     u64::try_from(length).unwrap_or(u64::MAX)
-}
-
-/// Removes everything in a directory, and creates it if needed.
-pub(super) fn empty(directory: &Path) -> Result<()> {
-    if directory.exists() {
-        fs::remove_dir_all(directory)?;
-    }
-    Ok(fs::create_dir_all(directory)?)
 }

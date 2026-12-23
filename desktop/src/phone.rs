@@ -106,7 +106,11 @@ impl Phones {
                 });
             }
             // Computers do not do that.
-            Message::Ring { .. } | Message::Reply { .. } | Message::MuteApp { .. } => {}
+            Message::Ring { .. }
+            | Message::Reply { .. }
+            | Message::MuteApp { .. }
+            | Message::Link { .. }
+            | Message::AskPhoto => {}
         }
     }
 

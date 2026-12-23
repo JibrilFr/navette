@@ -182,6 +182,8 @@ impl Inner {
         shared.history.forget(&self.storage, None);
         shared.state = State::default();
         shared.placed = None;
+        shared.moving.clear();
+        shared.preparing.iter().for_each(|preparing| preparing.cancel());
         drop(shared);
         let result = crate::membership::erase(&self.network_storage()?);
         for name in ["network", "engine"] {

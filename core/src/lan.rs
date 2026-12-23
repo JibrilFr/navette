@@ -358,6 +358,24 @@ pub enum Frame {
     Pong,
     /// There is no room for the packet now: it can be sent again later.
     Postponed([u8; 16]),
+    /// This device still has the start of a packet, from an earlier connection.
+    Have {
+        /// The packet.
+        packet: [u8; 16],
+        /// How many bytes of it.
+        position: u64,
+    },
+    /// Instead of [`Self::Start`]: the packet goes on from where it stopped, in pieces.
+    Continue {
+        /// The packet.
+        packet: [u8; 16],
+        /// How long ago it was made, in milliseconds.
+        age: u64,
+        /// Its length.
+        length: u64,
+        /// How many bytes the other device has.
+        position: u64,
+    },
 }
 
 impl std::fmt::Debug for Frame {
@@ -371,6 +389,8 @@ impl std::fmt::Debug for Frame {
             Self::Ping => f.write_str("Ping"),
             Self::Pong => f.write_str("Pong"),
             Self::Postponed(_) => f.write_str("Postponed"),
+            Self::Have { position, .. } => write!(f, "Have({position} bytes)"),
+            Self::Continue { length, position, .. } => write!(f, "Continue({position} of {length} bytes)"),
         }
     }
 }
@@ -397,6 +417,12 @@ impl Frame {
             Self::Ping => frame(6, 0, |_| {}),
             Self::Pong => frame(7, 0, |_| {}),
             Self::Postponed(packet) => only(8, packet),
+            Self::Have { packet, position } => frame(9, 2, |writer| {
+                writer.uint(1).bytes(packet).uint(2).uint(*position);
+            }),
+            Self::Continue { packet, age, length, position } => frame(10, 4, |writer| {
+                writer.uint(1).bytes(packet).uint(2).uint(*age).uint(3).uint(*length).uint(4).uint(*position);
+            }),
         }
     }
 
@@ -411,12 +437,12 @@ impl Frame {
         if kind == 0 {
             return Err(DecodeError::OutOfRange.into());
         }
-        if kind > 8 {
+        if kind > 10 {
             return Ok(None);
         }
         let mut map = reader.map()?;
         let mut packet = [0; 16];
-        if kind <= 4 || kind == 8 {
+        if kind <= 4 || kind >= 8 {
             reader.key(&mut map, 1)?;
             packet = reader.fixed()?;
         }
@@ -436,7 +462,19 @@ impl Frame {
             5 => Self::CaughtUp,
             6 => Self::Ping,
             7 => Self::Pong,
-            _ => Self::Postponed(packet),
+            8 => Self::Postponed(packet),
+            9 => {
+                reader.key(&mut map, 2)?;
+                Self::Have { packet, position: reader.uint()? }
+            }
+            _ => {
+                let mut number = |key| -> Result<u64> {
+                    reader.key(&mut map, key)?;
+                    Ok(reader.uint()?)
+                };
+                let (age, length, position) = (number(2)?, number(3)?, number(4)?);
+                Self::Continue { packet, age, length, position }
+            }
         };
         reader.end(&map)?;
         reader.finish()?;
@@ -571,6 +609,8 @@ mod tests {
             Frame::Ping,
             Frame::Pong,
             Frame::Postponed(packet),
+            Frame::Have { packet, position: 1 << 40 },
+            Frame::Continue { packet, age: 5, length: 1 << 40, position: 7 },
         ];
         for frame in frames {
             let bytes = frame.encode();

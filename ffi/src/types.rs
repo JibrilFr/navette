@@ -3,8 +3,8 @@
 use navette_client::app;
 
 pub use navette_client::app::{
-    Device, Exchange, ExchangeContent, ExchangeKind, Failure, LinkState, Message, Network, Notification, Pairing,
-    Problem, Ringing, State,
+    Delivery, Device, Exchange, ExchangeContent, ExchangeKind, FailedFile, Failure, LinkState, Message, Network,
+    Notification, Pairing, Problem, Ringing, SentFiles, State, Transfer, TransferStage,
 };
 pub use navette_core::device::DeviceKind;
 pub use navette_core::words::Language;
@@ -48,6 +48,7 @@ pub enum Failure {
     NotFound,
     NotAllowed,
     Storage,
+    Cancelled,
     Unexpected,
 }
 
@@ -55,6 +56,26 @@ pub enum Failure {
 pub struct State {
     pub network: Option<Network>,
     pub pairing: Pairing,
+    pub transfers: Vec<Transfer>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum TransferStage {
+    Preparing,
+    Moving,
+    Checking,
+}
+
+#[uniffi::remote(Record)]
+pub struct Transfer {
+    pub id: String,
+    pub is_sent: bool,
+    pub device: String,
+    pub name: String,
+    pub stage: TransferStage,
+    pub done: u64,
+    pub length: u64,
+    pub speed: u64,
 }
 
 #[uniffi::remote(Record)]
@@ -89,6 +110,7 @@ pub struct Device {
 pub enum Problem {
     Conflict,
     Removed,
+    Refused,
     WrongRecoveryKey,
     RelayFull,
     NeedsUpdate,
@@ -127,6 +149,31 @@ pub struct Exchange {
     pub is_sent: bool,
     pub device: String,
     pub kind: ExchangeKind,
+    pub delivery: Delivery,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Delivery {
+    Unknown,
+    Sending { devices: Vec<String> },
+    Waiting { devices: Vec<String>, is_stored: bool },
+    Arrived,
+    Replaced,
+    Missed { devices: Vec<String>, can_resend: bool },
+    Refused { devices: Vec<String> },
+    Cancelled,
+}
+
+#[uniffi::remote(Record)]
+pub struct SentFiles {
+    pub exchanges: Vec<String>,
+    pub failed: Vec<FailedFile>,
+}
+
+#[uniffi::remote(Record)]
+pub struct FailedFile {
+    pub name: String,
+    pub failure: Failure,
 }
 
 #[uniffi::remote(Record)]
@@ -156,6 +203,8 @@ pub enum Message {
     Reply { key: String, text: String },
     MuteApp { app: String },
     ReplyFailed { key: String },
+    Link { url: String },
+    AskPhoto,
 }
 
 /// A file to save where the person finds it.

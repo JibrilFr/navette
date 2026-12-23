@@ -47,7 +47,7 @@ impl ReplayGuard {
     }
 
     /// Remembers an item that has just been accepted, and forgets those that would be refused for their age anyway.
-    pub(crate) fn record(&mut self, sender: DeviceId, item: ItemId, now: u64) {
+    pub fn record(&mut self, sender: DeviceId, item: ItemId, now: u64) {
         let known = self.accepted.len();
         self.accepted.retain(|_, &mut accepted_at| accepted_at >= now.saturating_sub(MEMORY_MS));
         if self.accepted.len() < known {

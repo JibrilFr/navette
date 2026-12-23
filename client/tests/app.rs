@@ -2,8 +2,8 @@
 #![cfg(test)]
 
 use navette_client::app::{
-    App, Config, ExchangeContent, ExchangeKind, Failure, IncomingFile, LinkState, Message, OutgoingFile, Pairing,
-    Platform, ReceivedCopy, ReceivedMessage, State,
+    App, Config, Delivery, Exchange, ExchangeContent, ExchangeKind, Failure, IncomingFile, LinkState, Message,
+    OutgoingFile, Pairing, Platform, Problem, ReceivedCopy, ReceivedMessage, SentFiles, State, TransferStage,
 };
 use navette_client::engine::Clock;
 use navette_client::storage::SecretStore;
@@ -62,7 +62,7 @@ impl Platform for Screen {
     fn file(&self, file: IncomingFile) {
         self.files.lock().unwrap().push(file);
     }
-    fn not_delivered(&self) {}
+    fn not_delivered(&self, _: Option<Exchange>) {}
 }
 
 struct Phone {
@@ -130,6 +130,11 @@ impl Phone {
             let devices = &state.network.as_ref()?.devices;
             Some(devices.iter().find(|device| device.name == name)?.id.clone())
         })
+    }
+
+    fn wait_delivery(&self, exchange: &str, delivery: &Delivery) {
+        let find = || self.app().exchange(exchange).map(|exchange| exchange.delivery);
+        wait(&format!("{delivery:?}"), || (find().as_ref() == Some(delivery)).then_some(()));
     }
 
     fn wait_copy(&self, text: &str) -> ReceivedCopy {
@@ -210,7 +215,8 @@ fn files_of_every_size(laptop: &mut Phone, phone: &Phone) {
     let limit = usize::try_from(navette_client::engine::MAX_CONTENT_LEN).unwrap();
     let to = [laptop.id_of("My phone")];
     let prepare = |laptop: &Phone, length: usize| {
-        let (path, name) = (laptop.directory.path().join("file"), format!("{length} bytes.bin"));
+        let name = format!("{length} bytes.bin");
+        let path = laptop.directory.path().join(&name);
         std::fs::write(&path, bytes(length)).unwrap();
         OutgoingFile { path, name, mime_type: None }
     };
@@ -228,7 +234,10 @@ fn files_of_every_size(laptop: &mut Phone, phone: &Phone) {
     }
     lengths.into_iter().for_each(receive);
 
-    assert_eq!(laptop.app().send_files(vec![prepare(laptop, limit + 1)], &to), Err(Failure::TooLarge));
+    // The one that is too large does not keep the other from leaving.
+    let sent = laptop.app().send_files(vec![prepare(laptop, limit + 1), prepare(laptop, 7)], &to).unwrap();
+    assert_eq!((sent.exchanges.len(), sent.failed.len(), sent.failed[0].failure), (1, 1, Failure::TooLarge));
+    receive(7);
     // The sender is closed while it sends the largest one: it goes on by itself when it starts again.
     laptop.app().send_files(vec![prepare(laptop, limit)], &to).unwrap();
     std::thread::sleep(Duration::from_millis(500));
@@ -254,7 +263,7 @@ fn wait_linked(phone: &Phone, devices: usize) {
 
 #[test]
 fn three_apps_live_without_a_relay() {
-    let (mut laptop, phone, tablet) = (Phone::open(true), Phone::open(true), Phone::open(true));
+    let (mut laptop, phone, mut tablet) = (Phone::open(true), Phone::open(true), Phone::open(true));
     laptop.app().create_local("My laptop", DeviceKind::Laptop).unwrap();
     pair(&laptop, &phone, "My phone");
     call(&phone, &laptop);
@@ -270,12 +279,12 @@ fn three_apps_live_without_a_relay() {
     let turns = |device: &Phone| device.screen.turns.load(Ordering::Relaxed);
     // The names are announced a few times first.
     std::thread::sleep(Duration::from_secs(4));
-    let before = [&laptop, &phone, &tablet].map(turns);
-    std::thread::sleep(Duration::from_secs(2));
-    for (device, before) in [&laptop, &phone, &tablet].into_iter().zip(before) {
-        let turns = turns(device) - before;
-        assert!(turns < 30, "{turns} turns while idle");
-    }
+    wait_for(Duration::from_secs(20), "nothing to do", || {
+        let before = [&laptop, &phone, &tablet].map(turns);
+        std::thread::sleep(Duration::from_secs(2));
+        let after = [&laptop, &phone, &tablet].map(turns);
+        after.iter().zip(before).all(|(after, before)| after - before < 20).then_some(())
+    });
 
     laptop.app().copied(text("from the laptop"), false).unwrap();
     assert_eq!(phone.wait_copy("from the laptop").device, "My laptop");
@@ -311,7 +320,123 @@ fn three_apps_live_without_a_relay() {
     call(&tablet, &laptop);
     laptop.app().copied(text("without the tablet"), false).unwrap();
     phone.wait_copy("without the tablet");
+    // It knows why, even after a restart.
+    let is_told = |state: &State| state.network.as_ref()?.problems.contains(&Problem::Removed).then_some(());
+    tablet.wait("removed", is_told);
+    tablet.start();
+    tablet.wait("removed", is_told);
+    assert_eq!(tablet.app().copied(text("nobody"), false), Ok(false));
     assert!(tablet.screen.copies.lock().unwrap().iter().all(|copy| copy.content != text("without the tablet")));
+}
+
+#[test]
+fn what_is_sent_is_followed_until_it_arrives() {
+    let (mut laptop, mut phone) = (Phone::open(true), Phone::open(true));
+    laptop.app().create_local("Laptop", DeviceKind::Laptop).unwrap();
+    pair(&laptop, &phone, "Phone");
+    call(&phone, &laptop);
+    wait_linked(&laptop, 1);
+    let to = [laptop.id_of("Phone")];
+    let path = laptop.directory.path().join("file");
+    std::fs::write(&path, b"content").unwrap();
+    let file = || OutgoingFile { path: path.clone(), name: "photo.jpg".to_owned(), mime_type: None };
+    // A code is followed too, but not listed.
+    // The phone gives its keys just after it connects.
+    let code = wait("the keys", || laptop.app().send_text("123456".to_owned(), &to).ok());
+    let sent = laptop.app().send_files(vec![file()], &to).unwrap();
+    assert!(sent.failed.is_empty() && laptop.app().history().len() == 1);
+    for exchange in [&code, &sent.exchanges[0]] {
+        laptop.wait_delivery(exchange, &Delivery::Arrived);
+    }
+
+    // The phone is away: what is sent waits, even if the laptop is closed meanwhile.
+    phone.app = None;
+    wait_linked(&laptop, 0);
+    let waiting = Delivery::Waiting { devices: vec!["Phone".to_owned()], is_stored: false };
+    let copy = laptop.app().send_clipboard(text("first"), false, false).unwrap();
+    let sent = laptop.app().send_files(vec![file()], &to).unwrap();
+    laptop.wait_delivery(&copy, &waiting);
+    laptop.app().send_clipboard(text("second"), false, false).unwrap();
+    laptop.wait_delivery(&copy, &Delivery::Replaced);
+    laptop.start();
+    laptop.wait_delivery(&sent.exchanges[0], &waiting);
+    phone.start();
+    call(&phone, &laptop);
+    laptop.wait_delivery(&sent.exchanges[0], &Delivery::Arrived);
+    assert_eq!(laptop.app().history().iter().filter(|exchange| exchange.delivery == Delivery::Arrived).count(), 3);
+    // There is nothing to send again.
+    assert_eq!(laptop.app().resend(&copy), Err(Failure::NotFound));
+}
+
+#[test]
+fn a_large_file_can_be_stopped_on_both_sides() {
+    let (laptop, phone) = (Phone::open(true), Phone::open(true));
+    laptop.app().create_local("Laptop", DeviceKind::Laptop).unwrap();
+    pair(&laptop, &phone, "Phone");
+    call(&phone, &laptop);
+    wait_linked(&laptop, 1);
+    let to = [laptop.id_of("Phone")];
+    let path = laptop.directory.path().join("film.mp4");
+    std::fs::File::create(&path).unwrap().set_len(300 * 1024 * 1024).unwrap();
+    let transfer = |device: &Phone, stage: TransferStage| {
+        device.wait("a transfer", |state| state.transfers.iter().find(|transfer| transfer.stage == stage).cloned())
+    };
+    let start = || {
+        let file = OutgoingFile { path: path.clone(), name: "film.mp4".to_owned(), mime_type: None };
+        laptop.app().send_files(vec![file], &to).unwrap()
+    };
+    wait("the keys", || laptop.app().send_text("hello".to_owned(), &to).ok());
+
+    let sent = std::thread::scope(|scope| {
+        let sent = scope.spawn(start);
+        let preparing = transfer(&laptop, TransferStage::Preparing);
+        assert_eq!(
+            (preparing.name.as_str(), preparing.device.as_str(), preparing.is_sent),
+            ("film.mp4", "Phone", true)
+        );
+        laptop.app().cancel(&preparing.id).unwrap();
+        sent.join().unwrap()
+    });
+    assert_eq!((sent, laptop.app().history().len()), (SentFiles::default(), 1));
+
+    let sent = start();
+    let coming = transfer(&phone, TransferStage::Moving);
+    assert_eq!((coming.name.as_str(), coming.device.as_str(), coming.is_sent), ("film.mp4", "Laptop", false));
+    phone.app().cancel(&coming.id).unwrap();
+    laptop.wait_delivery(&sent.exchanges[0], &Delivery::Refused { devices: vec!["Phone".to_owned()] });
+
+    let sent = start();
+    let going = transfer(&laptop, TransferStage::Moving);
+    assert_eq!(going.id, sent.exchanges[0]);
+    laptop.app().cancel(&going.id).unwrap();
+    laptop.wait_delivery(&going.id, &Delivery::Cancelled);
+    assert_eq!(laptop.app().cancel(&going.id), Err(Failure::NotFound));
+    for device in [&laptop, &phone] {
+        device.wait("nothing", |state| state.transfers.is_empty().then_some(()));
+    }
+    assert!(phone.screen.files.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_link_can_be_opened_only_if_it_was_sent_on_purpose() {
+    let (laptop, phone) = (Phone::open(true), Phone::open(true));
+    laptop.app().create_local("Laptop", DeviceKind::Laptop).unwrap();
+    pair(&laptop, &phone, "Phone");
+    call(&phone, &laptop);
+    wait_linked(&laptop, 1);
+    let to = [laptop.id_of("Phone")];
+    wait("the keys", || laptop.app().copied(text("https://example.org/copied"), false).ok()?.then_some(()));
+    phone.wait_copy("https://example.org/copied");
+    laptop.app().send_text("https://example.org/sent".to_owned(), &to).unwrap();
+    laptop.app().send_clipboard(text("https://example.org/asked"), false, false).unwrap();
+    phone.wait_copy("https://example.org/asked");
+    laptop.app().send_message(Message::AskPhoto, &to[0]).unwrap();
+    let messages = wait("the messages", || {
+        let messages = phone.screen.messages.lock().unwrap();
+        (messages.len() == 3).then(|| messages.iter().map(|received| received.message.clone()).collect::<Vec<_>>())
+    });
+    let link = |end: &str| Message::Link { url: format!("https://example.org/{end}") };
+    assert_eq!(messages, [link("sent"), link("asked"), Message::AskPhoto]);
 }
 
 /// Needs a network where multicast works.

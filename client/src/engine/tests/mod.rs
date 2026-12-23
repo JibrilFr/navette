@@ -2,6 +2,8 @@ mod failures;
 mod links;
 mod messages;
 mod relay;
+mod removal;
+mod transfers;
 
 use super::*;
 use relay::World;
@@ -95,6 +97,11 @@ fn a_later_copy_replaces_the_one_that_waits() {
         world.wait(10);
     }
     assert_eq!(world.waiting(1), 1);
+    let replaced = |world: &World| {
+        let is_replaced = |event: &&Event| matches!(event, Event::Replaced(_));
+        world.devices[0].events.iter().filter(is_replaced).count()
+    };
+    assert_eq!(replaced(&world), 2);
     // Offline too, only the last one is sent afterwards.
     world.disconnect(0);
     for text in ["four", "five"] {
@@ -347,4 +354,22 @@ fn the_connected_devices_are_known() {
     assert_eq!(world.engine(0).connected_devices(), [other]);
     world.disconnect(0);
     assert_eq!(world.engine(0).connected_devices(), []);
+}
+
+fn transfers(world: &mut World, number: usize) -> Vec<Transfer> {
+    let clock = world.clock();
+    world.engine(number).transfers(clock)
+}
+
+/// No timer of this device may stay in the past: it would wake up all the time.
+fn assert_sleeps(world: &mut World, number: usize) {
+    let clock = world.clock();
+    world.engine(number).tick(clock).unwrap();
+    assert!(world.engine(number).next_time(clock) > clock.steady, "device {number} wakes up all the time");
+}
+
+/// The disk of device 1 will not take this item.
+fn block(world: &World, item: ItemId) {
+    let received = world.devices[1].engine_directory().join("received");
+    std::fs::create_dir(received.join(hex(item.as_bytes()))).unwrap();
 }

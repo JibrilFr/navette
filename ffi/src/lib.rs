@@ -102,8 +102,8 @@ pub trait AndroidPlatform: Send + Sync {
     fn message(&self, device_id: String, message: Message);
     /// Saves a file, then calls [`Navette::file_saved`] from another thread.
     fn file(&self, file: IncomingFile);
-    /// An item could not reach every device.
-    fn not_delivered(&self);
+    /// Something sent will not reach every device. Without an exchange, it was an answer to a notification.
+    fn not_delivered(&self, exchange: Option<Exchange>);
 }
 
 struct Android(Arc<dyn AndroidPlatform>);
@@ -124,8 +124,8 @@ impl Platform for Android {
     fn file(&self, file: navette_client::app::IncomingFile) {
         self.0.file(file.into());
     }
-    fn not_delivered(&self) {
-        self.0.not_delivered();
+    fn not_delivered(&self, exchange: Option<Exchange>) {
+        self.0.not_delivered(exchange);
     }
 }
 
@@ -288,7 +288,12 @@ impl Navette {
     ///
     /// # Errors
     /// If it cannot be sent.
-    pub fn send_clipboard(&self, content: ExchangeContent, is_sensitive: bool, one_time: bool) -> Result<(), Failure> {
+    pub fn send_clipboard(
+        &self,
+        content: ExchangeContent,
+        is_sensitive: bool,
+        one_time: bool,
+    ) -> Result<String, Failure> {
         self.0.send_clipboard(content, is_sensitive, one_time)
     }
 
@@ -296,7 +301,7 @@ impl Navette {
     ///
     /// # Errors
     /// If it cannot be sent.
-    pub fn send_text(&self, text: String, devices: &[String]) -> Result<(), Failure> {
+    pub fn send_text(&self, text: String, devices: &[String]) -> Result<String, Failure> {
         self.0.send_text(text, devices)
     }
 
@@ -327,9 +332,31 @@ impl Navette {
     /// See [`App::send_files`].
     ///
     /// # Errors
-    /// If one cannot be sent.
-    pub fn send_files(&self, files: Vec<OutgoingFile>, devices: &[String]) -> Result<(), Failure> {
+    /// If there is no such device.
+    pub fn send_files(&self, files: Vec<OutgoingFile>, devices: &[String]) -> Result<SentFiles, Failure> {
         self.0.send_files(files.into_iter().map(Into::into).collect(), devices)
+    }
+
+    /// See [`App::resend`].
+    ///
+    /// # Errors
+    /// If it is not there anymore.
+    pub fn resend(&self, id: &str) -> Result<String, Failure> {
+        self.0.resend(id)
+    }
+
+    /// See [`App::cancel`].
+    ///
+    /// # Errors
+    /// If there is nothing to stop anymore.
+    pub fn cancel(&self, id: &str) -> Result<(), Failure> {
+        self.0.cancel(id)
+    }
+
+    /// See [`App::exchange`].
+    #[must_use]
+    pub fn exchange(&self, id: &str) -> Option<Exchange> {
+        self.0.exchange(id)
     }
 
     /// See [`App::file_saved`].

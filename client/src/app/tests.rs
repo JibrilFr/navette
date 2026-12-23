@@ -34,7 +34,7 @@ impl Platform for Nothing {
     fn message(&self, _message: ReceivedMessage) {}
     fn clipboard(&self, _: ReceivedCopy) {}
     fn file(&self, _: IncomingFile) {}
-    fn not_delivered(&self) {}
+    fn not_delivered(&self, _: Option<Exchange>) {}
 }
 
 #[test]
@@ -69,10 +69,10 @@ fn the_history_is_kept_and_limited() {
     for number in 0..105_u64 {
         let content = ExchangeContent::Text(format!("text {number}"));
         let kind = ExchangeKind::of(&content, number == 104);
-        history.add(&storage, Exchange::new(number, false, "Laptop".to_owned(), kind), Some(&content));
+        history.add(&storage, Exchange::new(number, false, "Laptop".to_owned(), kind), Some(&content), None);
     }
     let history = History::load(&storage, 200);
-    let list = history.list();
+    let list = history.list(&[]);
     assert_eq!(list.len(), 100);
     assert_eq!(list[0].kind, ExchangeKind::Text { preview: String::new() });
     assert_eq!(list[1].kind, ExchangeKind::Text { preview: "text 103".to_owned() });
@@ -80,7 +80,39 @@ fn the_history_is_kept_and_limited() {
     // The index and one file for each.
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 101);
     let mut history = History::load(&storage, 7 * 24 * 3_600_000 + 50);
-    assert_eq!(history.list().len(), 54);
+    assert_eq!(history.list(&[]).len(), 54);
     history.forget(&storage, None);
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn the_history_of_an_earlier_version_is_kept() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(Box::new(MemorySecrets::default()), directory.path().to_owned()).unwrap();
+    let mut writer = navette_core::cbor::Writer::new();
+    writer.array(1).array(7).bytes(&[1; 16]).uint(5).uint(1).text("Phone").uint(2).text("photo.jpg").text("");
+    storage.write("history", &writer.into_bytes()).unwrap();
+    let list = History::load(&storage, 10).list(&[]);
+    assert_eq!((list.len(), list[0].device.as_str(), &list[0].delivery), (1, "Phone", &Delivery::Unknown));
+}
+
+#[test]
+fn leaving_forgets_the_files_that_were_moving() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::open(Config {
+        directory: directory.path().to_owned(),
+        secrets: Arc::new(MemorySecrets::default()),
+        platform: Arc::new(Nothing),
+        keep_alive: Duration::from_mins(1),
+        local_network: false,
+        extra_certificates: Vec::new(),
+    })
+    .unwrap();
+    app.create_local("Laptop", navette_core::device::DeviceKind::Laptop).unwrap();
+    let (id, device, name) = ("a".to_owned(), "Phone".to_owned(), "secret.pdf".to_owned());
+    let stage = TransferStage::Moving;
+    let moving = Transfer { id, is_sent: false, device, name, stage, done: 1, length: 2, speed: 0 };
+    app.inner.shared().moving = vec![moving];
+    app.leave().unwrap();
+    assert_eq!(app.state().transfers, []);
 }

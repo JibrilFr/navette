@@ -1,7 +1,7 @@
 //! A relay in memory, that follows the same rules as the real one (`server/`), and a small world of devices.
 
 use crate::engine::outbox::to_u64;
-use crate::engine::{Clock, Engine, Event, Output};
+use crate::engine::{Clock, Engine, Event, LargeItem, Output};
 use crate::membership::{Membership, device_keys};
 use crate::storage::Storage;
 use crate::storage::testing::MemorySecrets;
@@ -15,6 +15,7 @@ use navette_core::recovery::RecoveryWords;
 use navette_core::relay_url::RelayUrl;
 use navette_core::rng::system_rng;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::PathBuf;
 use tempfile::TempDir;
 
 const NOW: u64 = 1_000 * EPOCH_MS + 5;
@@ -52,12 +53,19 @@ pub(super) struct World {
     /// The direct connections, and how many frames still pass on them before they are all closed.
     links: BTreeSet<(usize, usize)>,
     pub(super) cut_links_after: Option<usize>,
+    /// Where the packets that were interrupted went on from.
+    pub(super) resumed_at: Vec<u64>,
+    /// The large items to open, and whether [`Self::open_items`] has to be called.
+    pub(super) opening: Vec<(usize, Box<LargeItem>)>,
+    pub(super) opens_later: bool,
     /// The devices whose storage can fail: the connection is then closed.
     pub(super) fails: BTreeSet<usize>,
     /// The relay has no more room.
     pub(super) is_full: bool,
     /// The relay takes nothing for this device.
     pub(super) skipped: Option<DeviceId>,
+    /// Everything that the relay was given.
+    seen: Vec<Vec<u8>>,
 }
 
 pub(super) struct Device {
@@ -66,6 +74,12 @@ pub(super) struct Device {
     directory: TempDir,
     secrets: MemorySecrets,
     pub(super) events: Vec<Event>,
+}
+
+impl Device {
+    pub(super) fn engine_directory(&self) -> PathBuf {
+        self.directory.path().join("engine")
+    }
 }
 
 fn frame(kind: u64, fields: usize, write: impl FnOnce(&mut Writer)) -> Vec<u8> {
@@ -128,9 +142,13 @@ impl World {
             cut_after: None,
             links: BTreeSet::new(),
             cut_links_after: None,
+            resumed_at: Vec::new(),
+            opening: Vec::new(),
+            opens_later: false,
             fails: BTreeSet::new(),
             is_full: false,
             skipped: None,
+            seen: Vec::new(),
         }
     }
 
@@ -201,6 +219,12 @@ impl World {
             match output {
                 Output::Send(frame) => frames.push(frame),
                 Output::Event(event) => self.devices[number].events.push(event),
+                Output::Open(item) => {
+                    self.opening.push((number, item));
+                    if !self.opens_later {
+                        self.open_items();
+                    }
+                }
                 Output::CloseLink(device) => {
                     let other = self.number(device).unwrap();
                     self.unlink_pair(number, other);
@@ -210,35 +234,49 @@ impl World {
         frames
     }
 
+    /// Opens the large items that were received.
+    pub(super) fn open_items(&mut self) {
+        for (number, mut item) in std::mem::take(&mut self.opening) {
+            item.run();
+            let clock = self.clock();
+            self.engine(number).opened(*item, clock).unwrap();
+        }
+    }
+
     /// Lets every frame travel until nothing moves.
     pub(super) fn run(&mut self) {
         for _ in 0..100_000 {
-            let mut has_moved = false;
-            for number in 0..self.devices.len() {
-                for frame in self.collect(number) {
-                    has_moved = true;
-                    if self.passes() && self.is_connected(number) {
-                        self.receive(number, &frame);
-                    }
-                }
-                has_moved |= self.run_links(number);
-                let next = self.down.get_mut(&number).and_then(VecDeque::pop_front);
-                if let Some(frame) = next {
-                    has_moved = true;
-                    if self.passes() {
-                        let clock = self.clock();
-                        if let Err(error) = self.engine(number).receive(&frame, clock) {
-                            assert!(self.fails.contains(&number), "{error}");
-                            self.disconnect(number);
-                        }
-                    }
-                }
-            }
-            if !has_moved {
+            if !self.step() {
                 return;
             }
         }
         panic!("it never ends");
+    }
+
+    /// Lets a few frames travel. Returns whether there were some.
+    pub(super) fn step(&mut self) -> bool {
+        let mut has_moved = false;
+        for number in 0..self.devices.len() {
+            for frame in self.collect(number) {
+                has_moved = true;
+                if self.passes() && self.is_connected(number) {
+                    self.receive(number, &frame);
+                }
+            }
+            has_moved |= self.run_links(number);
+            let next = self.down.get_mut(&number).and_then(VecDeque::pop_front);
+            if let Some(frame) = next {
+                has_moved = true;
+                if self.passes() {
+                    let clock = self.clock();
+                    if let Err(error) = self.engine(number).receive(&frame, clock) {
+                        assert!(self.fails.contains(&number), "{error}");
+                        self.disconnect(number);
+                    }
+                }
+            }
+        }
+        has_moved
     }
 
     /// Two devices meet on the local network, with a real handshake. Returns false if one of them refuses.
@@ -314,6 +352,9 @@ impl World {
             }
             self.cut_links_after = self.cut_links_after.map(|left| left - 1);
             let frame = Frame::decode(&frame).unwrap().unwrap();
+            if let Frame::Continue { position, .. } = &frame {
+                self.resumed_at.push(*position);
+            }
             if self.engine(other).link_received(own_id, frame, clock).is_err() {
                 self.unlink_pair(number, other);
             }
@@ -391,6 +432,7 @@ impl World {
     }
 
     fn receive(&mut self, number: usize, bytes: &[u8]) {
+        self.seen.push(bytes.to_vec());
         let device = self.devices[number].id;
         let mut reader = Reader::new(bytes);
         reader.array_of(2).unwrap();
@@ -599,11 +641,30 @@ impl World {
             .collect()
     }
 
+    /// Whether the relay could read this.
+    pub(super) fn has_seen(&self, text: &str) -> bool {
+        self.seen.iter().any(|frame| frame.windows(text.len()).any(|bytes| bytes == text.as_bytes()))
+    }
+
+    /// The parts of the first packet that waits for this device, as the relay sends them, after one that makes no sense.
+    pub(super) fn parts_after_nonsense(&self, number: usize) -> Vec<Vec<u8>> {
+        let id = self.devices[number].id;
+        let packet = self.relay.packets.iter().find(|packet| packet.recipients.contains(&id)).unwrap();
+        let part = |(index, bytes): (usize, &[u8])| {
+            frame(21, 6, |writer| {
+                writer.uint(1).bytes(packet.sender.as_bytes()).uint(2).bytes(&packet.id).uint(3).uint(to_u64(index));
+                writer.uint(4).uint(packet.count).uint(5).bytes(bytes).uint(6).uint(0);
+            })
+        };
+        let parts = packet.parts.iter().map(Vec::as_slice).enumerate();
+        [(0, &b"x"[..])].into_iter().chain(parts).map(part).collect()
+    }
+
     pub(super) fn is_allowed(&self, number: usize) -> bool {
         self.relay.allowed.contains(&self.devices[number].id)
     }
 
-    pub(super) fn state_directory(&self, number: usize) -> std::path::PathBuf {
+    pub(super) fn state_directory(&self, number: usize) -> PathBuf {
         self.devices[number].directory.path().join("state")
     }
 

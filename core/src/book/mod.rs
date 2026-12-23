@@ -182,6 +182,22 @@ impl Book {
         self.graph.nodes().iter().filter(|node| !is_known(node)).map(|node| &node.entry).collect()
     }
 
+    /// What a device that was removed needs to know it: the entries by which others removed it and those that precede
+    /// them, parents first, without what a device with these heads already has.
+    #[must_use]
+    pub fn removals_for(&self, device: DeviceId, heads: &[EntryId]) -> Vec<&Entry> {
+        let is_removal = |node: &&Node| {
+            matches!(node.entry.operation(), Operation::Remove(target) if *target == device)
+                && node.entry.author() != Author::Device(device)
+        };
+        let removals: Vec<&Node> = self.graph.nodes().iter().filter(is_removal).collect();
+        let is_needed = |id: EntryId| {
+            let node = self.graph.get(id);
+            node.is_some_and(|node| removals.iter().any(|removal| removal.entry.id() == id || node.precedes(removal)))
+        };
+        self.missing_for(heads).into_iter().filter(|entry| is_needed(entry.id())).collect()
+    }
+
     /// Verifies an entry (§4.3) and adds it to the book.
     ///
     /// # Errors

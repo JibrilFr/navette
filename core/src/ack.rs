@@ -15,6 +15,8 @@ pub enum Outcome {
     Kept,
     /// A later copy had already replaced it.
     Superseded,
+    /// The person did not want it: its content was not received.
+    Refused,
 }
 
 /// A signed acknowledgement.
@@ -29,12 +31,22 @@ pub struct Ack {
 }
 
 impl Ack {
-    /// Acknowledges an item. An item that was refused cannot be acknowledged.
+    /// Acknowledges an item that passed every check.
     #[must_use]
     pub fn new(identity: &IdentityKey, item: &AcceptedItem, received_at: u64, outcome: Outcome) -> Self {
+        Self::sign(identity, (item.item_id, item.item_digest), received_at, outcome)
+    }
+
+    /// Tells the sender that the person does not want this item, whose content has not come entirely.
+    #[must_use]
+    pub fn refuse(identity: &IdentityKey, item: &SealedItem, received_at: u64) -> Self {
+        Self::sign(identity, (item.item_id(), item.digest()), received_at, Outcome::Refused)
+    }
+
+    fn sign(identity: &IdentityKey, item: (ItemId, [u8; 32]), received_at: u64, outcome: Outcome) -> Self {
         let mut ack = Self {
-            item_id: item.item_id,
-            item_digest: item.item_digest,
+            item_id: item.0,
+            item_digest: item.1,
             recipient: identity.device_id(),
             received_at,
             outcome,
@@ -104,6 +116,7 @@ impl Ack {
         let outcome = match reader.uint()? {
             0 => Outcome::Kept,
             1 => Outcome::Superseded,
+            2 => Outcome::Refused,
             _ => return Err(crate::cbor::DecodeError::OutOfRange.into()),
         };
         reader.end(&map)?;
@@ -122,6 +135,7 @@ impl Ack {
         writer.uint(5).uint(match self.outcome {
             Outcome::Kept => 0,
             Outcome::Superseded => 1,
+            Outcome::Refused => 2,
         });
         writer.into_bytes()
     }
