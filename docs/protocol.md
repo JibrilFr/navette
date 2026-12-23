@@ -787,7 +787,9 @@ rendezvous = [0, tstr]                  ; through the relay at this URL
            / [1, [+ tstr], uint]        ; directly: local addresses and TCP port of the inviter
 ```
 
-The QR code holds `navette:1:` followed by the base64url of `enc(invitation)`.
+The QR code holds `navette:1:` followed by the base64url of `enc(invitation)`, without padding. There are at most 16
+addresses of at most 64 characters. The **inviter** enforces `expires_at`; the new device ignores it, since its clock may
+be wrong.
 
 ### 9.2 Handshake
 
@@ -808,11 +810,13 @@ address. The inviter connects first and sends a frame with empty bytes, which op
 no message for a side that is not there. When one side leaves, the relay closes the other. Directly, they travel over
 TCP, each frame prefixed with its length as `uint16_be`.
 
-Let `h` be the Noise handshake hash at the end of the handshake.
+Let `h` be the Noise handshake hash at the end of the handshake. The three handshake messages carry no payload.
 
 ### 9.3 What is exchanged
 
-Inside the encrypted channel:
+Inside the encrypted channel, a message is cut into fragments of 65 518 bytes (the last one may be shorter), each in one
+Noise transport message, after one byte: `01` if more follows, `00` for the last one. The inviter accepts at most
+4 KiB, the new device at most 15 MiB.
 
 1. The new device sends `[device, Sign(new IK, "pairing-joiner", h ‖ enc(device))]`. The inviter MUST check: the
    signature, that `device_id` matches `IK`, that `IK` passes the checks of §1.3, and that `device.LK` equals the
