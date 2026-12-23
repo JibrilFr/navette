@@ -12,7 +12,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SteadyTransfersTest {
-    private val steady = SteadyTransfers()
+    private val replaced = mutableListOf<Pair<String, String>>()
+    private val steady = SteadyTransfers { before, after -> replaced += before to after }
     private var isOver = false
 
     @Test
@@ -61,11 +62,40 @@ class SteadyTransfersTest {
     }
 
     @Test
-    fun `a file is shown once while the core prepares it`() {
-        val copy = moving(9).copy(id = "copy-1", stage = TransferStage.PREPARING)
+    fun `a file stays the same one from its copy to its departure`() {
+        val copied = followed(0, copy("copy-1")).single()
+        assertEquals(listOf(copied), followed(100))
         val prepared = moving(1).copy(stage = TransferStage.PREPARING)
-        assertEquals(listOf(copy), joined(listOf(copy), emptyList()))
-        assertEquals(listOf(prepared), joined(listOf(copy), listOf(prepared)))
+        assertEquals(listOf(Followed(copied.key, 0, prepared)), followed(200, prepared))
+        assertEquals(listOf("copy-1" to "a"), replaced)
+        assertEquals(copied.key, followed(300, moving(2)).single().key)
+    }
+
+    @Test
+    fun `two files with the same name stay two files`() {
+        val (first, second) = followed(0, copy("copy-1"), copy("copy-2"))
+        // The first one leaves while the second one is still copied.
+        val shown = followed(100, copy("copy-2"), moving(1))
+        assertEquals(setOf(first.key, second.key), shown.map(Followed::key).toSet())
+        assertEquals("a", shown.single { it.key == first.key }.transfer.id)
+        assertEquals(second.key, followed(200, moving(1), moving(1).copy(id = "b")).last().key)
+        assertEquals(listOf("copy-1" to "a", "copy-2" to "b"), replaced)
+    }
+
+    @Test
+    fun `a copy that failed leaves, and is not taken for a later file`() {
+        followed(0, copy("copy-1"))
+        assertEquals(1, followed(1_499).size)
+        assertEquals(emptyList<Followed>(), followed(1_500))
+        followed(2_000, moving(1))
+        assertTrue(replaced.isEmpty())
+    }
+
+    @Test
+    fun `only what lasts is told`() {
+        val shown = followed(1_000, moving(1))
+        assertTrue(lasting(shown, 3_999).isEmpty())
+        assertEquals(shown, lasting(shown, 4_000))
     }
 
     @Test
@@ -74,6 +104,8 @@ class SteadyTransfersTest {
         assertFalse(hasEnded(sent, 0, listOf(exchange(true, Delivery.Sending(listOf("PC"))))))
         assertTrue(hasEnded(sent, 0, listOf(exchange(true, Delivery.Arrived))))
         assertTrue(hasEnded(sent, 0, emptyList()))
+        // It has no exchange yet.
+        assertFalse(hasEnded(sent.copy(stage = TransferStage.PREPARING), 0, emptyList()))
     }
 
     @Test
@@ -88,7 +120,14 @@ class SteadyTransfersTest {
     private fun show(
         now: Long,
         vararg transfers: Transfer,
+    ) = followed(now, *transfers).map(Followed::transfer)
+
+    private fun followed(
+        now: Long,
+        vararg transfers: Transfer,
     ) = steady.update(transfers.toList(), now) { _, _ -> isOver }
+
+    private fun copy(id: String) = moving(9).copy(id = id, stage = TransferStage.PREPARING, speed = 0u)
 
     private fun moving(done: Int) =
         Transfer("a", true, "PC", "film.mp4", TransferStage.MOVING, done.toULong(), 100uL, 5uL)

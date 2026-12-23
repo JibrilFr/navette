@@ -259,6 +259,7 @@
     <string name="transfer_speed">%1$s sur %2$s · %3$s/s</string>
     <string name="cancel_this">Annuler %1$s</string>
     <string name="answer_not_sent">Ta réponse n’est pas arrivée</string>
+    <string name="channel_transfers">Fichiers en route</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
         <item>Étoile</item>

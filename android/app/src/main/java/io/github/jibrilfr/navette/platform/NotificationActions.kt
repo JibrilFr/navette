@@ -31,7 +31,10 @@ class NotificationActions : BroadcastReceiver() {
         val pending = goAsync()
         session.scope.launch {
             try {
-                if (intent.action == RESEND) resend(context.applicationContext, session, id)
+                when (intent.action) {
+                    RESEND -> resend(context.applicationContext, session, id)
+                    CANCEL -> session.transfers.cancel(id)
+                }
             } finally {
                 pending.finish()
             }
@@ -56,11 +59,17 @@ class NotificationActions : BroadcastReceiver() {
 
     companion object {
         private const val RESEND = "io.github.jibrilfr.navette.RESEND"
+        private const val CANCEL = "io.github.jibrilfr.navette.CANCEL"
 
         fun resend(
             context: Context,
             exchange: String,
         ) = action(context, RESEND, exchange, R.string.send_again)
+
+        fun cancel(
+            context: Context,
+            transfer: String,
+        ) = action(context, CANCEL, transfer, R.string.cancel)
 
         private fun action(
             context: Context,

@@ -3,7 +3,6 @@ package io.github.jibrilfr.navette.platform
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.Shown
 import io.github.jibrilfr.navette.core.Transfer
-import io.github.jibrilfr.navette.core.TransferStage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,49 +10,61 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 /** The large files that are on their way, in both directions. */
 class Transfers(
     private val session: Session,
 ) {
-    private val steady = SteadyTransfers()
+    private val steady = SteadyTransfers(::replace)
     private val stopped = MutableStateFlow(emptySet<String>())
-    private val mutableShown = MutableStateFlow(emptyList<Transfer>())
-    val shown: StateFlow<List<Transfer>> = mutableShown.asStateFlow()
+
+    /** What the core calls a file that was copied first. */
+    private val names = ConcurrentHashMap<String, String>()
+    private val mutableShown = MutableStateFlow(emptyList<Followed>())
+    val shown: StateFlow<List<Followed>> = mutableShown.asStateFlow()
 
     suspend fun follow() =
         combine(session.shown, session.outbox.copies.shown, stopped, ::Sources).collectLatest { sources ->
             do {
                 val now = System.currentTimeMillis()
-                mutableShown.value =
-                    steady.update(sources.transfers(), now) { transfer, since ->
-                        transfer.id in sources.stopped || hasEnded(transfer, since, sources.shown.history)
-                    }
+                val followed = steady.update(sources.transfers, now, sources::isOver)
+                mutableShown.value = followed.filter { it.transfer.id !in sources.stopped }
                 val next = steady.nextChange(now)
                 delay(next ?: 0)
             } while (next != null)
         }
 
     /** The person stops it: it leaves the screen at once. */
-    suspend fun cancel(transfer: Transfer) {
-        stopped.update { it + transfer.id }
-        session.outbox.cancel(transfer.id)
+    suspend fun cancel(transfer: String) {
+        stopped.update { it + transfer }
+        val name = names[transfer] ?: transfer
+        stopped.update { it + name }
+        session.outbox.cancel(name)
+    }
+
+    private fun replace(
+        before: String,
+        after: String,
+    ) {
+        names[before] = after
+        // The person stopped it between its copy and its departure.
+        if (before in stopped.value) session.scope.launch { cancel(after) }
     }
 
     private class Sources(
-        val shown: Shown,
-        val copies: List<Transfer>,
+        shown: Shown,
+        copies: List<Transfer>,
         val stopped: Set<String>,
     ) {
-        fun transfers() = joined(copies, shown.state?.transfers.orEmpty()).filter { it.id !in stopped }
-    }
-}
+        private val history = shown.history
+        val transfers = copies + shown.state?.transfers.orEmpty()
 
-/** A file is copied, then prepared by the core: it is the same one for the person. */
-internal fun joined(
-    copies: List<Transfer>,
-    transfers: List<Transfer>,
-): List<Transfer> {
-    val prepared = transfers.filter { it.stage == TransferStage.PREPARING }.map { it.name to it.device }
-    return copies.filter { (it.name to it.device) !in prepared } + transfers
+        /** A copy that was stopped is kept for a moment: the core may already be given the file. */
+        fun isOver(
+            transfer: Transfer,
+            since: Long,
+        ) = (transfer.id in stopped && !Copies.isCopy(transfer.id)) || hasEnded(transfer, since, history)
+    }
 }

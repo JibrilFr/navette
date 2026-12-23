@@ -27,6 +27,7 @@ import io.github.jibrilfr.navette.platform.SendTile
 import io.github.jibrilfr.navette.platform.ShareTargets
 import io.github.jibrilfr.navette.platform.SyncService
 import io.github.jibrilfr.navette.platform.TestRelay
+import io.github.jibrilfr.navette.platform.TransferNotifications
 import io.github.jibrilfr.navette.platform.Transfers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -121,6 +122,7 @@ class Session(
                 )
         }
         scope.launch { transfers.follow() }
+        scope.launch { TransferNotifications(app, transfers.shown).follow() }
         watchNetwork()
         phone.start()
     }

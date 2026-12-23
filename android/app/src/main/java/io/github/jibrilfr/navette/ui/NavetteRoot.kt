@@ -24,6 +24,7 @@ import io.github.jibrilfr.navette.Creation
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Pairing
+import io.github.jibrilfr.navette.platform.Followed
 import io.github.jibrilfr.navette.platform.Right
 
 /** The whole app: one screen at a time, and what stays over them. */
@@ -38,7 +39,7 @@ fun NavetteRoot(
     val creation by session.creator.state.collectAsStateWithLifecycle()
     val scanned by session.scanned.collectAsStateWithLifecycle()
     val transfers by session.transfers.shown.collectAsStateWithLifecycle()
-    val view = View(shown, creation, scanned, transfers)
+    val view = View(shown, creation, scanned, transfers.map(Followed::transfer))
     var asked by rememberSaveable { mutableStateOf(Screens.HOME) }
     val rights = rememberRights { if (it == Right.NEARBY) session.useLocalNetwork() } ?: return
     val courier = rememberCourier(session) { asked = Screens.DEVICE + it.id }

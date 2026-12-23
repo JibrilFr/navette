@@ -6,12 +6,25 @@ import io.github.jibrilfr.navette.core.Transfer
 import io.github.jibrilfr.navette.core.TransferStage
 import io.github.jibrilfr.navette.isOver
 
+/** A transfer as the person sees it. Its [key] stays the same from the copy of the file to its verification. */
+data class Followed(
+    val key: Int,
+    /** When it started, in milliseconds. */
+    val since: Long,
+    val transfer: Transfer,
+)
+
 /**
  * Keeps the transfers steady for the person who looks at them. The core only gives those that move: one can stop for a
  * moment, then go on. It neither blinks nor starts again from the beginning.
+ *
+ * A file is copied before the core knows it, which gives it another identifier: [onReplace] is given both.
  */
-internal class SteadyTransfers {
+internal class SteadyTransfers(
+    private val onReplace: (before: String, after: String) -> Unit,
+) {
     private class Known(
+        val key: Int,
         var transfer: Transfer,
         val since: Long,
     ) {
@@ -22,28 +35,28 @@ internal class SteadyTransfers {
         var backAt: Long? = null
     }
 
-    private val known = LinkedHashMap<String, Known>()
+    private val known = mutableListOf<Known>()
+    private var last = 0
 
     /** Returns what to show. [isOver] tells whether a transfer that is not given anymore ended since it was known. */
     fun update(
         moving: List<Transfer>,
         now: Long,
         isOver: (transfer: Transfer, since: Long) -> Boolean,
-    ): List<Transfer> {
-        moving.forEach { see(it, now) }
+    ): List<Followed> {
         val ids = moving.map(Transfer::id).toSet()
-        val gone = known.filterKeys { it !in ids }
-        for ((id, one) in gone) {
+        for (one in known.filter { it.transfer.id !in ids }) {
             one.isAway = true
             one.transfer = one.transfer.copy(speed = 0u)
-            if (isOver(one.transfer, one.since) || now - one.seenAt > FORGOTTEN) known.remove(id)
         }
-        return known.values.filter { !it.isAway || left(it, now) > 0 }.map(Known::transfer)
+        moving.forEach { see(it, now) }
+        known.removeAll { it.isAway && (isOver(it.transfer, it.since) || isForgotten(it, now)) }
+        return known.filter { !it.isAway || left(it, now) > 0 }.map { Followed(it.key, it.since, it.transfer) }
     }
 
     /** In how long something that does not move anymore must leave the screen. */
     fun nextChange(now: Long): Long? =
-        known.values
+        known
             .filter { it.isAway }
             .map { left(it, now) }
             .filter { it > 0 }
@@ -53,8 +66,9 @@ internal class SteadyTransfers {
         transfer: Transfer,
         now: Long,
     ) {
-        val one = known.getOrPut(transfer.id) { Known(transfer, now) }
-        if (one.isAway) one.backAt = now
+        val same = known.find { it.transfer.id == transfer.id }
+        val one = same ?: copyOf(transfer) ?: Known(++last, transfer, now).also(known::add)
+        if (one.isAway && same != null) one.backAt = now
         one.isAway = false
         one.seenAt = now
         val before = one.transfer
@@ -63,6 +77,21 @@ internal class SteadyTransfers {
         val isCatchingUp = one.backAt?.let { now - it < CATCHING_UP } ?: false
         one.transfer = if (isBehind && isCatchingUp) transfer.copy(done = before.done, speed = 0u) else transfer
     }
+
+    /** The copy that just ended, if it is the one of this file. The files leave in the order they were copied. */
+    private fun copyOf(transfer: Transfer): Known? {
+        if (!transfer.isSent || Copies.isCopy(transfer.id)) return null
+        val copy =
+            known.find { it.isAway && Copies.isCopy(it.transfer.id) && it.transfer.name == transfer.name }
+        if (copy != null) onReplace(copy.transfer.id, transfer.id)
+        return copy
+    }
+
+    /** Nothing goes on from a preparation that stopped. */
+    private fun isForgotten(
+        one: Known,
+        now: Long,
+    ) = if (one.transfer.stage == TransferStage.PREPARING) left(one, now) <= 0 else now - one.seenAt > FORGOTTEN
 
     private fun left(
         one: Known,
@@ -85,10 +114,11 @@ internal fun hasEnded(
     history: List<Exchange>,
 ): Boolean =
     if (transfer.isSent) {
-        // What is not there anymore was forgotten by the person, or was only a copy on this device.
-        history.find { it.id == transfer.id }?.delivery?.isOver ?: true
+        // There is no exchange before the file leaves. Later, there is none if the person already forgot it.
+        history.find { it.id == transfer.id }?.delivery?.isOver ?: (transfer.stage != TransferStage.PREPARING)
     } else {
         history.any {
-            !it.isSent && (it.kind as? ExchangeKind.File)?.name == transfer.name && it.time.toLong() >= since
+            val name = (it.kind as? ExchangeKind.File)?.name
+            !it.isSent && name == transfer.name && it.time.toLong() >= since
         }
     }

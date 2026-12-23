@@ -152,7 +152,7 @@ private fun Home(
             onSettings = { open(Screens.SETTINGS) },
             onSendClipboard = courier::sendClipboard,
             onSendFile = { courier.chooseFiles(null) },
-            onCancel = { scope.launch { kit.session.transfers.cancel(it) } },
+            onCancel = { scope.launch { kit.session.transfers.cancel(it.id) } },
             onRecover = { open(Screens.RECOVER) },
             onJoinAgain = navigation::joinAgain,
             onLeave = navigation::leave,

@@ -32,7 +32,7 @@ class Copies {
         to: OutputStream,
         limit: Long,
     ) {
-        val id = "copy-${last.incrementAndGet()}"
+        val id = PREFIX + last.incrementAndGet()
         val length = file.length ?: 0
         var told = 0L
         try {
@@ -72,9 +72,14 @@ class Copies {
             if (all.any { it.id == copy.id }) all.map { if (it.id == copy.id) copy else it } else all + copy
         }
 
-    private companion object {
+    companion object {
+        private const val PREFIX = "copy-"
+
         /** Like the core: anything smaller is gone before it could be read. */
-        const val SHOWN_FROM = 8L * 1024 * 1024
-        const val STEP = 4L * 1024 * 1024
+        private const val SHOWN_FROM = 8L * 1024 * 1024
+        private const val STEP = 4L * 1024 * 1024
+
+        /** Whether this is the identifier of a copy, and not one of the core. */
+        fun isCopy(id: String) = id.startsWith(PREFIX)
     }
 }

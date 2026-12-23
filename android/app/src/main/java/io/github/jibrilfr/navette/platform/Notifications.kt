@@ -28,6 +28,7 @@ object Notifications {
     const val CONNECTION = "connection"
     private const val FILES = "files"
     const val PROBLEMS = "problems"
+    const val TRANSFERS = "on-the-way"
     const val CONNECTION_ID = 1
     private const val FIRST_FILE_ID = 1000
 
@@ -35,10 +36,16 @@ object Notifications {
         val manager = context.getSystemService(NotificationManager::class.java)
         val connection = channel(context, CONNECTION, R.string.channel_connection, NotificationManager.IMPORTANCE_MIN)
         connection.setShowBadge(false)
+        // Among the silent ones, Android would put it with the connection, and hide how far it is.
+        val transfers = channel(context, TRANSFERS, R.string.channel_transfers, NotificationManager.IMPORTANCE_DEFAULT)
+        transfers.setSound(null, null)
+        transfers.enableVibration(false)
+        transfers.setShowBadge(false)
         manager.createNotificationChannels(
             listOf(
                 connection,
                 channel(context, FILES, R.string.channel_files, NotificationManager.IMPORTANCE_DEFAULT),
+                transfers,
                 channel(context, PROBLEMS, R.string.channel_problems, NotificationManager.IMPORTANCE_DEFAULT),
                 RingingNotification.channel(context),
             ),
