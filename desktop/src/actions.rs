@@ -1,10 +1,11 @@
 //! Connects the buttons of the window, and the menu of the icon near the clock, to what they do.
 
-use crate::session::{Result, Session};
+use crate::instance::Order;
+use crate::session::Session;
 use crate::show;
-use crate::ui::{Device, MainWindow, Model, Problem, Screen, Texts, Theme, Tray};
-use crate::{integration, session};
-use navette_client::app::App;
+use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
+use crate::{downloads, integration};
+use navette_client::app::{App, Failure};
 use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit::event::WindowEvent};
 use slint::{CloseRequestResponse, ComponentHandle as _, Model as _, SharedString};
 use std::cell::RefCell;
@@ -21,8 +22,8 @@ const DEPLOY_URL: &str =
 const GROUPING: Duration = Duration::from_millis(400);
 
 /// Asks something to the core that only needs an answer when it fails.
-fn ask(session: &Arc<Session>, action: impl FnOnce(&App) -> Result<()> + Send + 'static) {
-    session.run(move |session| action(session.app()?));
+fn ask(session: &Arc<Session>, action: impl FnOnce(&App) -> Result<(), Failure> + Send + 'static) {
+    session.run(move |session| Ok(action(session.app()?)?));
 }
 
 pub(crate) fn connect(window: &MainWindow, session: &Arc<Session>, program: &Path) {
@@ -45,7 +46,9 @@ macro_rules! on {
 
 fn connect_start(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>) {
     model.on_open_cloudflare(|| {
-        let _ = Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", DEPLOY_URL]).spawn();
+        let _ = Command::new(downloads::windows().join("System32").join("rundll32.exe"))
+            .args(["url.dll,FileProtocolHandler", DEPLOY_URL])
+            .spawn();
     });
     on!(model, session, on_copy_text, |session, text| session.copy_secret(text.into()));
     on!(model, session, on_create, |session, relay, code, name| {
@@ -86,13 +89,16 @@ fn connect_start(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>)
         let devices = window.global::<Model>().get_recovered();
         let kept: Vec<String> = devices.iter().filter(|device| device.is_kept).map(|device| device.id.into()).collect();
         session.run(move |session| {
-            session.app()?.finish_recovery(&kept, &name, integration::device_kind())?;
-            session.on_window(|window| {
-                let model = window.global::<Model>();
-                model.set_is_choosing_devices(false);
-                model.set_screen(Screen::Home);
+            let result = session.app()?.finish_recovery(&kept, &name, integration::device_kind());
+            let is_done = result.is_ok();
+            session.on_window(move |window| {
+                // If it failed, the words are needed again.
+                window.global::<Model>().set_is_choosing_devices(false);
+                if is_done {
+                    show::home(window);
+                }
             });
-            Ok(())
+            Ok(result?)
         });
     });
 }
@@ -109,7 +115,7 @@ fn connect_pairing(model: &Model<'_>, session: &Arc<Session>) {
         });
     });
     on!(model, session, on_close_pairing, |session| {
-        session.on_window(|window| window.global::<Model>().set_screen(Screen::Home));
+        session.on_window(show::home);
         ask(&session, |app| {
             app.close_pairing();
             Ok(())
@@ -122,8 +128,8 @@ fn connect_devices(model: &Model<'_>, session: &Arc<Session>) {
     on!(model, session, on_remove, |session, device| ask(&session, move |app| app.remove(&device)));
     on!(model, session, on_share, |session, device, is_receiver, is_shared| {
         ask(&session, move |app| {
-            let network = app.state().network.ok_or(session::Failure::NoNetwork)?;
-            let own = network.devices.iter().find(|device| device.is_this).ok_or(session::Failure::NoNetwork)?;
+            let network = app.state().network.ok_or(Failure::NoNetwork)?;
+            let own = network.devices.iter().find(|device| device.is_this).ok_or(Failure::NoNetwork)?;
             let (from, to) =
                 if is_receiver { (own.id.as_str(), device.as_str()) } else { (device.as_str(), own.id.as_str()) };
             app.share_clipboard(from, to, is_shared)
@@ -137,9 +143,8 @@ fn connect_devices(model: &Model<'_>, session: &Arc<Session>) {
     on!(model, session, on_cancel_files, |session| {
         session.forget_waiting();
         session.on_window(|window| {
-            let model = window.global::<Model>();
-            model.set_problem(Problem::None);
-            model.set_screen(Screen::Home);
+            window.global::<Model>().set_problem(Problem::None);
+            show::home(window);
         });
     });
 }
@@ -158,7 +163,7 @@ fn connect_exchanges(model: &Model<'_>, session: &Arc<Session>) {
             Ok(())
         });
     });
-    on!(model, session, on_leave, |session| ask(&session, App::leave));
+    on!(model, session, on_leave, |session| session.leave());
 }
 
 /// The settings that belong to Windows. They are read again after each change: Windows may refuse one.
@@ -209,7 +214,7 @@ fn connect_window(window: &MainWindow, session: &Arc<Session>) {
                 files.add([path.clone()]);
             }
             // The person looks at it: the state of the devices must be right.
-            WindowEvent::Focused(true) => session.check_connection(),
+            WindowEvent::Focused(true) => session.look(),
             _ => {}
         }
         EventResult::Propagate
@@ -235,7 +240,7 @@ impl Gatherer {
         self.timer.start(slint::TimerMode::SingleShot, GROUPING, move || {
             let files = files.take();
             if !files.is_empty() {
-                session.send_files(files, None);
+                session.obey(Order::Send(files));
             }
         });
     }
@@ -248,8 +253,8 @@ pub(crate) fn connect_tray(tray: &Tray, window: &MainWindow, session: &Arc<Sessi
             show::open(&window);
         }
     });
-    on!(tray, session, on_history, |session| session.obey(crate::instance::Order::History));
-    on!(tray, session, on_send_clipboard, |session| session.send_clipboard());
+    on!(tray, session, on_history, |session| session.obey(Order::History));
+    on!(tray, session, on_send_clipboard, |session| session.obey(Order::SendClipboard));
     on!(tray, session, on_send_files, |session| session.pick_files(None));
     tray.on_quit(|| {
         let _ = slint::quit_event_loop();

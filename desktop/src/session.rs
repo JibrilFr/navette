@@ -5,13 +5,15 @@ use crate::instance::Order;
 use crate::secrets::DpapiStore;
 use crate::ui::{MainWindow, Model, Problem, Screen};
 use crate::{downloads, integration, notify, show};
+use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{
     App, Config, Exchange, ExchangeContent, ExchangeKind, IncomingFile, OutgoingFile, Platform, ReceivedCopy, State,
 };
-use navette_client::engine::Clock;
+use navette_client::engine::{Clock, MAX_CONTENT_LEN};
 use navette_client::storage::SecretStore;
 use navette_core::words::Language;
 use slint::{ComponentHandle as _, Weak};
+use std::fs::{File, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -72,14 +74,22 @@ pub(crate) struct Session {
     secrets: Arc<DpapiStore>,
     window: Weak<MainWindow>,
     /// What the window shows, to change only what changed.
-    shown: Mutex<Option<(State, Vec<Exchange>)>>,
+    shown: Mutex<Option<Shown>>,
     /// The files that wait for the choice of a device.
     waiting: Mutex<Vec<PathBuf>>,
+    /// What was asked before the core is open.
+    early: Mutex<Option<Vec<Order>>>,
 }
 
-pub(crate) use navette_client::app::Failure;
+/// What the window shows. The dates are written differently the next day.
+#[derive(PartialEq, Eq)]
+struct Shown {
+    state: State,
+    history: Vec<Exchange>,
+    day: Date,
+}
 
-pub(crate) type Result<T> = std::result::Result<T, Failure>;
+pub(crate) type Result<T> = std::result::Result<T, Problem>;
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
@@ -94,6 +104,7 @@ impl Session {
             window: window.as_weak(),
             shown: Mutex::default(),
             waiting: Mutex::default(),
+            early: Mutex::new(Some(Vec::new())),
         }))
     }
 
@@ -101,6 +112,8 @@ impl Session {
     pub(crate) fn start(self: &Arc<Self>, directory: PathBuf) {
         let this = Arc::clone(self);
         thread::spawn(move || {
+            // If Navette crashed, it could not do it in time.
+            clipboard::erase_one_time();
             let (events, receiver) = channel();
             let secrets: Arc<dyn SecretStore> = this.secrets.clone();
             let config = Config {
@@ -111,13 +124,20 @@ impl Session {
                 extra_certificates: test_certificate(),
             };
             let Ok(app) = App::open(config) else {
-                this.on_window(|window| window.global::<Model>().set_is_broken(true));
+                this.on_window(|window| {
+                    window.global::<Model>().set_is_broken(true);
+                    show::open(window);
+                });
                 return;
             };
             let _ = this.app.set(app);
             this.restore_words();
             this.refresh();
             this.on_window(|window| window.global::<Model>().set_is_ready(true));
+            let early = lock(&this.early).take();
+            for order in early.into_iter().flatten() {
+                this.obey(order);
+            }
             let watcher = Arc::clone(&this);
             thread::spawn(move || watcher.watch_clipboard());
             let sleeper = Arc::clone(&this);
@@ -127,7 +147,7 @@ impl Session {
     }
 
     pub(crate) fn app(&self) -> Result<&App> {
-        self.app.get().ok_or(Failure::Busy)
+        self.app.get().ok_or(Problem::Busy)
     }
 
     /// Does something in the thread of the window.
@@ -149,7 +169,7 @@ impl Session {
             this.on_window(move |window| {
                 let model = window.global::<Model>();
                 model.set_is_busy(false);
-                model.set_problem(result.err().map_or(Problem::None, Problem::from));
+                model.set_problem(result.err().unwrap_or(Problem::None));
             });
         });
     }
@@ -175,14 +195,18 @@ impl Session {
 
     fn refresh(&self) {
         let Ok(app) = self.app() else { return };
-        let (state, history) = (app.state(), app.history());
-        let before = lock(&self.shown).replace((state.clone(), history.clone()));
+        // Held until the end, so that an older state never comes after.
+        let mut shown = lock(&self.shown);
+        let (state, history, day) = (app.state(), app.history(), ZonedDateTime::now().date());
+        let same_day = shown.as_ref().filter(|shown| shown.day == day);
+        let has_new_state = same_day.is_none_or(|shown| shown.state != state);
+        let has_new_history = same_day.is_none_or(|shown| shown.history != history);
+        *shown = Some(Shown { state: state.clone(), history: history.clone(), day });
         self.on_window(move |window| {
-            let (old_state, old_history) = before.map_or((None, None), |(state, history)| (Some(state), Some(history)));
-            if old_state.as_ref() != Some(&state) {
+            if has_new_state {
                 show::state(window, &state);
             }
-            if old_history.as_ref() != Some(&history) {
+            if has_new_history {
                 show::history(window, &history);
             }
         });
@@ -191,14 +215,21 @@ impl Session {
     /// Puts a copy that arrived on the clipboard.
     fn place(self: &Arc<Self>, copy: ReceivedCopy) {
         let ReceivedCopy { device, content, one_time, sensitive } = copy;
-        let privacy = if one_time || sensitive { Privacy::Private } else { Privacy::None };
+        let privacy = match (one_time, sensitive) {
+            (true, _) => Privacy::OneTime,
+            (false, true) => Privacy::Private,
+            (false, false) => Privacy::None,
+        };
         match clipboard::place(&content, privacy) {
             Ok(placed) => {
                 if let Some(placed) = placed.filter(|_| one_time) {
                     // Windows does not say when it is pasted.
                     thread::spawn(move || {
                         thread::sleep(ONE_TIME_LIFE);
-                        let _ = clipboard::erase(placed);
+                        // Another app may be using the clipboard.
+                        while clipboard::erase(placed).is_err() {
+                            thread::sleep(Duration::from_secs(1));
+                        }
                     });
                 }
                 if integration::choice(integration::NOTIFIES_COPIES) {
@@ -212,7 +243,7 @@ impl Session {
 
     fn save(self: &Arc<Self>, file: &IncomingFile) {
         let folder = dirs::download_dir().map(|folder| folder.join("Navette"));
-        let saved = folder.and_then(|folder| downloads::save(&file.path, &folder, &file.name).ok());
+        let saved = folder.and_then(|folder| downloads::save(&file.path, &folder, &file.name, &file.id).ok());
         let name = file.name.clone();
         let Some(path) = saved else {
             // It stays in the core, and is given again at the next start.
@@ -229,24 +260,44 @@ impl Session {
 
     /// Sends what is copied, as long as Navette runs.
     fn watch_clipboard(self: &Arc<Self>) {
-        let Ok(mut monitor) = clipboard_win::Monitor::new() else { return };
+        loop {
+            if let Ok(monitor) = clipboard_win::Monitor::new() {
+                self.follow_clipboard(monitor);
+            }
+            // Windows refused: this is tried again as long as Navette runs.
+            thread::sleep(Duration::from_secs(5));
+        }
+    }
+
+    fn follow_clipboard(self: &Arc<Self>, mut monitor: clipboard_win::Monitor) {
         let mut copies = TripleCopy::default();
         while let Ok(true) = monitor.recv() {
             // The other app often needs the clipboard again just after: reading at once would make its copy fail.
-            thread::sleep(SETTLING);
-            while let Ok(true) = monitor.try_recv() {}
+            let start = Instant::now();
+            let mut times = vec![start];
+            while start.elapsed() < SETTLING {
+                thread::sleep(Duration::from_millis(10));
+                while let Ok(true) = monitor.try_recv() {
+                    times.push(Instant::now());
+                }
+            }
             if self.app().is_ok_and(|app| app.state().network.is_none()) {
                 continue;
             }
             match clipboard::read() {
                 Ok(Some(Clip::Files(files))) => {
-                    if copies.copied(&files, Instant::now()) {
+                    let _ = self.app().map(App::clipboard_changed);
+                    let is_third = times.into_iter().any(|time| copies.copied(&files, time));
+                    if is_third {
                         self.send_files(files, None);
                     }
                 }
                 Ok(Some(Clip::Content { content, is_private: false, is_own: false })) => {
                     // The state of the connection already tells what does not work.
-                    let _ = self.app().and_then(|app| app.copied(content, false));
+                    let _ = self.app().map(|app| app.copied(content, false));
+                }
+                Ok(Some(Clip::Content { is_private: true, is_own: false, .. })) => {
+                    let _ = self.app().map(App::clipboard_changed);
                 }
                 Ok(_) | Err(_) => {}
             }
@@ -264,10 +315,23 @@ impl Session {
                 self.check_connection();
             }
             before = now;
+            let day = ZonedDateTime::now().date();
+            if lock(&self.shown).as_ref().is_some_and(|shown| shown.day != day) {
+                self.refresh();
+            }
         }
     }
 
-    pub(crate) fn check_connection(&self) {
+    /// The person looks at the window: what it shows must be right.
+    pub(crate) fn look(self: &Arc<Self>) {
+        let this = Arc::clone(self);
+        thread::spawn(move || {
+            this.check_connection();
+            this.refresh();
+        });
+    }
+
+    fn check_connection(&self) {
         if let Ok(app) = self.app() {
             app.check_connection();
         }
@@ -276,30 +340,20 @@ impl Session {
     /// Sends the clipboard because the person asked.
     pub(crate) fn send_clipboard(self: &Arc<Self>) {
         self.run(|session| {
-            let Ok(Some(Clip::Content { content, is_private, .. })) = clipboard::read() else {
-                session.on_window(|window| {
-                    // After the end of the action, which clears it.
-                    let window = window.as_weak();
-                    slint::Timer::single_shot(Duration::from_millis(50), move || {
-                        if let Some(window) = window.upgrade() {
-                            window.global::<Model>().set_problem(Problem::NothingToSend);
-                        }
-                    });
-                });
-                return Ok(());
-            };
-            session.app()?.send_clipboard(content, is_private, false)?;
-            session.on_window(|window| {
-                window.global::<Model>().set_was_sent(true);
-                let window = window.as_weak();
-                slint::Timer::single_shot(Duration::from_secs(2), move || {
-                    if let Some(window) = window.upgrade() {
-                        window.global::<Model>().set_was_sent(false);
-                    }
-                });
-            });
-            Ok(())
+            let result = session.send_clipboard_now();
+            match result {
+                Ok(()) => show::copy_sent(session),
+                Err(problem) => show::not_sent(session, problem),
+            }
+            result
         });
+    }
+
+    fn send_clipboard_now(&self) -> Result<()> {
+        let Ok(Some(Clip::Content { content, is_private, .. })) = clipboard::read() else {
+            return Err(Problem::NothingToSend);
+        };
+        Ok(self.app()?.send_clipboard(content, is_private, false)?)
     }
 
     /// Lets the person choose files, then sends them.
@@ -314,6 +368,12 @@ impl Session {
 
     /// Sends files to a device. Without one, asks which one if there are several.
     pub(crate) fn send_files(self: &Arc<Self>, files: Vec<PathBuf>, device: Option<String>) {
+        // The core may be busy with the disk.
+        let this = Arc::clone(self);
+        thread::spawn(move || this.choose_device(files, device));
+    }
+
+    fn choose_device(self: &Arc<Self>, files: Vec<PathBuf>, device: Option<String>) {
         let network = self.app().ok().and_then(|app| app.state().network);
         let mut others: Vec<_> =
             network.into_iter().flat_map(|network| network.devices).filter(|device| !device.is_this).collect();
@@ -329,7 +389,7 @@ impl Session {
                 let name = name.unwrap_or_default();
                 match result {
                     Ok(()) => show::files_sent(session, name),
-                    Err(problem) => show::files_not_sent(session, problem.into()),
+                    Err(problem) => show::not_sent(session, problem),
                 }
                 result
             });
@@ -351,11 +411,16 @@ impl Session {
     }
 
     fn send_now(&self, files: Vec<PathBuf>, device: &str) -> Result<()> {
+        // All of them are checked first: either they all leave, or none does.
         let files = files
             .into_iter()
             .map(|path| {
                 // A folder has no content of its own.
-                let name = path.file_name().filter(|_| path.is_file()).ok_or(Failure::NotFound)?;
+                let file = File::open(&path).ok().and_then(|file| file.metadata().ok()).filter(Metadata::is_file);
+                let (Some(file), Some(name)) = (file, path.file_name()) else { return Err(Problem::FileNotRead) };
+                if file.len() > MAX_CONTENT_LEN {
+                    return Err(Problem::TooLarge);
+                }
                 let name = name.to_string_lossy().into_owned();
                 Ok(OutgoingFile { path, name, mime_type: None })
             })
@@ -380,12 +445,12 @@ impl Session {
     pub(crate) fn use_exchange(self: &Arc<Self>, id: String) {
         self.run(move |session| {
             let app = session.app()?;
-            let exchange = app.history().into_iter().find(|exchange| exchange.id == id).ok_or(Failure::NotFound)?;
+            let exchange = app.history().into_iter().find(|exchange| exchange.id == id).ok_or(Problem::NotFound)?;
             let privacy = match exchange.kind {
                 ExchangeKind::File { location, .. } => {
                     let path = PathBuf::from(location);
                     if !path.is_file() {
-                        return Err(Failure::NotFound);
+                        return Err(Problem::NotFound);
                     }
                     downloads::reveal(&path);
                     return Ok(());
@@ -393,15 +458,17 @@ impl Session {
                 ExchangeKind::Text { preview } if preview.is_empty() => Privacy::Private,
                 ExchangeKind::Text { .. } | ExchangeKind::Image => Privacy::None,
             };
-            clipboard::place(&app.exchange_content(&id)?, privacy).map_err(|_| Failure::Unexpected)?;
-            Ok(())
+            clipboard::place(&app.exchange_content(&id)?, privacy).map_err(|_| Problem::Unexpected)?;
+            Ok(app.clipboard_changed()?)
         });
     }
 
     /// Copies a secret of Navette itself: it stays on this computer.
     pub(crate) fn copy_secret(self: &Arc<Self>, text: String) {
-        self.run(|_| {
-            clipboard::place(&ExchangeContent::Text(text), Privacy::Private).map_err(|_| Failure::Unexpected)?;
+        self.run(|session| {
+            clipboard::place(&ExchangeContent::Text(text), Privacy::Private).map_err(|_| Problem::Unexpected)?;
+            // Before the first network, there is nothing to tell.
+            let _ = session.app()?.clipboard_changed();
             Ok(())
         });
     }
@@ -436,13 +503,23 @@ impl Session {
 
     pub(crate) fn words_kept(self: &Arc<Self>) {
         let _ = self.secrets.delete(WORDS);
+        self.on_window(|window| window.global::<Model>().set_recovery_words([].into()));
         self.invite();
+    }
+
+    pub(crate) fn leave(self: &Arc<Self>) {
+        self.run(|session| {
+            session.app()?.leave()?;
+            // They were those of this network.
+            let _ = session.secrets.delete(WORDS);
+            Ok(())
+        });
     }
 
     pub(crate) fn invite(self: &Arc<Self>) {
         self.on_window(|window| window.global::<Model>().set_screen(Screen::Invite));
         self.run(|session| {
-            let result = session.app()?.invite(language());
+            let result = session.app()?.invite(language()).map_err(Problem::from);
             if let Err(problem) = result {
                 session.on_window(move |window| show::pairing_failed(window, problem));
             }
@@ -462,12 +539,20 @@ impl Session {
 
     /// Does what the command line asks.
     pub(crate) fn obey(self: &Arc<Self>, order: Order) {
+        if matches!(order, Order::SendClipboard | Order::Send(_))
+            && let Some(early) = lock(&self.early).as_mut()
+        {
+            early.push(order);
+            return;
+        }
         match order {
             Order::Background => {}
             Order::Open => self.on_window(show::open),
             Order::History => self.on_window(|window| {
                 show::open(window);
-                window.global::<Model>().set_screen(Screen::History);
+                let model = window.global::<Model>();
+                model.set_problem(Problem::None);
+                model.set_screen(Screen::History);
             }),
             Order::SendClipboard => self.send_clipboard(),
             Order::Send(files) => self.send_files(files, None),

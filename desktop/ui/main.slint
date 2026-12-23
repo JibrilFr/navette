@@ -34,7 +34,9 @@ export component MainWindow inherits Window {
 
     function go-home() {
         Model.problem = Problem.none;
-        Model.screen = Screen.home;
+        Model.is-choosing-devices = false;
+        // Until the recovery words are kept, nothing else matters.
+        Model.screen = Model.recovery-words.length > 0 ? Screen.words : Screen.home;
     }
 
     HorizontalLayout {

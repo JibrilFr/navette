@@ -624,5 +624,9 @@ msgid "Sent to {}"
 msgstr "Envoyé à {}"
 
 msgctxt "Texts"
+msgid "Your copy was sent"
+msgstr "Ta copie est partie"
+
+msgctxt "Texts"
 msgid "A copy that arrived could not be put on the clipboard"
 msgstr "Une copie reçue n’a pas pu être mise dans le presse-papier"

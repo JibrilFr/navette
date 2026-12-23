@@ -42,5 +42,6 @@ export global Texts {
         return @tr("Navette relay: {}", relay) + "\n" + @tr("Recovery words: {}", words);
     }
     public pure function sent-to(device: string) -> string { return @tr("Sent to {}", device); }
+    public pure function copy-sent() -> string { return @tr("Your copy was sent"); }
     public pure function not-copied() -> string { return @tr("A copy that arrived could not be put on the clipboard"); }
 }

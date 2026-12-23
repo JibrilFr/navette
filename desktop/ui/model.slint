@@ -69,7 +69,7 @@ export global Model {
     in property <string> setup-code;
     in property <[string]> recovery-words;
     in property <[Device]> recovered;
-    in property <bool> is-choosing-devices;
+    in-out property <bool> is-choosing-devices;
     in property <string> own-name;
     in property <string> version;
     in property <string> files-to-send;

@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 /// Put with everything that Navette places, to recognise it.
 const OWN: &str = "Navette";
+/// Put with a copy that must not stay, to find it again even after a crash.
+const ONE_TIME: &str = "Navette one-time copy";
 const PNG: &str = "PNG";
 /// With this one, whatever it contains, password managers ask every app to look away.
 const EXCLUDED: [&str; 2] = ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"];
@@ -39,6 +41,8 @@ pub(crate) enum Privacy {
     None,
     /// Kept out of the history of Windows and of its cloud.
     Private,
+    /// The same, and it does not stay on the clipboard.
+    OneTime,
 }
 
 /// Closes the clipboard when it is dropped: no other app can use it meanwhile.
@@ -120,7 +124,7 @@ pub(crate) fn place(content: &ExchangeContent, privacy: Privacy) -> SysResult<Op
     };
     let opened = Opened::new()?;
     raw::empty()?;
-    if privacy == Privacy::Private {
+    if privacy != Privacy::None {
         // Before the content, so that it is never there without them.
         for name in EXCLUDED {
             set(name, &[1])?;
@@ -130,6 +134,9 @@ pub(crate) fn place(content: &ExchangeContent, privacy: Privacy) -> SysResult<Op
         }
     }
     set(OWN, &[1])?;
+    if privacy == Privacy::OneTime {
+        set(ONE_TIME, &[1])?;
+    }
     if let Some(image) = image {
         set(PNG, &image.png)?;
         raw::set_bitmap_with(&image.bitmap, NoClear)?;
@@ -147,17 +154,30 @@ pub(crate) fn erase(placed: NonZeroU32) -> SysResult<()> {
     if raw::seq_num() == Some(placed) { raw::empty() } else { Ok(()) }
 }
 
+/// Empties the clipboard if it has a one-time copy. Only for when Navette starts or closes.
+pub(crate) fn erase_one_time() {
+    if !has(ONE_TIME) {
+        return;
+    }
+    if let Ok(_opened) = Opened::new()
+        && has(ONE_TIME)
+    {
+        let _ = raw::empty();
+    }
+}
+
 const ERROR_INVALID_DATA: i32 = 13;
 
 fn has(name: &str) -> bool {
     raw::register_format(name).is_some_and(|format| raw::is_format_avail(format.get()))
 }
 
+/// What cannot be read counts as a no.
 fn is_zero(name: &str) -> bool {
     let mut value = Vec::new();
     has(name)
-        && raw::register_format(name).is_some_and(|format| raw::get_vec(format.get(), &mut value).is_ok())
-        && value.iter().all(|byte| *byte == 0)
+        && (raw::register_format(name).is_none_or(|format| raw::get_vec(format.get(), &mut value).is_err())
+            || value.iter().all(|byte| *byte == 0))
 }
 
 fn set(name: &str, data: &[u8]) -> SysResult<()> {

@@ -146,7 +146,10 @@ export component HomeScreen inherits Rectangle {
             SmallLink {
                 text: @tr("Recent exchanges");
                 icon: @image-url("images/recent.svg");
-                clicked => { Model.screen = Screen.history; }
+                clicked => {
+                    Model.problem = Problem.none;
+                    Model.screen = Screen.history;
+                }
             }
             SmallLink {
                 text: @tr("Settings");

@@ -6,7 +6,7 @@ use crate::{integration, notify};
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use navette_client::app::{self, Exchange, ExchangeKind, Failure, LinkState, Network, Pairing, State};
 use navette_core::device::DeviceKind;
-use slint::{ComponentHandle as _, Image, Rgb8Pixel, SharedPixelBuffer, SharedString};
+use slint::{ComponentHandle as _, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::time::Duration;
 
 /// Shows the window, in front of the others.
@@ -18,21 +18,63 @@ pub(crate) fn open(window: &MainWindow) {
     window.window().with_winit_window(slint::winit_030::winit::window::Window::focus_window);
 }
 
+/// Goes back to the first screen, or to the recovery words if the person has not kept them yet.
+pub(crate) fn home(window: &MainWindow) {
+    let model = window.global::<Model>();
+    let has_words = model.get_recovery_words().row_count() > 0;
+    model.set_screen(if has_words { Screen::Words } else { Screen::Home });
+}
+
+/// Changes only the rows that differ: the others keep the focus of the keyboard.
+fn update<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    new: Vec<T>,
+    key: impl Fn(&T) -> SharedString,
+) -> Option<ModelRc<T>> {
+    let Some(rows) = current.as_any().downcast_ref::<VecModel<T>>() else {
+        return Some(ModelRc::new(VecModel::from(new)));
+    };
+    let kept: Vec<_> = new.iter().map(&key).collect();
+    for row in (0..rows.row_count()).rev() {
+        if rows.row_data(row).is_none_or(|item| !kept.contains(&key(&item))) {
+            rows.remove(row);
+        }
+    }
+    for (row, item) in new.into_iter().enumerate() {
+        let found =
+            (row..rows.row_count()).find(|&at| rows.row_data(at).is_some_and(|other| key(&other) == key(&item)));
+        match found {
+            Some(at) if at == row => {
+                if rows.row_data(row).as_ref() != Some(&item) {
+                    rows.set_row_data(row, item);
+                }
+            }
+            Some(at) => {
+                rows.remove(at);
+                rows.insert(row, item);
+            }
+            None => rows.insert(row, item),
+        }
+    }
+    None
+}
+
 pub(crate) fn state(window: &MainWindow, state: &State) {
     let model = window.global::<Model>();
     let had_network = model.get_has_network();
     model.set_has_network(state.network.is_some());
     if let Some(network) = &state.network {
-        show_network(&model, network);
+        show_network(window, &model, network);
     } else if had_network {
         model.set_devices([].into());
         model.set_connected_count(0);
+        model.set_recovery_words([].into());
         model.set_screen(Screen::Home);
     }
     show_pairing(&model, &state.pairing);
 }
 
-fn show_network(model: &Model<'_>, network: &Network) {
+fn show_network(window: &MainWindow, model: &Model<'_>, network: &Network) {
     let devices: Vec<_> = network.devices.iter().map(device).collect();
     let connected: Vec<_> = devices.iter().filter(|device| device.is_connected && !device.is_this).collect();
     model.set_connected_count(i32::try_from(connected.len()).unwrap_or(i32::MAX));
@@ -50,9 +92,11 @@ fn show_network(model: &Model<'_>, network: &Network) {
     if let Some(device) = devices.iter().find(|device| device.id == current) {
         model.set_device(device.clone());
     } else if model.get_screen() == Screen::Device {
-        model.set_screen(Screen::Home);
+        home(window);
     }
-    model.set_devices(devices.as_slice().into());
+    if let Some(devices) = update(&model.get_devices(), devices, |device| device.id.clone()) {
+        model.set_devices(devices);
+    }
 }
 
 pub(crate) fn device(device: &app::Device) -> ui::Device {
@@ -104,9 +148,9 @@ fn show_pairing(model: &Model<'_>, pairing: &Pairing) {
 }
 
 /// It failed before the core could start it.
-pub(crate) fn pairing_failed(window: &MainWindow, failure: Failure) {
+pub(crate) fn pairing_failed(window: &MainWindow, problem: Problem) {
     let model = window.global::<Model>();
-    model.set_pairing_problem(failure.into());
+    model.set_pairing_problem(problem);
     model.set_pairing(PairingStep::Failed);
 }
 
@@ -143,7 +187,10 @@ pub(crate) fn history(window: &MainWindow, exchanges: &[Exchange]) {
             }
         })
         .collect();
-    window.global::<Model>().set_exchanges(exchanges.as_slice().into());
+    let model = window.global::<Model>();
+    if let Some(exchanges) = update(&model.get_exchanges(), exchanges, |exchange| exchange.id.clone()) {
+        model.set_exchanges(exchanges);
+    }
 }
 
 /// Asks which device receives the files.
@@ -162,7 +209,7 @@ pub(crate) fn files_sent(session: &Session, device: String) {
     session.on_window(move |window| {
         let model = window.global::<Model>();
         if model.get_screen() == Screen::Choose {
-            model.set_screen(Screen::Home);
+            home(window);
         }
         model.set_files_sent_to(device.into());
         let window = window.as_weak();
@@ -177,13 +224,26 @@ pub(crate) fn files_sent(session: &Session, device: String) {
     });
 }
 
-pub(crate) fn files_not_sent(session: &Session, problem: Problem) {
+pub(crate) fn copy_sent(session: &Session) {
+    session.on_window(|window| {
+        window.global::<Model>().set_was_sent(true);
+        let window = window.as_weak();
+        slint::Timer::single_shot(Duration::from_secs(2), move || {
+            if let Some(window) = window.upgrade() {
+                window.global::<Model>().set_was_sent(false);
+            }
+        });
+    });
+    tell_if_hidden(session, |window| window.global::<Texts>().invoke_copy_sent());
+}
+
+pub(crate) fn not_sent(session: &Session, problem: Problem) {
     tell_if_hidden(session, move |window| window.global::<Texts>().invoke_problem(problem));
 }
 
 fn tell_if_hidden(session: &Session, text: impl FnOnce(&MainWindow) -> SharedString + Send + 'static) {
     session.on_window(move |window| {
-        if !window.window().is_visible() {
+        if !window.window().is_visible() || window.window().is_minimized() {
             notify::show(&text(window), None, None);
         }
     });
@@ -253,6 +313,16 @@ impl From<app::Problem> for Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_changes_without_being_replaced() {
+        let rows = |text: &str| text.chars().map(SharedString::from).collect::<Vec<_>>();
+        let model = ModelRc::new(VecModel::from(rows("abc")));
+        for text in ["abc", "zabc", "zac", "caz", "", "xy"] {
+            assert!(update(&model, rows(text), Clone::clone).is_none());
+            assert_eq!(model.iter().collect::<Vec<_>>(), rows(text));
+        }
+    }
 
     #[test]
     fn the_date_is_only_written_for_another_day() {

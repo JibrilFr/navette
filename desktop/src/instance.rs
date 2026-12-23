@@ -1,7 +1,8 @@
 //! Only one Navette runs for a person. Starting it again gives an order to the first one.
 
+use std::fs::{self, File, TryLockError};
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
@@ -45,37 +46,48 @@ pub(crate) struct Instance {
     runtime: Runtime,
     name: String,
     server: NamedPipeServer,
+    /// Held as long as it runs.
+    _lock: File,
 }
 
-/// Another Navette may listen at this name.
+/// Another Navette may already run.
 pub(crate) enum Start {
     First(Instance),
     /// It received the order.
     Other,
 }
 
-/// Starts, or gives the arguments to the Navette that already runs.
-pub(crate) fn start(name: &str, arguments: &[String]) -> std::io::Result<Start> {
-    let name = format!(r"\\.\pipe\{name}");
+/// Starts, or gives the arguments to the Navette that already uses this directory. The name of the pipe is new each
+/// time, and only in this directory: another person on this computer cannot take it first.
+pub(crate) fn start(directory: &Path, arguments: &[String]) -> std::io::Result<Start> {
     let runtime = Builder::new_current_thread().enable_all().build()?;
-    let first =
-        runtime.block_on(async { ServerOptions::new().access_outbound(false).first_pipe_instance(true).create(&name) });
-    match first {
-        Ok(server) => Ok(Start::First(Instance { runtime, name, server })),
-        Err(error) if error.kind() == ErrorKind::PermissionDenied => {
-            runtime.block_on(send(&name, &arguments.join("\0")))?;
-            Ok(Start::Other)
+    let place = directory.join("instance");
+    let lock = File::create(directory.join("instance.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            runtime.block_on(send(&place, &arguments.join("\0")))?;
+            return Ok(Start::Other);
         }
-        Err(error) => Err(error),
+        Err(TryLockError::Error(error)) => return Err(error),
     }
+    let mut random = [0_u8; 16];
+    getrandom::fill(&mut random).map_err(std::io::Error::other)?;
+    let name = format!(r"\\.\pipe\navette-{:032x}", u128::from_be_bytes(random));
+    let server = runtime
+        .block_on(async { ServerOptions::new().access_outbound(false).first_pipe_instance(true).create(&name) })?;
+    fs::write(place, &name)?;
+    Ok(Start::First(Instance { runtime, name, server, _lock: lock }))
 }
 
-async fn send(name: &str, order: &str) -> std::io::Result<()> {
+async fn send(place: &Path, order: &str) -> std::io::Result<()> {
     /// Windows says that every place is taken.
     const BUSY: i32 = 231;
-    let mut left = 100;
+    let mut left = 300;
     let mut pipe = loop {
-        match ClientOptions::new().read(false).write(true).open(name) {
+        // The first one may just be starting: the name is then an old one.
+        let opened = fs::read_to_string(place).and_then(|name| ClientOptions::new().read(false).write(true).open(name));
+        match opened {
             Ok(pipe) => break pipe,
             Err(error) if left > 0 && (error.raw_os_error() == Some(BUSY) || error.kind() == ErrorKind::NotFound) => {
                 left -= 1;
@@ -91,7 +103,7 @@ async fn send(name: &str, order: &str) -> std::io::Result<()> {
 impl Instance {
     /// Waits for the orders, forever. Runs in its own thread.
     pub(crate) fn listen(self, receive: impl Fn(Order)) {
-        let Self { runtime, name, mut server } = self;
+        let Self { runtime, name, mut server, _lock } = self;
         runtime.block_on(async {
             loop {
                 if server.connect().await.is_err() {
@@ -120,13 +132,14 @@ mod tests {
 
     #[test]
     fn the_second_one_gives_its_order_to_the_first() {
-        let name = format!("navette-test-{}", std::process::id());
-        let Start::First(first) = start(&name, &[]).unwrap() else { unreachable!("nothing else has this name") };
+        let directory = tempfile::tempdir().unwrap();
+        let start = |arguments: &[String]| start(directory.path(), arguments).unwrap();
+        let Start::First(first) = start(&[]) else { unreachable!("nothing else uses this directory") };
         let (sender, receiver) = channel();
         std::thread::spawn(move || first.listen(move |order| sender.send(order).unwrap()));
         for at in 0..20 {
             let arguments = ["--send".to_owned(), format!(r"C:\é {at}.txt"), "b".to_owned()];
-            assert!(matches!(start(&name, &arguments).unwrap(), Start::Other));
+            assert!(matches!(start(&arguments), Start::Other));
             let expected = Order::Send(vec![PathBuf::from(format!(r"C:\é {at}.txt")), PathBuf::from("b")]);
             assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(), expected);
         }

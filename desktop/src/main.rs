@@ -50,14 +50,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> =
         std::env::args_os().skip(1).map(|argument| argument.to_string_lossy().into_owned()).collect();
     let other = std::env::var_os(DIRECTORY_OVERRIDE).filter(|_| cfg!(debug_assertions)).map(PathBuf::from);
-    let person = std::env::var("USERNAME").unwrap_or_default();
-    let place = other.as_ref().and_then(|path| path.file_name()).unwrap_or_default().to_string_lossy().into_owned();
-    let Start::First(instance) = instance::start(&format!("navette-{person}{place}"), &arguments)? else {
-        return Ok(());
-    };
     let directory =
         other.or_else(|| dirs::data_local_dir().map(|path| path.join("Navette"))).ok_or("no place for the data")?;
     std::fs::create_dir_all(&directory)?;
+    let Start::First(instance) = instance::start(&directory, &arguments)? else {
+        return Ok(());
+    };
+    // The Explorer starts Navette once for each file: the others must not wait for the window.
+    let (sender, orders) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        instance.listen(move |order| {
+            let _ = sender.send(order);
+        });
+    });
 
     if std::env::var_os(BACKEND_OVERRIDE).is_none() {
         slint::BackendSelector::new().backend_name("winit".into()).renderer_name("skia".into()).select()?;
@@ -80,12 +85,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     let files = window.as_weak();
     let listener = Arc::clone(&session);
     let gatherer = Gatherer::new(&session);
-    std::thread::spawn(move || instance.listen(move |order| receive(&files, &listener, order)));
     GATHERER.set(Some(gatherer));
+    std::thread::spawn(move || {
+        for order in orders {
+            receive(&files, &listener, order);
+        }
+    });
     receive(&window.as_weak(), &session, Order::parse(&arguments));
     tray.show()?;
     slint::run_event_loop_until_quit()?;
     drop(follower);
+    clipboard::erase_one_time();
     Ok(())
 }
 
