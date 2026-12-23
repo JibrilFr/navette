@@ -1,7 +1,7 @@
 //! Entries made by this device, or by the person with the recovery words.
 
 use super::Book;
-use super::entry::{Author, Body, Entry};
+use super::entry::{Author, Body, Entry, MAX_PARENTS};
 use super::operation::{self, MAX_DEVICES, Operation, Relay, Reset};
 use super::secret::{self, GroupSecret, GroupSecrets};
 use crate::device::{DeviceKeys, DeviceRecord, check_name};
@@ -39,6 +39,8 @@ impl<'a> Signer<'a> {
 /// What the network becomes after a reset (§12.2).
 #[derive(Debug)]
 pub struct Restart<'a> {
+    /// The device on which the person does it. It learns the new group secret, so it must be one of `devices`.
+    pub device: DeviceId,
     /// The devices to keep. Their names are published again right after.
     pub devices: &'a [DeviceRecord],
     /// The new recovery key, to replace the words.
@@ -48,12 +50,16 @@ pub struct Restart<'a> {
 }
 
 impl Book {
-    /// Adds an entry made by this device, or by the person with the recovery words, after everything known.
+    /// Adds an entry made by this device, or by the person with the recovery words, after everything known. If the
+    /// book has very many heads, entries that merge them come first: [`Self::missing_for`] gives all that is new.
+    ///
+    /// After an addition or a removal, the group secret must be renewed ([`super::State::needs_new_group_secret`]).
     ///
     /// # Errors
     /// If the author may not do it now.
     pub fn append(&mut self, signer: Signer<'_>, operation: Operation, now: u64) -> Result<Entry> {
         self.check_operation(signer, &operation)?;
+        self.merge_heads(signer, now)?;
         let body = self.next_body(signer.author(), operation, now);
         self.publish(&Entry::sign(body, signer.key()))
     }
@@ -69,6 +75,8 @@ impl Book {
         signer: Signer<'_>,
         now: u64,
     ) -> Result<Entry> {
+        self.check_signer(signer)?;
+        self.merge_heads(signer, now)?;
         let secret = GroupSecret::generate(rng);
         let recovery = self.state.recovery().map(|recovery| recovery.keys);
         let place = (self.network_id, signer.author(), self.next_lamport());
@@ -108,9 +116,11 @@ impl Book {
         let mut devices: Vec<_> = restart.devices.iter().map(DeviceRecord::without_name).collect();
         devices.sort_unstable_by_key(DeviceRecord::device_id);
         devices.dedup_by_key(|device| device.device_id());
-        if !(1..=MAX_DEVICES).contains(&devices.len()) {
+        let is_listed = devices.iter().any(|device| device.device_id() == restart.device);
+        if !is_listed || devices.len() > MAX_DEVICES {
             return Err(Error::NotAllowed);
         }
+        self.merge_heads(Signer::Recovery(recovery), now)?;
         let secret = GroupSecret::generate(rng);
         let place = (self.network_id, Author::Recovery, self.next_lamport());
         let reset = Reset {
@@ -159,23 +169,28 @@ impl Book {
         Ok((book, secrets))
     }
 
-    /// Refuses what would have no effect, so that the app can tell the person at once.
-    fn check_operation(&self, signer: Signer<'_>, operation: &Operation) -> Result<()> {
+    /// Checks that the author may act now, and tells whether it is the recovery key.
+    fn check_signer(&self, signer: Signer<'_>) -> Result<bool> {
         if self.state.is_frozen() {
             return Err(Error::Frozen);
         }
-        let is_recovery = match signer {
+        match signer {
             Signer::Device(keys) => {
                 self.state.active_device(keys.device_id()).ok_or(Error::NotAllowed)?;
-                false
+                Ok(false)
             }
             Signer::Recovery(keys) => {
                 if self.state.recovery().map(|recovery| recovery.keys) != Some(keys.public()) {
                     return Err(Error::InvalidWords);
                 }
-                true
+                Ok(true)
             }
-        };
+        }
+    }
+
+    /// Refuses what would have no effect, so that the app can tell the person at once.
+    fn check_operation(&self, signer: Signer<'_>, operation: &Operation) -> Result<()> {
+        let is_recovery = self.check_signer(signer)?;
         let is_active = |device: &DeviceId| self.state.active_device(*device).is_some();
         let is_possible = match operation {
             Operation::Add(device) => {
@@ -204,7 +219,7 @@ impl Book {
             }
             Operation::SetRules(_) | Operation::SetRelay(None) | Operation::NewGroupSecret(_) => true,
             Operation::Move(_) => !is_recovery && self.state.recovery().is_none(),
-            Operation::Genesis(_) | Operation::Reset(_) | Operation::Unknown { .. } => false,
+            Operation::Genesis(_) | Operation::Reset(_) | Operation::Merge | Operation::Unknown { .. } => false,
         };
         if is_possible { Ok(()) } else { Err(Error::NotAllowed) }
     }
@@ -223,6 +238,21 @@ impl Book {
             created_at: now,
             operation,
         }
+    }
+
+    /// Leaves at most [`MAX_PARENTS`] heads, by publishing entries that only name others.
+    fn merge_heads(&mut self, signer: Signer<'_>, now: u64) -> Result<()> {
+        let mut heads = self.graph.heads();
+        while heads.len() > MAX_PARENTS {
+            let mut body = self.next_body(signer.author(), Operation::Merge, now);
+            body.parents = heads.drain(..MAX_PARENTS).collect();
+            let highest = body.parents.iter().filter_map(|id| self.entry(*id)).map(|entry| entry.body.lamport).max();
+            body.lamport = highest.unwrap_or_default().saturating_add(1);
+            let entry = Entry::sign(body, signer.key());
+            heads.push(entry.id());
+            self.insert_one(entry)?;
+        }
+        Ok(())
     }
 
     fn publish(&mut self, entry: &Entry) -> Result<Entry> {

@@ -7,8 +7,12 @@ use crate::id::{DeviceId, EntryId, NetworkId};
 use crate::sign::{Context, IdentityKey, IdentityPublicKey, Signature};
 use crate::{Error, Result};
 
-/// The largest encoded entry. The largest legitimate one, a move of 32 devices, is about three times smaller.
+/// The largest encoded entry. A move of 32 devices with every rule and the longest names is just below.
 pub const MAX_ENTRY_LEN: usize = 65_536;
+
+/// The most parents an entry can have. Otherwise, whoever makes thousands of entries in parallel would leave no room
+/// in the next one, which names them all.
+pub(crate) const MAX_PARENTS: usize = 128;
 
 /// Who made an entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -143,6 +147,9 @@ impl Entry {
         let network_id = if reader.optional_key(&mut map, 1)? { Some(NetworkId(reader.fixed()?)) } else { None };
         reader.key(&mut map, 2)?;
         let count = reader.array()?;
+        if count > MAX_PARENTS {
+            return Err(Error::InvalidEntry("too many parents"));
+        }
         let mut parents = Vec::with_capacity(count);
         for _ in 0..count {
             parents.push(EntryId(reader.fixed()?));

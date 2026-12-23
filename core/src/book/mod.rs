@@ -11,6 +11,8 @@ mod graph;
 mod labels;
 mod operation;
 mod secret;
+#[cfg(test)]
+mod settling;
 mod state;
 #[cfg(test)]
 mod tests;

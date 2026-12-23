@@ -4,6 +4,7 @@ use super::entry::Entry;
 use super::state::State;
 use crate::id::EntryId;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// A set of small numbers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -22,6 +23,29 @@ impl Numbers {
         if let Some(word) = self.0.get_mut(word) {
             *word |= 1 << (number % 64);
         }
+    }
+
+    pub(crate) fn remove(&mut self, number: usize) {
+        if let Some(word) = self.0.get_mut(number / 64) {
+            *word &= !(1 << (number % 64));
+        }
+    }
+
+    /// The numbers that are in both sets, in ascending order.
+    pub(crate) fn common<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = usize> + 'a {
+        self.0.iter().zip(&other.0).enumerate().flat_map(|(index, (word, other))| {
+            let mut left = word & other;
+            std::iter::from_fn(move || {
+                let bit = usize::try_from(left.trailing_zeros()).ok().filter(|bit| *bit < 64)?;
+                left &= left - 1;
+                Some(index * 64 + bit)
+            })
+        })
+    }
+
+    /// How many numbers are in both sets.
+    pub(crate) fn count_common(&self, other: &Self) -> usize {
+        self.0.iter().zip(&other.0).map(|(word, other)| usize::try_from((word & other).count_ones()).unwrap_or(0)).sum()
     }
 
     fn union(&mut self, other: &Self) {
@@ -43,6 +67,9 @@ pub(crate) struct Node {
     ancestors: Numbers,
     /// The network that a move offers, if it is valid: verified only once.
     pub(crate) offer: Option<Box<State>>,
+    /// For a removal: the entries of its target that did not stand, as far as its author knew. It only depends on the
+    /// ancestors, so it is computed once.
+    pub(crate) contested: OnceLock<Numbers>,
 }
 
 impl Node {
@@ -91,7 +118,7 @@ impl Graph {
             ancestors.union(&parent.ancestors);
             ancestors.insert(parent.number);
         }
-        Some(Node { entry, number: self.nodes.len(), ancestors, offer: None })
+        Some(Node { entry, number: self.nodes.len(), ancestors, offer: None, contested: OnceLock::new() })
     }
 
     /// Adds a node that [`Self::place`] has just made.
@@ -127,6 +154,15 @@ mod tests {
             assert!(bits.contains(number));
         }
         assert!(!bits.contains(65) && !bits.contains(10_000));
+        let mut some = Numbers::default();
+        for number in [1, 63, 200, 500] {
+            some.insert(number);
+        }
+        assert_eq!(bits.common(&some).collect::<Vec<_>>(), [63, 200]);
+        assert_eq!((some.common(&bits).count(), bits.count_common(&some)), (2, 2));
+        some.remove(63);
+        some.remove(10_000);
+        assert_eq!(bits.common(&some).collect::<Vec<_>>(), [200]);
         let mut other = Numbers::default();
         other.insert(1);
         other.union(&bits);

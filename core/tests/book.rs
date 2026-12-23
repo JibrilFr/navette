@@ -38,9 +38,12 @@ fn recovery(seed: u8) -> RecoveryKeys {
 fn devices<const N: usize>(recovery: Option<&RecoveryKeys>) -> [Device; N] {
     let mut rng = system_rng().unwrap();
     let keys: [DeviceKeys; N] = std::array::from_fn(|_| new_keys());
-    let (mut book, secrets) = Book::create(&mut rng, &keys[0], record(&keys[0], "first"), recovery, 1).unwrap();
+    let (mut book, mut secrets) = Book::create(&mut rng, &keys[0], record(&keys[0], "first"), recovery, 1).unwrap();
     for other in &keys[1..] {
         book.append(Signer::Device(&keys[0]), Operation::Add(record(other, "other")), 2).unwrap();
+    }
+    if book.state().needs_new_group_secret() {
+        book.renew_group_secret(&mut rng, &mut secrets, Signer::Device(&keys[0]), 3).unwrap();
     }
     keys.map(|keys| Device { keys, book: book.clone(), secrets: secrets.clone() })
 }
@@ -107,7 +110,6 @@ fn entries_wait_for_their_parents() {
 #[test]
 fn a_removed_device_does_not_learn_the_next_secret() {
     let [mut a, mut b, mut thief] = devices(Some(&recovery(1)));
-    // Devices added after the last secret received it from the device that added them.
     assert!(!a.state().needs_new_group_secret());
     a.append(Operation::Remove(thief.id())).unwrap();
     assert!(a.state().needs_new_group_secret());
@@ -203,7 +205,8 @@ fn the_recovery_words_take_the_network_back_from_a_thief() {
 
     let devices = [record(&a.keys, "a"), record(&b.keys, "b")];
     let new = recovery(2);
-    let restart = || Restart { devices: &devices, new_recovery: Some(&new), relay: Some(relay()) };
+    let id = a.id();
+    let restart = || Restart { device: id, devices: &devices, new_recovery: Some(&new), relay: Some(relay()) };
     let mut rng = system_rng().unwrap();
     assert!(matches!(a.book.reset(&mut rng, &mut a.secrets, &new, restart(), 20), Err(Error::InvalidWords)));
     let reset = a.book.reset(&mut rng, &mut a.secrets, &words, restart(), 20).unwrap();
@@ -230,7 +233,7 @@ fn two_different_keys_for_one_generation_freeze_the_network() {
     let [mut a, mut b] = devices(Some(&words));
     for (device, new) in [(&mut a, recovery(2)), (&mut b, recovery(3))] {
         let list = [record(&device.keys, "x")];
-        let restart = Restart { devices: &list, new_recovery: Some(&new), relay: None };
+        let restart = Restart { device: device.id(), devices: &list, new_recovery: Some(&new), relay: None };
         device.book.reset(&mut system_rng().unwrap(), &mut device.secrets, &words, restart, 20).unwrap();
     }
     a.catch_up(&b);
@@ -263,7 +266,7 @@ fn the_words_open_the_stored_book() {
 
     let new = new_keys();
     let list = [record(&new, "New phone")];
-    let restart = Restart { devices: &list, new_recovery: None, relay: Some(relay()) };
+    let restart = Restart { device: new.device_id(), devices: &list, new_recovery: None, relay: Some(relay()) };
     book.reset(&mut rng, &mut secrets, &words, restart, 30).unwrap();
     book.append(Signer::Device(&new), Operation::Rename(new.device_id(), "New phone".to_owned()), 31).unwrap();
     assert_eq!(book.state().active().map(|device| device.name().unwrap()).collect::<Vec<_>>(), ["New phone"]);
@@ -324,7 +327,7 @@ proptest! {
         a.append(Operation::SetRules([(a.id(), b.id())].into())).unwrap();
         a.append(Operation::SetRelay(Some(relay()))).unwrap();
         let list = [record(&a.keys, "a"), record(&b.keys, "b")];
-        let restart = Restart { devices: &list, new_recovery: None, relay: None };
+        let restart = Restart { device: a.id(), devices: &list, new_recovery: None, relay: None };
         a.book.reset(&mut system_rng().unwrap(), &mut a.secrets, &words, restart, 20).unwrap();
         let entries: Vec<&Entry> = a.book.entries().collect();
         let mut bytes = which.get(&entries).encoded().to_vec();
