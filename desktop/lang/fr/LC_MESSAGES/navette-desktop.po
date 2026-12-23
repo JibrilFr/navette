@@ -317,6 +317,18 @@ msgctxt "DeviceScreen"
 msgid "Remove"
 msgstr "Retirer"
 
+msgctxt "DeviceScreen"
+msgid "Take a photo with this phone"
+msgstr "Prendre une photo avec ce téléphone"
+
+msgctxt "DeviceScreen"
+msgid "Look at the phone: the photo will arrive here."
+msgstr "Regarde le téléphone : la photo arrivera ici."
+
+msgctxt "DeviceScreen"
+msgid "This phone is not there. Turn on its screen or open Navette on it, then try again."
+msgstr "Ce téléphone n’est pas là. Allume son écran ou ouvre Navette dessus, puis réessaie."
+
 msgctxt "ExchangeRow"
 msgid "Hidden text"
 msgstr "Texte masqué"

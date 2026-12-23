@@ -1,7 +1,7 @@
 //! Creates a network, joins one, leaves it, and keeps what the person must write down.
 
 use crate::session::{Result, Session};
-use crate::ui::{Model, Problem, Screen};
+use crate::ui::{Model, PhotoStep, Problem, Screen};
 use crate::{integration, print, show, trial};
 use navette_client::storage::SecretStore as _;
 use navette_core::message::Message;
@@ -123,6 +123,20 @@ impl Session {
                 session.on_window(|window| window.global::<Model>().set_ringing_device("".into()));
             }
             Ok(result?)
+        });
+    }
+
+    /// Asks a phone for a photo, which arrives as any file. The person says yes on the phone.
+    pub(crate) fn ask_photo(self: &Arc<Self>, device: String) {
+        let this = Arc::clone(self);
+        thread::spawn(move || {
+            let is_asked = this.app().is_ok_and(|app| app.send_message(Message::AskPhoto, &device).is_ok());
+            this.on_window(move |window| {
+                let model = window.global::<Model>();
+                // It was only told to a phone that is there.
+                model.set_photo_device(device.into());
+                model.set_photo_step(if is_asked { PhotoStep::Asked } else { PhotoStep::Away });
+            });
         });
     }
 

@@ -7,6 +7,8 @@ export enum ExchangeKind { text, secret, image, file }
 
 // How far something that was sent went.
 export enum DeliveryStep { unknown, sending, waiting, stored, arrived, replaced, missed, refused, cancelled }
+// A photo asked to a phone: it answers with the photo, or it is not there.
+export enum PhotoStep { none, asked, away }
 export enum TransferStep { preparing, moving, checking }
 export enum SizeUnit { kilobytes, megabytes, gigabytes }
 // Whether what is copied here leaves by itself, and whether what is copied elsewhere arrives.
@@ -119,6 +121,8 @@ export global Model {
     // The phone that rings to be found, and the one that may not ring.
     in-out property <string> ringing-device;
     in-out property <string> silent-device;
+    in-out property <PhotoStep> photo-step: none;
+    in-out property <string> photo-device;
 
     in property <PairingStep> pairing;
     in property <Problem> pairing-problem;
@@ -171,6 +175,7 @@ export global Model {
     callback remove(string);
     callback share(string, bool, bool);
     callback ring(string, bool);
+    callback ask-photo(string);
     callback send-clipboard();
     callback resume();
     callback pick-files(string);

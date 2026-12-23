@@ -3,7 +3,7 @@
 use crate::arrivals::{Batch, QUIET};
 use crate::session::{Session, lock};
 use crate::toast::{Button, Group, Toast};
-use crate::ui::Texts;
+use crate::ui::{Model, PhotoStep, Texts};
 use crate::{downloads, picture, trial};
 use slint::ComponentHandle as _;
 use std::fs;
@@ -89,6 +89,7 @@ fn show(session: &Arc<Session>, batch: Batch) {
     });
     let session = Arc::clone(session);
     session.clone().on_window(move |window| {
+        window.global::<Model>().set_photo_step(PhotoStep::None);
         let texts = window.global::<Texts>();
         let count = i32::try_from(files.len()).unwrap_or(i32::MAX);
         let title = if count == 1 {

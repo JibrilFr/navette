@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { Field, Frame, IconButton, Label, LinkRow, MainButton, Separator, SmallButton, Soft, SwitchRow } from "components.slint";
 import { Confirmed, Notice } from "messages.slint";
 import { Page } from "page.slint";
-import { DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model } from "model.slint";
+import { DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, PhotoStep } from "model.slint";
 import { Kinds } from "kinds.slint";
 import { Texts } from "texts.slint";
 
@@ -11,6 +11,7 @@ export component DeviceScreen inherits Page {
     property <Device> device: Model.device;
     title: Kinds.name(device);
     problem: Model.problem;
+    init => { Model.photo-step = PhotoStep.none; }
     Soft { text: Kinds.state(root.device); }
     HorizontalLayout {
         spacing: 12px;
@@ -35,6 +36,18 @@ export component DeviceScreen inherits Page {
         text: @tr("Send a file");
         icon: @image-url("images/file.svg");
         clicked => { Model.pick-files(root.device.id); }
+    }
+    if root.device.kind == DeviceKind.phone && !root.device.is-this: MainButton {
+        text: @tr("Take a photo with this phone");
+        icon: @image-url("images/camera.svg");
+        is-main: false;
+        clicked => { Model.ask-photo(root.device.id); }
+    }
+    if Model.photo-step != PhotoStep.none && Model.photo-device == root.device.id: Notice {
+        text: Model.photo-step == PhotoStep.asked ? @tr("Look at the phone: the photo will arrive here.")
+            : @tr("This phone is not there. Turn on its screen or open Navette on it, then try again.");
+        is-problem: Model.photo-step == PhotoStep.away;
+        comes-into-view: true;
     }
     if root.device.kind == DeviceKind.phone && !root.device.is-this: MainButton {
         property <bool> is-ringing: Model.ringing-device == root.device.id;

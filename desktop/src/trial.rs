@@ -17,6 +17,8 @@ const DIRECTORY: &str = "NAVETTE_DIRECTORY";
 const LANGUAGE: &str = "NAVETTE_LANGUAGE";
 /// `dark` or `light`, instead of the choice made in Windows.
 const COLORS: &str = "NAVETTE_COLORS";
+/// `phone`, to see what is only offered with one.
+const KIND: &str = "NAVETTE_KIND";
 /// Really shows the notifications, which are only written in a file otherwise.
 const TOASTS: &str = "NAVETTE_TOASTS";
 
@@ -48,6 +50,10 @@ pub(crate) fn language() -> Option<String> {
 
 pub(crate) fn is_dark() -> Option<bool> {
     option(COLORS).map(|colors| colors == "dark")
+}
+
+pub(crate) fn is_phone() -> bool {
+    option(KIND).is_some_and(|kind| kind == "phone")
 }
 
 /// The window of a trial does not take the keyboard when it appears.

@@ -138,6 +138,9 @@ fn declare(icon: &Path) -> Result<()> {
 
 /// What the maker of the computer says it is.
 pub(crate) fn device_kind() -> DeviceKind {
+    if trial::is_phone() {
+        return DeviceKind::Phone;
+    }
     let enclosure =
         LOCAL_MACHINE.open(r"SYSTEM\HardwareConfig\Current").and_then(|key| key.get_u32("EnclosureType")).unwrap_or(0);
     match enclosure {
