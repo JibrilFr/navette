@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -162,6 +163,11 @@ fn connect_pairing(model: &Model<'_>, session: &Arc<Session>) {
             app.close_pairing();
             Ok(())
         });
+    });
+    on!(model, session, on_stop_pairing, |session| {
+        // What the new screen says stays.
+        let session = Arc::clone(&session);
+        thread::spawn(move || session.app().map(App::close_pairing));
     });
 }
 

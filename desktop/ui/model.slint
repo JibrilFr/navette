@@ -179,6 +179,8 @@ export global Model {
     callback invite(bool);
     callback answer-icons(bool);
     callback close-pairing();
+    // Another screen came instead: it goes on without the person otherwise.
+    callback stop-pairing();
     callback rename(string, string);
     callback remove(string);
     callback share(string, bool, bool);

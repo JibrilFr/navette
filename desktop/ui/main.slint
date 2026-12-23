@@ -40,6 +40,9 @@ export component MainWindow inherits Window {
         : Model.devices.length < 2 ? @tr("Add your other devices")
         : @tr("Your devices are away");
 
+    property <bool> is-pairing: Model.screen == Screen.invite || Model.screen == Screen.join;
+    changed is-pairing => { if (!root.is-pairing) { Model.stop-pairing(); } }
+
     function go-home() {
         Model.problem = Problem.none;
         Model.is-choosing-devices = false;
