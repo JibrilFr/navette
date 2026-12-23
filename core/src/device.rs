@@ -2,7 +2,7 @@
 
 use crate::cbor::{Reader, Writer};
 use crate::id::DeviceId;
-use crate::sign::{IdentityKey, IdentityPublicKey};
+use crate::sign::{Context, IdentityKey, IdentityPublicKey, Signature};
 use crate::{Error, Result, envelope, rng};
 use rand_core::CryptoRng;
 use std::fmt;
@@ -106,13 +106,16 @@ impl DeviceKeys {
     /// If the name is empty or too long.
     pub fn record(&self, kind: DeviceKind, name: &str) -> Result<DeviceRecord> {
         check_name(name)?;
-        Ok(DeviceRecord {
+        let mut record = DeviceRecord {
             identity: self.identity.public(),
             local: envelope::public_key(&self.local)?,
             wrap: envelope::public_key(&self.wrap)?,
             kind,
+            proof: [0; 64],
             name: Some(name.to_owned()),
-        })
+        };
+        record.proof = self.identity.sign(Context::Device, &record.signed_part());
+        Ok(record)
     }
 }
 
@@ -129,6 +132,8 @@ pub struct DeviceRecord {
     pub(crate) local: [u8; 32],
     pub(crate) wrap: [u8; 32],
     pub(crate) kind: DeviceKind,
+    /// The signature of the device itself, so that nobody can give it other keys.
+    pub(crate) proof: Signature,
     /// Absent in resets only, whose content travels unencrypted.
     pub(crate) name: Option<String>,
 }
@@ -175,15 +180,28 @@ impl DeviceRecord {
     }
 
     pub(crate) fn write(&self, writer: &mut Writer) {
-        writer.map(if self.name.is_some() { 6 } else { 5 });
+        writer.map(if self.name.is_some() { 7 } else { 6 });
+        self.write_keys(writer);
+        writer.uint(6).bytes(&self.proof);
+        if let Some(name) = &self.name {
+            writer.uint(7).text(name);
+        }
+    }
+
+    fn write_keys(&self, writer: &mut Writer) {
         writer.uint(1).bytes(self.device_id().as_bytes());
         writer.uint(2).bytes(&self.identity.to_bytes());
         writer.uint(3).bytes(&self.local);
         writer.uint(4).bytes(&self.wrap);
         writer.uint(5).uint(self.kind.code());
-        if let Some(name) = &self.name {
-            writer.uint(6).text(name);
-        }
+    }
+
+    /// What the device signs: everything but its name, which others can change.
+    fn signed_part(&self) -> Vec<u8> {
+        let mut writer = Writer::new();
+        writer.map(5);
+        self.write_keys(&mut writer);
+        writer.into_bytes()
     }
 
     /// Reads a record and checks its keys.
@@ -199,8 +217,10 @@ impl DeviceRecord {
         let wrap = reader.fixed()?;
         reader.key(&mut map, 5)?;
         let kind = DeviceKind::from_code(reader.uint()?).ok_or(Error::InvalidEntry("unknown kind of device"))?;
+        reader.key(&mut map, 6)?;
+        let proof = reader.fixed()?;
         let name = if named {
-            reader.key(&mut map, 6)?;
+            reader.key(&mut map, 7)?;
             let name = reader.text()?;
             check_name(name)?;
             Some(name.to_owned())
@@ -214,7 +234,9 @@ impl DeviceRecord {
         if envelope::is_weak(&local) || envelope::is_weak(&wrap) {
             return Err(Error::InvalidKey);
         }
-        Ok(Self { identity, local, wrap, kind, name })
+        let record = Self { identity, local, wrap, kind, proof, name };
+        identity.verify(Context::Device, &record.signed_part(), &proof)?;
+        Ok(record)
     }
 }
 
@@ -240,6 +262,11 @@ mod tests {
         assert!(read(&record.without_name(), true).is_err());
         for (local, wrap) in [([0; 32], record.wrap), (record.local, [0; 32])] {
             assert!(matches!(read(&DeviceRecord { local, wrap, ..record.clone() }, true), Err(Error::InvalidKey)));
+        }
+        // Another device cannot give it other keys.
+        let other = DeviceKeys::generate(&mut system_rng().unwrap()).record(DeviceKind::Laptop, "x").unwrap();
+        for (local, wrap) in [(other.local, record.wrap), (record.local, other.wrap)] {
+            assert!(matches!(read(&DeviceRecord { local, wrap, ..record.clone() }, true), Err(Error::BadSignature)));
         }
     }
 

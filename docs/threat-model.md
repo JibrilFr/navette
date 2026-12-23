@@ -15,7 +15,7 @@ in [protocol.md](protocol.md).
 | **The relay** (your Cloudflare Worker), if it is hacked or modified | See packets pass, delay, drop, replay or forge them, show different things to different devices | It **cannot read anything, change anything unnoticed, add a device, or make a device sign anything**. If it shows different versions of the device book, devices notice through the book fingerprint carried everywhere. It can prevent delivery (acknowledgements make it visible) and sees metadata (below). |
 | **Cloudflare**, or someone who takes over your Cloudflare account | The same as the relay | The same |
 | **Someone on your Wi-Fi** | See local traffic, connect to your devices | Nothing readable. Device names on the network change every hour, and the connection needs a secret of your network before a device reveals its key, so you cannot be followed from day to day |
-| **A thief of your phone or computer** | Use the device, even change the device book | You **remove** it from any other device: whatever it did in parallel is cancelled, including devices it added. If the thief removes your devices at the same moment, the conflict is left undecided and the devices involved are **paused** (they receive nothing) until a third device of yours, or the **recovery key** (held by no device), settles it. With two devices only, the recovery key is needed in that case, or a new network in local-only mode. It is also needed if the thief contests **every** device at once. A device that the thief added before you noticed stays until you remove it: check the list of devices after a theft. What is already stored on the stolen device stays exposed if it is unlocked. |
+| **A thief of your phone or computer** | Use the device, even change the device book | You **remove** it from any other device: whatever it did in parallel is cancelled, including devices it added. If the thief removes your devices at the same moment, the conflict is left undecided and the devices involved are **paused** (they receive nothing) until a third device of yours, or the **recovery key** (held by no device), settles it. With two devices only, the recovery key is needed in that case, or a new network in local-only mode. It is also needed if the thief contests **every** device at once. A device that the thief added before you noticed stays until you remove it: check the list of devices after a theft. A thief can also pretend that it acted long ago, and so make other devices lose their place if they were added after it; the app shows them and you can add them again. After a theft, restart the network with the recovery key: it forgets the past. What is already stored on the stolen device stays exposed if it is unlocked. |
 | **One of your devices, compromised** | Read what it receives | It **cannot change** what the others receive: the content is signed, and every recipient checks the same key commitment. |
 | **Someone who photographs your pairing QR code** | Try to pair their device in place of yours | The four check words differ, and each code allows one attempt only |
 | **Malware on your device** | Read the screen and the clipboard | **Out of scope**: no app can protect itself from a device that is already compromised |
@@ -31,8 +31,10 @@ in [protocol.md](protocol.md).
 | The size of packets | Sizes are **padded**: to a power of two up to 64 KiB (at least 256 bytes), then with Padmé (at most about 12 % overhead), so a short password cannot be told from another short text |
 | IP addresses | Visible to Cloudflare, as for any website |
 
-The relay stores only packets not yet delivered (24 hours by default, up to 7 days), the encrypted device book, the
-allow list of device identifiers and the recovery public key. It logs nothing but counters.
+The relay stores the packets that are not delivered yet (24 hours by default, up to 7 days), the encrypted device book, and
+what it needs to work: the identifier of your network, the public keys of your devices and of the recovery key, the
+announcements of receive keys, and a hash of the setup code. It logs nothing. Cloudflare can restore the database for
+30 days: whoever controls your account could get deleted packets back, still encrypted.
 
 ## Keys after a theft
 

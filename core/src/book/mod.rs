@@ -3,6 +3,8 @@
 //! It is a log of signed entries. Each device adds its own, they are exchanged in any order, and every device that knows
 //! the same entries computes the same [`State`].
 
+#[cfg(test)]
+mod attacks;
 mod change;
 mod entry;
 mod graph;
@@ -27,11 +29,12 @@ use crate::{Error, Result, SUITE_1};
 use entry::Body;
 use graph::{Graph, Node};
 use rand_core::CryptoRng;
-use std::collections::BTreeMap;
+use std::collections::VecDeque;
 
-/// How many entries may wait for their parents. More only come from a faulty or hostile device; they are asked again at
-/// the next synchronisation.
+/// How many entries may wait for their parents, and how many bytes. More only come from a faulty or hostile device: the
+/// oldest ones make room, and are asked again at the next synchronisation if they were real.
 const MAX_WAITING: usize = 1_024;
+const MAX_WAITING_LEN: usize = 4 * 1024 * 1024;
 
 /// What became of an entry given to [`Book::insert`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +52,7 @@ pub enum Inserted {
 pub struct Book {
     network_id: NetworkId,
     graph: Graph,
-    waiting: BTreeMap<EntryId, Entry>,
+    waiting: VecDeque<Entry>,
     state: State,
 }
 
@@ -101,7 +104,7 @@ impl Book {
         let node = graph.place(genesis).ok_or(Error::InvalidEntry("not the beginning of a book"))?;
         graph.push(node);
         let state = state::compute(graph.nodes());
-        Ok(Self { network_id, graph, waiting: BTreeMap::new(), state })
+        Ok(Self { network_id, graph, waiting: VecDeque::new(), state })
     }
 
     /// Reads a whole book, whose entries come in any order. All of them must be valid.
@@ -179,30 +182,36 @@ impl Book {
         Ok(inserted)
     }
 
-    /// Adds many entries, and computes the state only once. Stops at the first one that must be dropped; the previous
-    /// ones stay.
+    /// Adds many entries, and computes the state only once.
     ///
     /// # Errors
-    /// If an entry must be dropped.
+    /// The first error, if some entries must be dropped. All the others are in the book anyway.
     pub fn insert_all(&mut self, entries: impl IntoIterator<Item = Entry>) -> Result<()> {
-        let result = entries.into_iter().try_for_each(|entry| self.insert_one(entry).map(|_| ()));
+        let mut result = Ok(());
+        for entry in entries {
+            result = result.and(self.insert_one(entry).map(|_| ()));
+        }
         self.state = state::compute(self.graph.nodes());
         result
     }
 
     fn insert_one(&mut self, entry: Entry) -> Result<Inserted> {
         let id = entry.id();
-        if self.graph.get(id).is_some() || self.waiting.contains_key(&id) {
+        if self.graph.get(id).is_some() || self.waiting.iter().any(|waiting| waiting.id() == id) {
             return Ok(Inserted::Known);
         }
         if entry.body.network_id != Some(self.network_id) {
             return Err(Error::WrongNetwork);
         }
         if entry.body.parents.iter().any(|parent| self.graph.get(*parent).is_none()) {
-            if self.waiting.len() >= MAX_WAITING {
-                return Err(Error::InvalidEntry("too many entries without their parents"));
+            self.waiting.push_back(entry);
+            let is_too_much = |waiting: &VecDeque<Entry>| {
+                let bytes: usize = waiting.iter().map(|entry| entry.encoded().len()).sum();
+                waiting.len() > MAX_WAITING || bytes > MAX_WAITING_LEN
+            };
+            while is_too_much(&self.waiting) {
+                self.waiting.pop_front();
             }
-            self.waiting.insert(id, entry);
             return Ok(Inserted::Waiting);
         }
         self.add(entry)?;
@@ -214,8 +223,8 @@ impl Book {
     fn add_waiting(&mut self) {
         loop {
             let is_ready = |entry: &&Entry| entry.body.parents.iter().all(|parent| self.graph.get(*parent).is_some());
-            let Some(id) = self.waiting.values().find(is_ready).map(Entry::id) else { return };
-            if let Some(entry) = self.waiting.remove(&id) {
+            let Some(position) = self.waiting.iter().position(|entry| is_ready(&entry)) else { return };
+            if let Some(entry) = self.waiting.remove(position) {
                 // An entry that breaks a rule is dropped, and nothing else depends on it.
                 drop(self.add(entry));
             }
@@ -223,13 +232,16 @@ impl Book {
     }
 
     fn add(&mut self, entry: Entry) -> Result<()> {
-        let node = self.graph.place(entry).ok_or(Error::InvalidEntry("unknown parent"))?;
+        let mut node = self.graph.place(entry).ok_or(Error::InvalidEntry("unknown parent"))?;
         let lamports = node.entry.body.parents.iter().filter_map(|parent| self.graph.get(*parent));
         let highest = lamports.map(|parent| parent.entry.body.lamport).max().unwrap_or_default();
         if Some(node.entry.body.lamport) != highest.checked_add(1) {
             return Err(Error::InvalidEntry("wrong lamport number"));
         }
         self.check_author(&node)?;
+        if let Operation::Move(entries) = node.entry.operation() {
+            node.offer = Self::from_entries(entries).ok().map(|book| Box::new(book.state));
+        }
         self.graph.push(node);
         Ok(())
     }

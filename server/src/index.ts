@@ -3,8 +3,8 @@
  * are delivered. It never sees a key, a content or a name (`docs/protocol.md` §8).
  */
 
+import { isRole, network } from "./connection";
 import { Limits } from "./frames";
-import { isRole } from "./relay";
 
 export { Relay } from "./relay";
 
@@ -19,7 +19,8 @@ export default {
     const { pathname } = new URL(request.url);
     if (request.method !== "GET") return new Response(null, { status: 404 });
     // Without a long enough code, anybody could claim the relay.
-    const isReady = (env.SETUP_CODE ?? "").length >= Limits.setupCodeLength;
+    const { length } = env.SETUP_CODE ?? "";
+    const isReady = length >= Limits.setupCodeLength && length <= Limits.setupCodeMaxLength;
     if (pathname === HEALTH_PATH) {
       return Response.json({ service: "navette-relay", protocol: PROTOCOL_VERSION, ready: isReady });
     }
@@ -32,8 +33,3 @@ export default {
     return env.RELAY.get(env.RELAY.idFromName("relay")).fetch(request);
   },
 } satisfies ExportedHandler<Env>;
-
-/** One home has one IPv4 address, but many IPv6 addresses that share their first half. */
-function network(address: string): string {
-  return address.includes(":") ? address.split(":").slice(0, 4).join(":") : address;
-}

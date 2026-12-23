@@ -13,6 +13,10 @@ use std::collections::BTreeSet;
 /// The most devices a network can have (§14).
 pub const MAX_DEVICES: usize = 32;
 
+/// The most devices a group secret can be sealed for. A hostile device can add more than [`MAX_DEVICES`], and they must
+/// not prevent the others from going on.
+const MAX_SEALED: usize = 512;
+
 /// How long a relay may keep packets, in hours.
 const RETENTION_HOURS: std::ops::RangeInclusive<u64> = 1..=168;
 
@@ -203,9 +207,9 @@ fn check_sorted<T: Ord>(items: impl Iterator<Item = T> + Clone) -> Result<()> {
     if items.clone().zip(items.skip(1)).all(|(a, b)| a < b) { Ok(()) } else { Err(DecodeError::NotSorted.into()) }
 }
 
-fn read_count(reader: &mut Reader<'_>) -> Result<usize> {
+fn read_count(reader: &mut Reader<'_>, maximum: usize) -> Result<usize> {
     let count = reader.array()?;
-    if (1..=MAX_DEVICES).contains(&count) { Ok(count) } else { Err(DecodeError::OutOfRange.into()) }
+    if (1..=maximum).contains(&count) { Ok(count) } else { Err(DecodeError::OutOfRange.into()) }
 }
 
 fn write_genesis(writer: &mut Writer, genesis: &Genesis) {
@@ -320,7 +324,7 @@ fn write_group_secret(writer: &mut Writer, secret: &SealedGroupSecret) {
 fn read_group_secret(reader: &mut Reader<'_>) -> Result<SealedGroupSecret> {
     let mut map = reader.map()?;
     reader.key(&mut map, 1)?;
-    let count = read_count(reader)?;
+    let count = read_count(reader, MAX_SEALED)?;
     let mut devices = Vec::with_capacity(count);
     for _ in 0..count {
         match read_wrapped(reader)? {
@@ -366,7 +370,7 @@ fn read_reset(reader: &mut Reader<'_>) -> Result<Reset> {
     reader.key(&mut map, 2)?;
     let sign = reader.fixed()?;
     reader.key(&mut map, 3)?;
-    let count = read_count(reader)?;
+    let count = read_count(reader, MAX_DEVICES)?;
     let mut devices = Vec::with_capacity(count);
     for _ in 0..count {
         devices.push(DeviceRecord::read(reader, false)?);

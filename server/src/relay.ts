@@ -7,33 +7,21 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { DecodeError, encode, type Value } from "./cbor";
+import {
+  type Connection,
+  connection,
+  isRole,
+  lifetime,
+  network,
+  type Role,
+  readEntry,
+  readPacket,
+  send,
+  update,
+} from "./connection";
 import { deviceId, hash, isEqual, isSameSecret, label, relayId, toHex, verify } from "./crypto";
-import { Close, type Fields, Frame, frame, Limits, open } from "./frames";
-import { type Entry, hasDuplicates, type Packet, Store } from "./store";
-
-const ROLES = ["setup", "connect", "recover", "pair"] as const;
-type Role = (typeof ROLES)[number];
-
-export function isRole(text: string): text is Role {
-  return (ROLES as readonly string[]).includes(text);
-}
-
-/** What is remembered about a connection. */
-interface Connection {
-  role: Role;
-  /** The identifier of the relay, for the address the device used. */
-  relay: Uint8Array;
-  openedAt: number;
-  nonce: Uint8Array;
-  /** The device, once it is authenticated. */
-  device?: Uint8Array;
-  /** The packets sent to the device and not confirmed yet. */
-  sent: number[];
-  isCaughtUp: boolean;
-  /** The meeting point of two devices being paired. */
-  rendezvous?: Uint8Array;
-  received: number;
-}
+import { Close, type Fields, Frame, frame, Limits, OrderRefusal, open } from "./frames";
+import { type Entry, hasDuplicates, Store } from "./store";
 
 /** The connection must be closed. */
 class Rejection extends Error {
@@ -49,8 +37,8 @@ export class Relay extends DurableObject<Env> {
   readonly #store: Store;
   /** Frames received this minute, by device. Losing it when the object leaves the memory does not matter. */
   readonly #activity = new Map<string, { minute: number; frames: number }>();
-  /** Connections whose first message is being checked. */
-  readonly #busy = new WeakSet<WebSocket>();
+  /** The end of what each connection asked and that is not finished yet. */
+  readonly #queues = new WeakMap<WebSocket, Promise<void>>();
   /** The connection of each authenticated device. */
   readonly #online = new Map<string, WebSocket>();
 
@@ -70,61 +58,84 @@ export class Relay extends DurableObject<Env> {
     const role = url.pathname.replace("/v1/", "");
     if (!isRole(role)) return new Response(null, { status: 404 });
     if (role !== "setup" && !this.#store.claim()) return new Response(null, { status: 409 });
-    const now = Date.now();
-    if (this.#closeSlow(now) >= Limits.unauthenticated) return new Response(null, { status: 429 });
     const relay = await relayId(url.host);
+    const origin = network(request.headers.get("CF-Connecting-IP") ?? "");
+    this.#makeRoom(role, origin);
 
     const { 0: client, 1: server } = new WebSocketPair();
     const nonce = crypto.getRandomValues(new Uint8Array(32));
+    const counters = { sent: [], isCaughtUp: false, messages: 0, received: 0 };
     this.ctx.acceptWebSocket(server, [role]);
-    save(server, { role, relay, openedAt: now, nonce, sent: [], isCaughtUp: false, received: 0 });
-    if (role !== "pair") server.send(frame(Frame.challenge, new Map([[1, nonce]])));
+    server.serializeAttachment({ role, relay, origin, openedAt: Date.now(), nonce, ...counters } satisfies Connection);
+    if (role !== "pair") {
+      const challenge = new Map<number, Value>([[1, nonce]]);
+      // A device that lost everything has only the words and the address: it needs the rest.
+      const claim = role === "recover" && this.#store.claim();
+      if (claim) challenge.set(2, claim.sequence).set(3, claim.generation).set(4, claim.networkId);
+      server.send(frame(Frame.challenge, challenge));
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Closes the connections that did not authenticate in time, and returns how many are left. */
-  #closeSlow(now: number): number {
-    const waiting = this.ctx.getWebSockets().filter((socket) => {
-      const { device, role, openedAt } = connection(socket);
-      if (device) return false;
-      const time = role === "pair" ? Limits.pairingLifetime : Limits.authenticationTime;
-      if (now - openedAt > time) socket.close(Close.tooSlow);
-      return now - openedAt <= time && socket.readyState === WebSocket.OPEN;
-    });
-    return waiting.length;
+  /**
+   * Closes the connections that did not authenticate in time, then the oldest ones if there are too many: refusing the
+   * new one instead would let a stranger lock the devices out.
+   */
+  #makeRoom(role: Role, origin: string): void {
+    const waiting: { socket: WebSocket; state: Connection }[] = [];
+    for (const socket of this.ctx.getWebSockets(role)) {
+      const state = connection(socket);
+      if (state.device || state.isClosed || socket.readyState !== WebSocket.OPEN) continue;
+      if (Date.now() - state.openedAt > lifetime(state)) this.#close(socket, Close.tooSlow);
+      else waiting.push({ socket, state });
+    }
+    waiting.sort((a, b) => a.state.openedAt - b.state.openedAt);
+    const sameOrigin = waiting.filter(({ state }) => state.origin === origin);
+    const isOriginFull = sameOrigin.length >= Limits.unauthenticatedPerOrigin[role];
+    const oldest = isOriginFull
+      ? sameOrigin[0]
+      : waiting.length >= Limits.unauthenticated[role]
+        ? waiting[0]
+        : undefined;
+    if (oldest) this.#close(oldest.socket, Close.tooMany);
   }
 
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (socket.readyState !== WebSocket.OPEN) return;
+    // The messages of a connection are treated one after the other, even while a signature is being checked.
+    const previous = this.#queues.get(socket);
+    // Before it is authenticated, a connection waits for each answer.
+    if (previous && !connection(socket).device) return this.#close(socket, Close.invalidFrame);
+    const current = (previous ?? Promise.resolve()).then(() => this.#treat(socket, message));
+    this.#queues.set(socket, current);
+    await current;
+    if (this.#queues.get(socket) === current) this.#queues.delete(socket);
+  }
+
+  async #treat(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    // What a device sent just before it left still counts.
+    if (connection(socket).isClosed) return;
     try {
       if (typeof message === "string") throw new Rejection(Close.invalidFrame);
       await this.#receive(socket, new Uint8Array(message));
     } catch (error) {
-      if (!(error instanceof Rejection || error instanceof DecodeError)) throw error;
-      this.#close(socket, error instanceof Rejection ? error.code : Close.invalidFrame);
+      if (error instanceof Rejection) this.#close(socket, error.code);
+      else this.#close(socket, error instanceof DecodeError ? Close.invalidFrame : Close.failed);
     }
   }
 
   async #receive(socket: WebSocket, message: Uint8Array): Promise<void> {
     const state = connection(socket);
     if (state.device) return this.#receiveFromDevice(socket, state, state.device, message);
+    if (Date.now() - state.openedAt > lifetime(state)) throw new Rejection(Close.tooSlow);
     if (state.role === "pair") return this.#relayPairing(socket, state, message);
-    // One message at a time, and only what this kind of connection is for.
-    if (this.#busy.has(socket)) throw new Rejection(Close.invalidFrame);
-    if (Date.now() - state.openedAt > Limits.authenticationTime) throw new Rejection(Close.tooSlow);
-    const maximum = state.role === "recover" ? Limits.recoverFrameSize : Limits.recipients * 64;
-    if (message.length > maximum) throw new Rejection(Close.invalidFrame);
-    const { type, body } = open(message);
-    this.#busy.add(socket);
-    try {
-      if (state.role === "connect" && type === Frame.authenticate) await this.#authenticate(socket, state, body);
-      else if (state.role === "setup" && type === Frame.setup) await this.#setUp(socket, state, body);
-      else if (state.role === "recover" && type === Frame.recoverRead) await this.#readBook(socket, state, body);
-      else if (state.role === "recover" && type === Frame.recover) await this.#recover(socket, state, body);
-      else throw new Rejection(Close.invalidFrame);
-    } finally {
-      this.#busy.delete(socket);
-    }
+    const isRecovery = state.role === "recover";
+    if (message.length > (isRecovery ? Limits.recoverFrameSize : 2048)) throw new Rejection(Close.invalidFrame);
+    const { type, body } = open(message, isRecovery ? Limits.recoverValues : undefined);
+    if (state.role === "connect" && type === Frame.authenticate) return this.#authenticate(socket, state, body);
+    if (state.role === "setup" && type === Frame.setup) return this.#setUp(socket, state, body);
+    if (isRecovery && type === Frame.recoverRead) return this.#readBook(socket, state, body);
+    if (isRecovery && type === Frame.recover) return this.#recover(socket, state, body);
+    throw new Rejection(Close.invalidFrame);
   }
 
   // --- §8.2: setup ---
@@ -159,7 +170,7 @@ export class Relay extends DurableObject<Env> {
       for (const other of this.ctx.getWebSockets()) if (other !== socket) this.#close(other, Close.revoked);
       this.#store.start({ networkId, recoveryKey, generation, sequence: 0, setupCode }, device, key);
     }
-    socket.send(frame(Frame.welcome, new Map()));
+    send(socket, frame(Frame.welcome, new Map()));
     this.#close(socket, Close.done);
   }
 
@@ -177,12 +188,15 @@ export class Relay extends DurableObject<Env> {
     const claim = this.#store.claim();
     const current = this.#store.deviceKey(device);
     if (!claim || !current || !isEqual(current, key)) throw new Rejection(Close.refused);
+    // The device may also have left: its other connection, if any, stays.
+    if (connection(socket).isClosed || socket.readyState !== WebSocket.OPEN) return;
 
     const previous = this.#online.get(toHex(device));
     if (previous) this.#close(previous, Close.replaced);
-    save(socket, { ...state, device });
+    update(socket, { device, origin: "" });
     this.#online.set(toHex(device), socket);
-    socket.send(
+    send(
+      socket,
       frame(
         Frame.welcome,
         new Map([
@@ -197,6 +211,8 @@ export class Relay extends DurableObject<Env> {
   // --- What an authenticated device sends ---
 
   async #receiveFromDevice(socket: WebSocket, state: Connection, device: Uint8Array, message: Uint8Array) {
+    // It may have been revoked just before.
+    if (!this.#store.deviceKey(device)) throw new Rejection(Close.revoked);
     this.#countFrame(device);
     if (message.length > Limits.frameSize) throw new Rejection(Close.invalidFrame);
     const { type, body } = open(message);
@@ -210,7 +226,7 @@ export class Relay extends DurableObject<Env> {
         body.end();
         if (packet !== undefined) {
           this.#store.delivered(device, packet);
-          save(socket, { ...state, sent: state.sent.filter((id) => id !== packet) });
+          update(socket, { sent: state.sent.filter((id) => id !== packet) });
         }
         return this.#sendWaiting(device);
       }
@@ -224,13 +240,15 @@ export class Relay extends DurableObject<Env> {
       case Frame.withdraw: {
         const packetId = body.bytes(1, 16);
         body.end();
-        return this.#store.withdraw(device, packetId);
+        // The next packets take its place.
+        for (const recipient of this.#store.withdraw(device, packetId)) this.#sendWaiting(recipient);
+        return;
       }
       case Frame.storeEntries: {
         const entries = body.list(1, Limits.entriesPerDevice, readEntry);
         body.end();
         const stored = this.#store.putEntries(device, entries);
-        socket.send(frame(Frame.entriesStored, new Map([[1, stored]])));
+        send(socket, frame(Frame.entriesStored, new Map([[1, stored]])));
         return;
       }
       case Frame.fetchEntries:
@@ -243,7 +261,7 @@ export class Relay extends DurableObject<Env> {
       }
       case Frame.fetchAnnouncements: {
         body.end();
-        socket.send(frame(Frame.announcements, new Map([[1, this.#store.announcements()]])));
+        send(socket, frame(Frame.announcements, new Map([[1, this.#store.announcements()]])));
         return;
       }
       default:
@@ -287,15 +305,18 @@ export class Relay extends DurableObject<Env> {
     }
     const isTooMany = key && !this.#store.deviceKey(target) && this.#store.deviceCount() >= Limits.devices;
     if (sequence !== claim.sequence + 1 || isTooMany) {
-      socket.send(frame(Frame.orderRefused, new Map([[1, claim.sequence]])));
+      const reason = isTooMany ? OrderRefusal.tooManyDevices : OrderRefusal.wrongSequence;
+      const fields = [claim.sequence, sequence !== claim.sequence + 1 ? OrderRefusal.wrongSequence : reason];
+      send(socket, frame(Frame.orderRefused, new Map(fields.map((value, at) => [at + 1, value]))));
       return;
     }
     if (key) this.#store.allow(target, key);
     else this.#store.revoke(target);
     const accepted = this.#store.nextSequence();
-    socket.send(frame(Frame.orderAccepted, new Map([[1, accepted]])));
     const revoked = isAllow ? undefined : this.#online.get(toHex(target));
-    if (revoked) this.#close(revoked, Close.revoked);
+    if (revoked && revoked !== socket) this.#close(revoked, Close.revoked);
+    send(socket, frame(Frame.orderAccepted, new Map([[1, accepted]])));
+    if (revoked === socket) this.#close(socket, Close.revoked);
   }
 
   // --- §8.5: packets ---
@@ -305,7 +326,8 @@ export class Relay extends DurableObject<Env> {
     const { packetId, count } = packet;
     const result = this.#store.putPart(packet, Date.now());
     if ("refusal" in result) {
-      socket.send(
+      send(
+        socket,
         frame(
           Frame.refused,
           new Map<number, Value>([
@@ -316,21 +338,18 @@ export class Relay extends DurableObject<Env> {
       );
       return;
     }
-    const { stored, expiresAt } = result;
-    socket.send(
-      frame(
-        Frame.stored,
-        new Map<number, Value>([
-          [1, packetId],
-          [2, stored],
-        ]),
-      ),
-    );
-    if (stored === count) for (const device of this.#store.recipients(sender, packetId)) this.#sendWaiting(device);
+    const { stored, skipped, expiresAt } = result;
+    const answer = new Map<number, Value>([
+      [1, packetId],
+      [2, stored],
+    ]);
+    if (skipped.length > 0) answer.set(3, skipped);
+    send(socket, frame(Frame.stored, answer));
     if (packet.index === 0) {
       const alarm = await this.ctx.storage.getAlarm();
       if (alarm === null || alarm > expiresAt) await this.ctx.storage.setAlarm(expiresAt);
     }
+    if (stored === count) for (const device of this.#store.recipients(sender, packetId)) this.#sendWaiting(device);
   }
 
   /** Sends the first part of the next packets to a device, if it is connected. It asks for the other parts. */
@@ -342,16 +361,16 @@ export class Relay extends DurableObject<Env> {
     const sent = state.sent.filter((packet) => this.#store.isWaiting(device, packet));
     const next = this.#store.waiting(device, sent, Date.now()).slice(0, Limits.window - sent.length);
     const isCaughtUp = state.isCaughtUp || sent.length + next.length < Limits.window;
-    save(socket, { ...state, sent: [...sent, ...next], isCaughtUp });
+    update(socket, { sent: [...sent, ...next], isCaughtUp });
     for (const packet of next) this.#sendPart(socket, packet, 0);
-    if (isCaughtUp && !state.isCaughtUp) socket.send(frame(Frame.caughtUp, new Map()));
+    if (isCaughtUp && !state.isCaughtUp) send(socket, frame(Frame.caughtUp, new Map()));
   }
 
   #sendPart(socket: WebSocket, packet: number, index: number): void {
     const part = this.#store.part(packet, index, Date.now());
     if (!part) return;
     const fields = [part.sender, part.packetId, part.index, part.count, part.bytes, part.age];
-    socket.send(frame(Frame.receive, new Map<number, Value>(fields.map((value, at) => [at + 1, value]))));
+    send(socket, frame(Frame.receive, new Map<number, Value>(fields.map((value, at) => [at + 1, value]))));
   }
 
   #waitingPacket(device: Uint8Array, body: Fields): number | undefined {
@@ -360,17 +379,19 @@ export class Relay extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     const now = Date.now();
-    const next = this.#store.expire(now);
+    const { next, recipients } = this.#store.expire(now);
     // Not more than once in ten minutes: an expired packet is never sent anyway.
     if (next !== undefined) await this.ctx.storage.setAlarm(Math.max(next, now + 600_000));
+    for (const recipient of recipients) this.#sendWaiting(recipient);
   }
 
   /** Sends every stored entry, in as many frames as needed. */
   #sendEntries(socket: WebSocket, type: number): void {
     let batch: Entry[] = [];
     let size = 0;
-    const send = (isLast: boolean) => {
-      socket.send(
+    const flush = (isLast: boolean) => {
+      send(
+        socket,
         frame(
           type,
           new Map<number, Value>([
@@ -383,11 +404,11 @@ export class Relay extends DurableObject<Env> {
       size = 0;
     };
     for (const entry of this.#store.entries()) {
-      if (size + entry[1].length > Limits.partSize) send(false);
+      if (size + entry[1].length > Limits.partSize) flush(false);
       batch.push(entry);
       size += entry[1].length + 64;
     }
-    send(true);
+    flush(true);
   }
 
   // --- §12.3: recovery ---
@@ -401,6 +422,8 @@ export class Relay extends DurableObject<Env> {
     if (!(await verify(claim.recoveryKey, "relay-recover-read", signed, signature))) {
       throw new Rejection(Close.refused);
     }
+    // The person now chooses the devices to keep.
+    update(socket, { hasRead: true });
     this.#sendEntries(socket, Frame.recoveredEntries);
   }
 
@@ -413,7 +436,7 @@ export class Relay extends DurableObject<Env> {
       device.end();
       return entry;
     });
-    const entries = body.list(4, Limits.entriesPerDevice * Limits.recipients, readEntry);
+    const entries = body.list(4, Limits.recoveredEntries, readEntry);
     const signature = body.bytes(5, 64);
     body.end();
     const ids = await Promise.all(devices.map(([, identity]) => deviceId(identity)));
@@ -428,11 +451,14 @@ export class Relay extends DurableObject<Env> {
     const isNextKey = generation === before.generation + 1;
     const isValid = await verify(before.recoveryKey, "relay-recover", signed, signature);
     const now = this.#store.claim();
-    const isCurrent = now?.sequence === before.sequence && isEqual(now.networkId, before.networkId);
+    const isCurrent =
+      now?.generation === before.generation &&
+      isEqual(now.recoveryKey, before.recoveryKey) &&
+      isEqual(now.networkId, before.networkId);
     if (!isValid || !isCurrent || !(isSameKey || isNextKey)) throw new Rejection(Close.refused);
     for (const other of this.ctx.getWebSockets()) if (other !== socket) this.#close(other, Close.revoked);
     const sequence = this.#store.recover(key, generation, devices, entries);
-    socket.send(frame(Frame.welcome, new Map([[1, sequence]])));
+    send(socket, frame(Frame.welcome, new Map([[1, sequence]])));
     this.#close(socket, Close.done);
   }
 
@@ -441,9 +467,9 @@ export class Relay extends DurableObject<Env> {
   /** Passes messages between the two connections that gave the same meeting point. */
   #relayPairing(socket: WebSocket, state: Connection, message: Uint8Array): void {
     if (message.length > Limits.pairingFrameSize) throw new Rejection(Close.invalidFrame);
-    if (Date.now() - state.openedAt > Limits.pairingLifetime) throw new Rejection(Close.tooSlow);
     const received = state.received + message.length;
-    if (received > Limits.pairingBytes) throw new Rejection(Close.tooMany);
+    const messages = state.messages + 1;
+    if (received > Limits.pairingBytes || messages > Limits.pairingMessages) throw new Rejection(Close.tooMany);
     const { type, body } = open(message);
     const rendezvous = body.bytes(1, 16);
     const data = body.data(2, Limits.pairingFrameSize);
@@ -452,12 +478,13 @@ export class Relay extends DurableObject<Env> {
     if (type !== Frame.pairing || !isExpected) throw new Rejection(Close.invalidFrame);
     const others = this.#pairingPeers(socket, rendezvous);
     if (others.length > 1) throw new Rejection(Close.refused);
-    save(socket, { ...state, rendezvous, received });
     // The first message of the inviter is empty: it only opens the meeting point.
+    if (data.length === 0 && messages > 1) throw new Rejection(Close.invalidFrame);
+    update(socket, { rendezvous, received, messages });
     if (data.length === 0) return;
     const [peer] = others;
     if (!peer) throw new Rejection(Close.peerLeft);
-    peer.send(message);
+    send(peer, message);
   }
 
   #pairingPeers(socket: WebSocket, rendezvous: Uint8Array): WebSocket[] {
@@ -479,6 +506,7 @@ export class Relay extends DurableObject<Env> {
 
   #close(socket: WebSocket, code: number): void {
     this.#forget(socket);
+    update(socket, { isClosed: true });
     if (socket.readyState === WebSocket.OPEN) socket.close(code);
   }
 
@@ -491,37 +519,4 @@ export class Relay extends DurableObject<Env> {
       if (peers.length === 1) for (const peer of peers) peer.close(Close.peerLeft);
     }
   }
-}
-
-function connection(socket: WebSocket): Connection {
-  return socket.deserializeAttachment() as Connection;
-}
-
-function save(socket: WebSocket, state: Connection): void {
-  socket.serializeAttachment(state);
-}
-
-function readEntry(items: Fields, at: number): Entry {
-  const pair = items.fields(at);
-  const entry = [pair.bytes(0, 32), pair.data(1, Limits.entrySize)] as const;
-  pair.end();
-  return entry;
-}
-
-function readPacket(sender: Uint8Array, body: Fields): Packet {
-  const index = body.uint(3, Limits.parts - 1);
-  const count = body.uint(4, Limits.parts);
-  const bytes = body.data(5, Limits.partSize);
-  const isLast = index === count - 1;
-  if (index >= count || (!isLast && bytes.length !== Limits.partSize) || bytes.length === 0) {
-    throw new DecodeError("wrong part");
-  }
-  const packet: Packet = { sender, packetId: body.bytes(2, 16), index, count, bytes };
-  if (index === 0) {
-    const recipients = body.list(1, Limits.recipients, (items, at) => items.bytes(at, 16));
-    if (recipients.length === 0 || hasDuplicates(recipients)) throw new DecodeError("wrong recipients");
-    packet.start = { recipients, age: body.uint(6, Limits.lifetime), lifetime: body.uint(7, Limits.lifetime) };
-  }
-  body.end();
-  return packet;
 }

@@ -41,10 +41,15 @@ export const Close = {
   revoked: 4004,
   tooMany: 4005,
   peerLeft: 4006,
+  /** The relay itself failed, for example because the free plan is used up for today. */
+  failed: 1011,
 } as const;
 
-/** Why the relay does not keep a packet. */
-export const Refusal = { noRecipient: 0, full: 1 } as const;
+/** Why the relay does not keep a packet. Unknown: it expired or was withdrawn, so it must start again. */
+export const Refusal = { noRecipient: 0, full: 1, unknown: 2 } as const;
+
+/** Why the relay does not apply an order. */
+export const OrderRefusal = { wrongSequence: 0, tooManyDevices: 1 } as const;
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -54,9 +59,11 @@ export const Limits = {
   partSize: 2 ** 20,
   /** The largest item, its padding and that of its packet. */
   parts: 128,
-  /** What a device may let wait, in parts, for the whole network: the free plan stores 1 GB. */
-  waitingParts: 640,
-  packetsPerDevice: 1000,
+  /** What may wait for the whole network, in bytes: the free plan stores 1 GB. */
+  waitingBytes: 640 * 2 ** 20,
+  packetsPerDevice: 4000,
+  /** How long a packet may stay incomplete after its last part. */
+  incompleteLifetime: 60 * MINUTE,
   recipients: 32,
   devices: 64,
   lifetime: 7 * DAY,
@@ -64,18 +71,32 @@ export const Limits = {
   window: 8,
   entrySize: 80 * 1024,
   entriesPerDevice: 4096,
+  /** The stored book, sent and received in one go for a recovery. */
+  bookBytesPerDevice: 4 * 2 ** 20,
+  bookBytes: 12 * 2 ** 20,
+  recoveredEntries: 8192,
   announcements: 9,
   announcementSize: 1024,
   /** Any frame but those that carry a part or a whole book. */
   frameSize: 2 ** 20 + 4096,
   recoverFrameSize: 2 ** 24,
+  /** How many CBOR values a frame may hold: they take much more memory than bytes. */
+  values: 16_384,
+  recoverValues: 32_768,
   pairingFrameSize: 2 ** 16 + 256,
   pairingBytes: 2 ** 24,
+  pairingMessages: 512,
   pairingLifetime: 2 * MINUTE,
   authenticationTime: MINUTE / 2,
-  unauthenticated: 64,
+  /** To send the whole book, and to choose the devices to keep after reading it. */
+  recoveryTime: 2 * MINUTE,
+  recoveryChoiceTime: 15 * MINUTE,
+  /** Connections that are not authenticated, in all and from one address. The oldest makes room. */
+  unauthenticated: { setup: 16, connect: 64, recover: 16, pair: 32 },
+  unauthenticatedPerOrigin: { setup: 4, connect: 16, recover: 4, pair: 4 },
   framesPerMinute: 1200,
   setupCodeLength: 16,
+  setupCodeMaxLength: 256,
 } as const;
 
 export function frame(type: number, body: Value): Uint8Array {
@@ -83,8 +104,8 @@ export function frame(type: number, body: Value): Uint8Array {
 }
 
 /** Splits a frame into its type and its body. */
-export function open(message: Uint8Array): { type: number; body: Fields } {
-  const value = decode(message);
+export function open(message: Uint8Array, values: number = Limits.values): { type: number; body: Fields } {
+  const value = decode(message, values);
   if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== "number") throw new DecodeError("not a frame");
   return { type: value[0], body: new Fields(value[1]) };
 }

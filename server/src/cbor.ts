@@ -18,9 +18,12 @@ class Reader {
   readonly #bytes: Uint8Array;
   readonly #view: DataView;
   #at = 0;
+  /** How many more values may come. */
+  #room: number;
 
-  constructor(bytes: Uint8Array) {
+  constructor(bytes: Uint8Array, maxValues: number) {
     this.#bytes = bytes;
+    this.#room = maxValues;
     this.#view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
@@ -47,7 +50,7 @@ class Reader {
       case TEXT:
         return this.#text(argument);
       case ARRAY: {
-        this.#checkCount(argument);
+        this.#checkCount(argument, 1);
         return Array.from({ length: argument }, () => this.value(depth + 1));
       }
       case MAP:
@@ -58,7 +61,7 @@ class Reader {
   }
 
   #map(length: number, depth: number): Map<number, Value> {
-    this.#checkCount(length);
+    this.#checkCount(length, 2);
     const map = new Map<number, Value>();
     let previous = -1;
     for (let i = 0; i < length; i++) {
@@ -95,9 +98,11 @@ class Reader {
     return value;
   }
 
-  /** Every item takes at least one byte: a longer list would only waste memory. */
-  #checkCount(count: number): void {
-    if (count > this.#bytes.length - this.#at) throw new DecodeError("too short");
+  /** Every value takes at least one byte, and much more once in memory. */
+  #checkCount(count: number, values: number): void {
+    if (count * values > this.#bytes.length - this.#at) throw new DecodeError("too short");
+    this.#room -= count * values;
+    if (this.#room < 0) throw new DecodeError("too many values");
   }
 
   #take(length: number): Uint8Array {
@@ -107,9 +112,9 @@ class Reader {
   }
 }
 
-/** Reads exactly one value. */
-export function decode(bytes: Uint8Array): Value {
-  const reader = new Reader(bytes);
+/** Reads exactly one value, which may contain at most `maxValues` others. */
+export function decode(bytes: Uint8Array, maxValues = 16_384): Value {
+  const reader = new Reader(bytes, maxValues);
   const value = reader.value();
   if (!reader.isAtEnd) throw new DecodeError("trailing bytes");
   return value;

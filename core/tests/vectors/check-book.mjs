@@ -56,7 +56,10 @@ const readBook = (encoded) => {
       key = [entry, ...ancestors].flatMap(devicesOf).find((device) => hex(device.get(1)) === entry.author).get(2);
     }
     verify(key, "book-entry", encode(fields), signature);
-    for (const device of devicesOf(entry)) assert.deepEqual(device.get(1), deviceId(device.get(2)));
+    for (const device of devicesOf(entry)) {
+      assert.deepEqual(device.get(1), deviceId(device.get(2)));
+      verify(device.get(2), "device", encode(new Map([1, 2, 3, 4, 5].map((field) => [field, device.get(field)]))), device.get(6));
+    }
     entries.set(entry.id, entry);
   }
   return [...entries.values()];
@@ -86,37 +89,44 @@ const compute = (all) => {
     && (challenges(removal, entry) || (precedes(entry, removal)
       && against(entry).some((other) => precedes(other, removal) && challenges(other, entry))))));
 
+  // A device stands exactly when the next entry it would make, knowing everything, stands.
+  const listed = [...new Set(entries.flatMap(devicesOf).map((record) => hex(record.get(1))))];
+  const next = new Map(listed.map((device) => [device, { author: device, before: new Set(entries.map((entry) => entry.id)) }]));
+
   const labels = new Map();
   for (let size = -1; size !== labels.size;) {
     size = labels.size;
-    for (const entry of entries.filter((other) => !labels.has(other))) {
+    for (const entry of [...entries, ...next.values()].filter((other) => !labels.has(other))) {
       const members = needsNone(entry) ? null : memberships(entry);
       if ((members?.every((other) => labels.get(other) === "out") ?? false) || attacking(entry).some((other) => labels.get(other) === "in")) labels.set(entry, "out");
       else if ((members?.some((other) => labels.get(other) === "in") ?? true) && attacking(entry).every((other) => labels.get(other) === "out")) labels.set(entry, "in");
     }
   }
 
-  const active = new Map(devicesOf(first).map((device) => [hex(device.get(1)), device.get(6) ?? null]));
-  const removed = new Set();
+  const standing = entries.filter((entry) => labels.get(entry) === "in");
+  const names = new Map();
   let secret = first;
-  for (const entry of entries.filter((other) => other !== first && labels.get(other) === "in")) {
-    if (entry.author !== RECOVERY && !active.has(entry.author)) continue;
-    if (entry.operation === ADD) {
-      const device = hex(entry.body.get(1));
-      if (!active.has(device) && (!removed.has(device) || entry.author === RECOVERY)) { active.set(device, entry.body.get(6)); removed.delete(device); }
-    } else if (entry.operation === REMOVE) { active.delete(target(entry)); removed.add(target(entry)); }
-    else if (entry.operation === RENAME && active.has(hex(entry.body[0]))) active.set(hex(entry.body[0]), entry.body[1]);
-    else if (entry.operation === NEW_SECRET) secret = entry;
+  for (const entry of standing) {
+    for (const record of devicesOf(entry)) {
+      const device = hex(record.get(1));
+      if (!names.has(device) || entry.author === RECOVERY) names.set(device, record.get(7) ?? null);
+    }
+    if (entry.operation === RENAME && names.has(hex(entry.body[0]))) names.set(hex(entry.body[0]), entry.body[1]);
+    if (entry.operation === NEW_SECRET) secret = entry;
   }
-  const paused = new Set(removals.filter((entry) => !labels.has(entry)).flatMap((entry) => [entry.author, target(entry)]).filter((device) => active.has(device)));
-  for (const device of paused) active.delete(device);
+  const active = new Map(listed.filter((device) => labels.get(next.get(device)) === "in").map((device) => [device, names.get(device)]));
+  const paused = new Set(listed.filter((device) => !labels.has(next.get(device))));
 
-  // §4.6
+  // §4.6: who knows the secret
   const sealed = secret.operation === GENESIS ? null : secret.operation === RESET ? secret.body.get(4) : secret.body;
-  const recipients = sealed ? sealed.get(1).map((wrapped) => hex(wrapped.get(1))) : devicesOf(secret).map((device) => hex(device.get(1)));
-  const receivedIt = (device) => entries.some((entry) => precedes(secret, entry) && lists(entry, device));
-  const stale = recipients.some((device) => !active.has(device)) || [...removed, ...paused].some(receivedIt)
-    || [...active.keys()].some((device) => !recipients.includes(device) && !receivedIt(device)) || !sealed?.has(2);
+  const knowers = new Set([...(sealed?.get(1).map((wrapped) => hex(wrapped.get(1))) ?? []), secret.author]);
+  if (sealed?.has(2)) knowers.add(RECOVERY);
+  else knowers.delete(RECOVERY);
+  for (const entry of entries.filter((other) => precedes(secret, other) && other.operation === ADD)) {
+    if (knowers.has(entry.author)) knowers.add(hex(entry.body.get(1)));
+  }
+  const mustKnow = [...active.keys(), RECOVERY];
+  const stale = mustKnow.length !== knowers.size || mustKnow.some((other) => !knowers.has(other));
   return { active, paused, secret, stale };
 };
 

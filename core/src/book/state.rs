@@ -1,10 +1,9 @@
 //! What the device book says once every entry is taken into account (`docs/protocol.md` §4.5).
 
-use super::Book;
 use super::entry::Author;
 use super::graph::Node;
-use super::labels::{Label, label, lists, removed_device};
-use super::operation::{Genesis, MAX_DEVICES, Operation, Relay, Reset, Rules, SealedGroupSecret};
+use super::labels::{Label, label, removed_device};
+use super::operation::{Genesis, Operation, Relay, Reset, Rules};
 use crate::device::DeviceRecord;
 use crate::id::{DeviceId, EntryId};
 use crate::is_defined_suite;
@@ -60,6 +59,7 @@ pub struct State {
     active: BTreeMap<DeviceId, ActiveDevice>,
     paused: BTreeMap<DeviceId, DeviceRecord>,
     removed: BTreeSet<DeviceId>,
+    unrelated: BTreeMap<DeviceId, DeviceRecord>,
     conflicts: BTreeSet<Conflict>,
     rules: Rules,
     relay: Option<Relay>,
@@ -99,6 +99,12 @@ impl State {
     #[must_use]
     pub fn is_removed(&self, device: DeviceId) -> bool {
         self.removed.contains(&device)
+    }
+
+    /// The devices that lost their place although nobody removed them, because the device that had added them was
+    /// removed: the person can add them again. The app must show them, since they may be honest.
+    pub fn unrelated(&self) -> impl ExactSizeIterator<Item = &DeviceRecord> {
+        self.unrelated.values()
     }
 
     /// The conflicts to show to the person.
@@ -170,58 +176,30 @@ impl State {
         self.needs_update
     }
 
-    fn is_member(&self, device: DeviceId) -> bool {
-        self.active.contains_key(&device)
-    }
-
-    fn start(&mut self, node: &Node) {
-        let (devices, minimum_suite) = match node.entry.operation() {
-            Operation::Genesis(Genesis { recovery, minimum_suite, device }) => {
-                self.recovery = recovery.map(|keys| Recovery { generation: 0, keys });
-                (std::slice::from_ref(device), *minimum_suite)
-            }
-            Operation::Reset(Reset { generation, recovery, devices, relay, rules, minimum_suite, .. }) => {
-                self.recovery = Some(Recovery { generation: *generation, keys: *recovery });
-                self.relay.clone_from(relay);
-                self.rules.clone_from(rules);
-                (devices.as_slice(), *minimum_suite)
-            }
-            _ => return,
-        };
-        self.active =
-            devices.iter().map(|record| (record.device_id(), ActiveDevice { record: record.clone() })).collect();
-        self.minimum_suite = minimum_suite;
-        self.needs_update |= !is_defined_suite(minimum_suite);
-        self.group_secret = Some(node.entry.id());
-    }
-
-    /// Step 5, for one entry that stands.
-    fn apply(&mut self, node: &Node) {
-        let author = node.entry.author();
-        if let Author::Device(device) = author
-            && !self.is_member(device)
-        {
-            return;
-        }
-        let is_recovery = author == Author::Recovery;
+    /// The state given by the genesis entry or by the checkpoint, except for its devices.
+    fn start(node: &Node) -> Self {
+        let mut state = Self { group_secret: Some(node.entry.id()), ..Self::default() };
         match node.entry.operation() {
-            Operation::Add(record) => {
-                let device = record.device_id();
-                let may_come = is_recovery || !self.removed.contains(&device);
-                if may_come && !self.is_member(device) && self.active.len() < MAX_DEVICES {
-                    self.removed.remove(&device);
-                    self.active.insert(device, ActiveDevice { record: record.clone() });
-                }
+            Operation::Genesis(Genesis { recovery, minimum_suite, .. }) => {
+                state.recovery = recovery.map(|keys| Recovery { generation: 0, keys });
+                state.minimum_suite = *minimum_suite;
             }
-            Operation::Remove(device) => {
-                self.active.remove(device);
-                self.removed.insert(*device);
+            Operation::Reset(Reset { generation, recovery, relay, rules, minimum_suite, .. }) => {
+                state.recovery = Some(Recovery { generation: *generation, keys: *recovery });
+                state.relay.clone_from(relay);
+                state.rules.clone_from(rules);
+                state.minimum_suite = *minimum_suite;
             }
-            Operation::Rename(device, name) => {
-                if let Some(device) = self.active.get_mut(device) {
-                    device.record.name = Some(name.clone());
-                }
-            }
+            _ => {}
+        }
+        state.needs_update = !is_defined_suite(state.minimum_suite);
+        state
+    }
+
+    /// Step 6, for one entry that stands. What it says about devices is applied separately.
+    fn apply(&mut self, node: &Node) {
+        let is_recovery = node.entry.author() == Author::Recovery;
+        match node.entry.operation() {
             Operation::SetRules(rules) => self.rules.clone_from(rules),
             Operation::SetRelay(relay) => {
                 if relay.is_none() || self.recovery.is_some() {
@@ -240,18 +218,13 @@ impl State {
                     self.group_secret = Some(node.entry.id());
                 }
             }
-            Operation::Move(entries) => {
-                if let Author::Device(author) = author
-                    && self.move_offer.is_none()
-                    && self.recovery.is_none()
-                    && Book::from_entries(entries).is_ok_and(|book| self.may_become(book.state(), author))
-                {
-                    self.move_offer = Some(MoveOffer { entry: node.entry.id(), author });
-                }
-            }
             Operation::Unknown { .. } => self.needs_update = true,
-            // Neither can come after the first considered entry.
-            Operation::Genesis(_) | Operation::Reset(_) => {}
+            Operation::Add(_)
+            | Operation::Remove(_)
+            | Operation::Rename(..)
+            | Operation::Move(_)
+            | Operation::Genesis(_)
+            | Operation::Reset(_) => {}
         }
     }
 
@@ -259,10 +232,22 @@ impl State {
     fn may_become(&self, next: &Self, author: DeviceId) -> bool {
         next.recovery.is_some()
             && next.relay.is_some()
-            && next.is_member(author)
+            && next.active_device(author).is_some()
             && next
                 .active()
                 .all(|device| self.active_device(device.device_id()).is_some_and(|current| current.same_keys(device)))
+    }
+
+    /// Finds the first offer that is valid now.
+    fn find_offer(&self, standing: &[&Node]) -> Option<MoveOffer> {
+        if self.recovery.is_some() {
+            return None;
+        }
+        standing.iter().find_map(|node| {
+            let (Some(next), Author::Device(author)) = (&node.offer, node.entry.author()) else { return None };
+            let is_valid = self.active_device(author).is_some() && self.may_become(next, author);
+            is_valid.then(|| MoveOffer { entry: node.entry.id(), author })
+        })
     }
 }
 
@@ -272,40 +257,75 @@ pub(crate) fn compute(nodes: &[Node]) -> State {
         return State { frozen: true, ..State::default() };
     }
     let considered = considered(nodes);
-    let labels = label(&considered);
-    let mut entries = considered.iter().copied().zip(labels);
-    let mut state = State::default();
-    let Some((first, _)) = entries.next() else {
-        return state;
+    let Some(first) = considered.first() else {
+        return State::default();
     };
-    state.start(first);
+    let labels = label(&considered);
+    let with_label = |wanted| {
+        let entries = considered.iter().zip(&labels.entries);
+        entries.filter(move |(_, label)| **label == wanted).map(|(node, _)| *node).collect::<Vec<_>>()
+    };
+    let standing = with_label(Label::In);
+    let mut state = State::start(first);
+    for node in &standing {
+        state.apply(node);
+    }
 
-    for (node, label) in entries {
+    let mut records = records(&considered, &standing);
+    let is_removed = |device: DeviceId| standing.iter().any(|node| removed_device(node) == Some(device));
+    for (device, label) in &labels.devices {
+        let Some(record) = records.remove(device) else { continue };
         match label {
-            Label::In => state.apply(node),
-            Label::Undecided => {
-                if let (Some(target), Author::Device(author)) = (removed_device(node), node.entry.author()) {
-                    state.conflicts.insert(Conflict { author, target });
-                }
-            }
-            Label::Out => {}
+            Label::In => drop(state.active.insert(*device, ActiveDevice { record })),
+            Label::Undecided => drop(state.paused.insert(*device, record)),
+            Label::Out if is_removed(*device) => drop(state.removed.insert(*device)),
+            Label::Out => drop(state.unrelated.insert(*device, record)),
         }
     }
-    // Step 6: both sides of a conflict are paused.
-    let disputed: Vec<_> = state.conflicts.iter().flat_map(|conflict| [conflict.author, conflict.target]).collect();
-    for device in disputed {
-        if let Some(device) = state.active.remove(&device) {
-            state.paused.insert(device.device_id(), device.record);
+    for node in with_label(Label::Undecided) {
+        if let (Some(target), Author::Device(author)) = (removed_device(node), node.entry.author())
+            && state.paused.contains_key(&target)
+        {
+            state.conflicts.insert(Conflict { author, target });
         }
     }
+    state.move_offer = state.find_offer(&standing);
     state.group_secret_is_stale = is_group_secret_stale(&state, &considered);
     state
 }
 
-/// Step 2: tells whether the recovery key introduced two different keys for the same generation.
+/// The record of every device: from the first entry that stands and adds it, or from the last one of the recovery key,
+/// with the last name given to it. The record of a device that does not stand comes from any entry.
+fn records(considered: &[&Node], standing: &[&Node]) -> BTreeMap<DeviceId, DeviceRecord> {
+    let mut records: BTreeMap<DeviceId, DeviceRecord> = BTreeMap::new();
+    for node in standing {
+        if let Operation::Rename(device, name) = node.entry.operation()
+            && let Some(record) = records.get_mut(device)
+        {
+            record.name = Some(name.clone());
+        }
+        for record in node.entry.operation().listed_devices() {
+            let is_new = !records.contains_key(&record.device_id());
+            if is_new || node.entry.author() == Author::Recovery {
+                records.insert(record.device_id(), record.clone());
+            }
+        }
+    }
+    for record in considered.iter().flat_map(|node| node.entry.operation().listed_devices()) {
+        records.entry(record.device_id()).or_insert_with(|| record.clone());
+    }
+    records
+}
+
+/// Step 2: tells whether the recovery key was replaced twice at the same generation. A reset that repeats a generation
+/// descends from the one that introduced it; so if two of them do not, someone used the old words again.
 fn has_equivocation(nodes: &[Node]) -> bool {
-    let mut generations = BTreeMap::new();
-    resets(nodes).any(|(_, reset)| *generations.entry(reset.generation).or_insert(reset.recovery) != reset.recovery)
+    let mut introduced = BTreeSet::new();
+    resets(nodes).any(|(node, reset)| {
+        let is_repeated =
+            resets(nodes).any(|(other, before)| before.generation == reset.generation && other.precedes(node));
+        reset.generation > 0 && !is_repeated && !introduced.insert(reset.generation)
+    })
 }
 
 fn resets(nodes: &[Node]) -> impl Iterator<Item = (&Node, &Reset)> {
@@ -335,17 +355,25 @@ fn is_group_secret_stale(state: &State, considered: &[&Node]) -> bool {
     let Some(node) = considered.iter().find(|node| Some(node.entry.id()) == state.group_secret) else {
         return false;
     };
-    let sealed: Option<&SealedGroupSecret> = node.entry.operation().sealed_group_secret();
-    let recipients: BTreeSet<DeviceId> = match sealed {
-        Some(secret) => secret.devices.iter().map(|(device, _)| *device).collect(),
-        // The genesis entry: only its author knows the secret.
-        None => node.entry.operation().listed_devices().iter().map(DeviceRecord::device_id).collect(),
-    };
-    // A device added afterwards received the secret from the device that added it.
-    let received_it = |device: DeviceId| considered.iter().any(|added| node.precedes(added) && lists(added, device));
-    let is_known_to_a_stranger = recipients.iter().any(|device| !state.is_member(*device))
-        || state.removed.iter().chain(state.paused.keys()).any(|device| received_it(*device));
-    let is_missing = state.active.keys().any(|device| !recipients.contains(device) && !received_it(*device));
-    let recovery_is_missing = state.recovery.is_some() && sealed.is_none_or(|secret| secret.recovery.is_none());
-    is_known_to_a_stranger || is_missing || recovery_is_missing
+    // Whoever made the secret knows it, even if it did not say so. Only the author of the genesis entry knows that of
+    // the genesis entry.
+    let mut knowers: BTreeSet<Author> = BTreeSet::from([node.entry.author()]);
+    if let Some(secret) = node.entry.operation().sealed_group_secret() {
+        knowers.extend(secret.devices.iter().map(|(device, _)| Author::Device(*device)));
+        if secret.recovery.is_none() {
+            knowers.remove(&Author::Recovery);
+        } else {
+            knowers.insert(Author::Recovery);
+        }
+    }
+    // A device that knows it gives it to those it adds; the others have nothing to give.
+    for added in considered.iter().filter(|added| node.precedes(added)) {
+        if let Operation::Add(record) = added.entry.operation()
+            && knowers.contains(&added.entry.author())
+        {
+            knowers.insert(Author::Device(record.device_id()));
+        }
+    }
+    let must_know = state.active.keys().map(|device| Author::Device(*device));
+    must_know.chain(state.recovery.map(|_| Author::Recovery)).collect::<BTreeSet<_>>() != knowers
 }
