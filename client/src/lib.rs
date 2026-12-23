@@ -1,0 +1,15 @@
+//! What the Navette apps share: storage, synchronisation and connections.
+//!
+//! The cryptography and the rules of the protocol are in `navette-core`. The parts that depend on the platform (the
+//! protected storage of keys, the clipboard) are given by the app.
+
+#![forbid(unsafe_code)]
+
+mod error;
+pub mod membership;
+pub mod packets;
+pub mod storage;
+#[cfg(test)]
+mod testing;
+
+pub use error::{Error, Result};

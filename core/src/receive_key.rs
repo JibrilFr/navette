@@ -110,6 +110,12 @@ impl Announcement {
         self.device_id
     }
 
+    /// The epoch the key is for. It is as much a claim as [`Self::device_id`].
+    #[must_use]
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     /// Reads an announcement, without verifying it.
     ///
     /// # Errors

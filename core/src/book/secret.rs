@@ -128,6 +128,15 @@ impl GroupSecrets {
         self.0.len() - before
     }
 
+    /// Tells which group secret an encrypted entry was encrypted with, without opening it.
+    #[must_use]
+    pub fn sealed_with(sealed: &[u8]) -> Option<EntryId> {
+        let mut reader = Reader::new(sealed);
+        let mut map = reader.map().ok()?;
+        reader.key(&mut map, 1).ok()?;
+        reader.fixed().ok().map(EntryId)
+    }
+
     /// Encrypts an entry of the book with the current group secret, to send it or to store it on the relay.
     ///
     /// # Errors
