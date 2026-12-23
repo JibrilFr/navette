@@ -4,7 +4,7 @@
 
 use crate::integration::APP_ID;
 use crate::trial;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -16,7 +16,7 @@ use windows::core::{HSTRING, IInspectable, Interface as _, Result};
 /// The longest title and text, in characters: Windows refuses a notification that is too large.
 const MAX_TITLE: usize = 120;
 const MAX_TEXT: usize = 700;
-/// Windows forgets the old ones too.
+/// How many each group keeps: many files never take the place of the messages of a phone.
 const MAX_SHOWN: usize = 50;
 const REPLY: &str = "reply";
 
@@ -111,18 +111,49 @@ impl Toast {
     }
 }
 
-/// Those that can still be clicked. Windows only tells it while they are kept here.
+/// Those that can still be clicked, from the oldest. Windows only tells it while they are kept here.
 #[derive(Default)]
-struct Shown {
-    toasts: BTreeMap<String, Kept>,
-    order: VecDeque<String>,
-}
+struct Shown(Vec<Kept>);
 
 struct Kept {
+    tag: String,
     group: Group,
     /// The device that it comes from.
     owner: String,
+    /// A file that only this notification uses.
+    picture: Option<PathBuf>,
     _toast: ToastNotification,
+}
+
+impl Shown {
+    fn take(&mut self, is_gone: impl Fn(&Kept) -> bool) -> Vec<Kept> {
+        self.0.extract_if(.., |kept| is_gone(kept)).collect()
+    }
+
+    /// Adds the newest one. Returns the oldest of its group if there are too many.
+    fn add(&mut self, new: Kept) -> Option<Kept> {
+        let group = new.group;
+        self.0.push(new);
+        let mut same = self.0.iter().enumerate().filter(|(_, kept)| kept.group == group).map(|(place, _)| place);
+        let oldest = same.next()?;
+        (same.count() >= MAX_SHOWN).then(|| self.0.remove(oldest))
+    }
+}
+
+impl Kept {
+    /// Its buttons do nothing anymore: it must not stay in Windows.
+    fn remove(&self) {
+        // It may be gone already.
+        let _ = ToastNotificationManager::History().and_then(|history| {
+            history.RemoveGroupedTagWithId(&self.tag.as_str().into(), &self.group.name(), &APP_ID.into())
+        });
+        self.erase_picture();
+    }
+
+    fn erase_picture(&self) {
+        // The next start does it otherwise.
+        let _ = self.picture.as_ref().map(std::fs::remove_file);
+    }
 }
 
 /// The notifications that were shown.
@@ -151,38 +182,47 @@ impl Board {
     ) {
         // The person may have turned the notifications off.
         let Ok(shown) = show(group, tag, toast, pressed) else { return };
+        let (tag, owner, picture) = (tag.to_owned(), owner.to_owned(), toast.picture.clone());
         let mut board = self.lock();
-        let kept = Kept { group, owner: owner.to_owned(), _toast: shown };
-        if board.toasts.insert(tag.to_owned(), kept).is_none() {
-            board.order.push_back(tag.to_owned());
+        // Windows already replaced it.
+        board.take(|kept| kept.tag == tag).iter().for_each(Kept::erase_picture);
+        if let Some(oldest) = board.add(Kept { tag, group, owner, picture, _toast: shown }) {
+            oldest.remove();
         }
-        while board.order.len() > MAX_SHOWN {
-            if let Some(oldest) = board.order.pop_front() {
-                board.toasts.remove(&oldest);
-            }
-        }
+    }
+
+    fn remove_those(&self, is_gone: impl Fn(&Kept) -> bool) {
+        self.lock().take(is_gone).iter().for_each(Kept::remove);
     }
 
     /// What it says is not useful anymore.
     pub(crate) fn remove(&self, tag: &str) {
-        let mut board = self.lock();
-        board.order.retain(|other| other != tag);
-        if let Some(kept) = board.toasts.remove(tag) {
-            // It may be gone already.
-            let _ = ToastNotificationManager::History()
-                .and_then(|history| history.RemoveGroupedTagWithId(&tag.into(), &kept.group.name(), &APP_ID.into()));
-        }
+        self.remove_those(|kept| kept.tag == tag);
+    }
+
+    /// Removes those that show a picture, and the picture.
+    pub(crate) fn remove_pictures(&self) {
+        self.remove_those(|kept| kept.picture.is_some());
+    }
+
+    /// Whether the person did not close it. Windows keeps it in its list after it was shown.
+    pub(crate) fn is_displayed(&self, tag: &str) -> bool {
+        let group = self.lock().0.iter().find(|kept| kept.tag == tag).map(|kept| kept.group);
+        group.is_some_and(|group| !trial::shows_toasts() || is_listed(group, tag).unwrap_or(true))
     }
 
     /// Removes those of the phones that are not in the network anymore.
     pub(crate) fn keep_phones(&self, devices: &BTreeSet<&str>) {
-        let is_gone = |kept: &Kept| kept.group == Group::Phone && !devices.contains(kept.owner.as_str());
-        let gone: Vec<_> =
-            self.lock().toasts.iter().filter(|(_, kept)| is_gone(kept)).map(|(tag, _)| tag.clone()).collect();
-        for tag in &gone {
-            self.remove(tag);
-        }
+        self.remove_those(|kept| kept.group == Group::Phone && !devices.contains(kept.owner.as_str()));
     }
+}
+
+fn is_listed(group: Group, tag: &str) -> Result<bool> {
+    let listed = ToastNotificationManager::History()?.GetHistoryWithId(&APP_ID.into())?;
+    let group = group.name();
+    Ok(listed.into_iter().any(|toast| {
+        toast.Tag().is_ok_and(|other| other.to_string_lossy() == tag) && toast.Group().is_ok_and(|other| other == group)
+    }))
 }
 
 /// Removes the notifications of the last time: their buttons do nothing anymore.
@@ -301,6 +341,40 @@ mod tests {
     #[test]
     fn a_long_text_is_cut_between_two_characters() {
         assert_eq!((cut("éàü", 2), cut("éàü", 3)), ("éà…".to_owned(), "éàü".to_owned()));
+    }
+
+    fn kept(tag: &str, group: Group) -> Kept {
+        let toast = ToastNotification::CreateToastNotification(&XmlDocument::new().unwrap()).unwrap();
+        Kept { tag: tag.to_owned(), group, owner: String::new(), picture: None, _toast: toast }
+    }
+
+    #[test]
+    fn many_files_do_not_take_the_place_of_a_message() {
+        let mut shown = Shown::default();
+        assert!(shown.add(kept("message", Group::Phone)).is_none());
+        for number in 0..MAX_SHOWN {
+            assert!(shown.add(kept(&number.to_string(), Group::Own)).is_none());
+        }
+        let oldest = |shown: &mut Shown| shown.add(kept("new", Group::Own)).map(|kept| kept.tag);
+        assert_eq!(oldest(&mut shown).as_deref(), Some("0"));
+        // What was just shown again is the newest.
+        assert_eq!(shown.take(|kept| kept.tag == "1").len(), 1);
+        assert!(shown.add(kept("1", Group::Own)).is_none());
+        assert_eq!(oldest(&mut shown).as_deref(), Some("2"));
+        assert_eq!(shown.take(|kept| kept.group == Group::Phone).len(), 1, "the message is still there");
+    }
+
+    #[test]
+    fn a_picture_goes_away_with_its_notification() {
+        let picture = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        let mut shown = Shown::default();
+        shown.add(Kept { picture: Some(picture.to_path_buf()), ..kept("photo", Group::Own) });
+        shown.add(kept("message", Group::Phone));
+        let mut erase = |tag| shown.take(|kept| kept.tag == tag).iter().for_each(Kept::erase_picture);
+        erase("message");
+        assert!(picture.exists());
+        erase("photo");
+        assert!(!picture.exists());
     }
 
     #[test]
