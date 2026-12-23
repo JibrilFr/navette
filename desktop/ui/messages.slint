@@ -1,7 +1,7 @@
 // What Navette says to the person: a problem, a question, how far something went.
 import { Theme } from "theme.slint";
 import { Icon, IconButton, Label, MainButton, Name, Pair, Silent, SilentSoft, SmallButton, Soft } from "components.slint";
-import { DeliveryStep, Model, Problem, Sending } from "model.slint";
+import { DeliveryStep, Model, Problem, Sending, TryStep } from "model.slint";
 import { Opening } from "motion.slint";
 import { Texts } from "texts.slint";
 
@@ -94,6 +94,16 @@ export component Confirmed inherits FocusScope {
     }
 }
 
+// What is over appears at once, but softly.
+component Mark inherits Icon {
+    property <float> share: 0;
+    animate share { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    init => { root.share = 1; }
+    width: 20px * (0.4 + 0.6 * root.share);
+    height: self.width;
+    opacity: root.share;
+}
+
 // The clipboard rests for a while.
 export component PauseCard inherits Opening {
     border-radius: 16px;
@@ -116,6 +126,47 @@ export component PauseCard inherits Opening {
             SmallButton {
                 text: @tr("Resume");
                 clicked => { Model.resume(); }
+            }
+        }
+    }
+}
+
+// Two devices were just linked for the first time: what to do now.
+export component TryCard inherits Opening {
+    property <bool> is-done: Model.try-step == TryStep.done;
+    border-radius: 16px;
+    background: Theme.hollow;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        Rectangle {
+            width: 20px;
+            if root.is-done: Mark {
+                source: @image-url("images/check.svg");
+                colorize: Theme.connected;
+            }
+            if !root.is-done: Mark {
+                source: @image-url("images/send.svg");
+                colorize: Theme.soft;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                text: root.is-done ? @tr("It arrived: Navette is ready.")
+                    : @tr("Try now: copy a word here, or send a file. The shuttle takes off when it arrives.");
+                accessible-live-region: polite;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                label: @tr("Close");
+                icon: @image-url("images/close.svg");
+                clicked => { Model.try-step = TryStep.none; }
             }
         }
     }
@@ -173,16 +224,6 @@ export component OutCard inherits Opening {
             }
         }
     }
-}
-
-// What is over appears at once, but softly.
-component Mark inherits Icon {
-    property <float> share: 0;
-    animate share { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    init => { root.share = 1; }
-    width: 20px * (0.4 + 0.6 * root.share);
-    height: self.width;
-    opacity: root.share;
 }
 
 // How far something that was just sent went.

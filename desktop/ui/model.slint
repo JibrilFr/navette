@@ -9,6 +9,8 @@ export enum ExchangeKind { text, secret, image, file }
 export enum DeliveryStep { unknown, sending, waiting, stored, arrived, replaced, missed, refused, cancelled }
 // A photo asked to a phone: it answers with the photo, or it is not there.
 export enum PhotoStep { none, asked, away }
+// The first try, suggested once after the first pairing.
+export enum TryStep { none, suggested, done }
 export enum TransferStep { preparing, moving, checking }
 export enum SizeUnit { kilobytes, megabytes, gigabytes }
 // Whether what is copied here leaves by itself, and whether what is copied elsewhere arrives.
@@ -137,6 +139,7 @@ export global Model {
     // The answer to the last thing asked.
     in property <bool> is-busy;
     in-out property <Problem> problem: none;
+    in-out property <TryStep> try-step: none;
     in property <[Transfer]> transfers;
     in property <[Sending]> sendings;
     in property <[NotSent]> not-sent;

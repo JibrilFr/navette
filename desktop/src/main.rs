@@ -9,6 +9,7 @@ mod calls;
 mod clipboard;
 mod codes;
 mod downloads;
+mod first_try;
 mod folder;
 mod incoming;
 mod instance;

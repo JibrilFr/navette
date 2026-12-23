@@ -1294,3 +1294,15 @@ msgstr "Ce que tu copies reste ici, et ce qui arrive attend dans les échanges r
 msgctxt "PauseCard"
 msgid "Resume"
 msgstr "Reprendre"
+
+msgctxt "TryCard"
+msgid "It arrived: Navette is ready."
+msgstr "C’est arrivé : Navette est prête."
+
+msgctxt "TryCard"
+msgid "Try now: copy a word here, or send a file. The shuttle takes off when it arrives."
+msgstr "Essaie : copie un mot ici, ou envoie un fichier. La navette décolle quand il arrive."
+
+msgctxt "TryCard"
+msgid "Close"
+msgstr "Fermer"

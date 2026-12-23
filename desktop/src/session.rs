@@ -7,7 +7,7 @@ use crate::outgoing::Outgoing;
 use crate::secrets::DpapiStore;
 use crate::toast::{self, Board};
 use crate::ui::{MainWindow, Model, Problem, Screen};
-use crate::{clipboard, passages, pause, phone, preparing, received, show};
+use crate::{clipboard, first_try, passages, pause, phone, preparing, received, show};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{App, Config, Exchange, IncomingFile, Platform, ReceivedCopy, ReceivedMessage, State};
 use navette_client::engine::Clock;
@@ -146,6 +146,9 @@ impl Session {
             };
             let _ = this.app.set(app);
             this.restore_words();
+            if this.app().is_ok_and(|app| app.state().network.is_some_and(|network| network.devices.len() > 1)) {
+                first_try::forget();
+            }
             this.refresh();
             this.on_window(|window| window.global::<Model>().set_is_ready(true));
             let early = lock(&this.early).take();

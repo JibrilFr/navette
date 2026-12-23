@@ -1,8 +1,8 @@
 //! Gives the state of the core to the window. Everything here runs in the thread of the window.
 
 use crate::passages::Passages;
-use crate::ui::{self, LinkStep, MainWindow, Model, PairingStep, Problem, Screen, Sharing, Texts};
-use crate::{integration, names, sent, trial};
+use crate::ui::{self, LinkStep, MainWindow, Model, PairingStep, Problem, Screen, Sharing, Texts, TryStep};
+use crate::{first_try, integration, names, sent, trial};
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use navette_client::app::{self, Exchange, ExchangeKind, LinkState, Network, Pairing, State};
 use navette_core::device::DeviceKind;
@@ -83,10 +83,15 @@ pub(crate) fn state(window: &MainWindow, state: &State) {
         model.set_devices([].into());
         model.set_connected_count(0);
         model.set_out(Problem::None);
+        model.set_try_step(TryStep::None);
         model.set_recovery_words([].into());
         model.set_screen(Screen::Home);
     }
+    let was_done = model.get_pairing() == PairingStep::Done;
     show_pairing(&model, &state.pairing);
+    if !was_done && model.get_pairing() == PairingStep::Done {
+        first_try::suggest(window);
+    }
 }
 
 fn show_network(window: &MainWindow, model: &Model<'_>, network: &Network) {
@@ -225,6 +230,7 @@ pub(crate) fn passages(window: &MainWindow, passages: &Passages) {
     let model = window.global::<Model>();
     if passages.has_moved {
         model.set_passages(model.get_passages().wrapping_add(1));
+        first_try::succeed(window);
     } else if passages.is_waiting {
         model.set_departures(model.get_departures().wrapping_add(1));
     }
