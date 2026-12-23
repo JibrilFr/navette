@@ -4,7 +4,7 @@ import { Notice, Page } from "components.slint";
 import { Exchange, LinkStep, Model, PairingStep, Problem, Screen } from "model.slint";
 import { Sky } from "sky.slint";
 import { HomeScreen } from "home.slint";
-import { CreateScreen, RecoverScreen, WelcomeScreen, WordsScreen } from "start.slint";
+import { CreateLocalScreen, CreateScreen, WayScreen, RecoverScreen, WelcomeScreen, WordsScreen } from "start.slint";
 import { InviteScreen, JoinScreen } from "pairing.slint";
 import { ChooseScreen, DeviceScreen, HistoryScreen, SettingsScreen } from "details.slint";
 import { Texts } from "texts.slint";
@@ -55,10 +55,13 @@ export component MainWindow inherits Window {
             if Model.is-ready && Model.screen == Screen.words: WordsScreen { }
             if Model.is-ready && Model.screen == Screen.recover: RecoverScreen { back => { root.go-home(); } }
             if Model.is-ready && Model.screen == Screen.join: JoinScreen { back => { Model.close-pairing(); } }
-            if Model.is-ready && !Model.has-network && Model.screen == Screen.create: CreateScreen { back => { root.go-home(); } }
-            if Model.is-ready && !Model.has-network && Model.screen != Screen.create && Model.screen != Screen.join
+            if Model.is-ready && !Model.has-network && Model.screen == Screen.way: WayScreen { back => { root.go-home(); } }
+            if Model.is-ready && !Model.has-network && Model.screen == Screen.create-local: CreateLocalScreen { back => { Model.screen = Screen.way; } }
+            if Model.is-ready && !Model.has-network && Model.screen == Screen.create: CreateScreen { back => { Model.screen = Screen.way; } }
+            if Model.is-ready && !Model.has-network && Model.screen != Screen.create && Model.screen != Screen.create-local
+                && Model.screen != Screen.way && Model.screen != Screen.join
                 && Model.screen != Screen.recover && Model.screen != Screen.words: WelcomeScreen { }
-            if Model.has-network && (Model.screen == Screen.home || Model.screen == Screen.create): HomeScreen { }
+            if Model.has-network && (Model.screen == Screen.home || Model.screen == Screen.create || Model.screen == Screen.create-local): HomeScreen { }
             if Model.has-network && Model.screen == Screen.invite: InviteScreen { back => { Model.close-pairing(); } }
             if Model.has-network && Model.screen == Screen.device: DeviceScreen { back => { root.go-home(); } }
             if Model.has-network && Model.screen == Screen.history: HistoryScreen { back => { root.go-home(); } }

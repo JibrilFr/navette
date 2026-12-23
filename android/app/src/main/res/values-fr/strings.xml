@@ -36,6 +36,14 @@
     <string name="welcome_join_detail">Navette marche déjà sur un autre appareil</string>
     <string name="welcome_recover">J’ai perdu mes appareils</string>
     <string name="welcome_recover_detail">Avec tes 12 mots de secours</string>
+    <string name="way_title">Comment relier tes appareils ?</string>
+    <string name="way_internet_detail">Marche partout. Tu installes un relais gratuit, une seule fois.</string>
+    <string name="way_local">En local seulement</string>
+    <string name="way_local_detail">Même Wi‑Fi ou partage de connexion. Rien à installer.</string>
+    <string name="way_note">Via Internet, tes appareils se parlent quand même en direct quand ils sont sur le même réseau.</string>
+    <string name="local_text">Tes appareils partagent quand ils sont sur le même réseau. Un appareil absent reçoit ta dernière copie et tes fichiers à son retour.</string>
+    <string name="local_button">Commencer</string>
+    <string name="failure_no_local_network">L’autre appareil est injoignable. Mets les deux sur le même Wi‑Fi, et autorise Navette à trouver les appareils à proximité.</string>
     <string name="create_title">Ton relais</string>
     <string name="create_text">Tes appareils se retrouvent grâce à un relais qui t’appartient, sur un compte Cloudflare gratuit. Il ne voit que des données chiffrées.</string>
     <string name="create_step_code">1. Copie ce code de mise en service</string>
@@ -122,7 +130,7 @@
     <string name="failure_expired_code">Ce code a expiré. Affiche-en un nouveau.</string>
     <string name="failure_invalid_words">Ce ne sont pas les mots de ce réseau.</string>
     <string name="failure_invalid_name">Le nom doit avoir de 1 à 64 caractères.</string>
-    <string name="failure_too_large">C’est trop lourd : 100 Mo au maximum.</string>
+    <string name="failure_too_large">C’est trop lourd : 100 Mo au maximum via Internet, 4 Go en local.</string>
     <string name="failure_too_many_items">Trop d’envois attendent déjà.</string>
     <string name="failure_no_recipient">Aucun appareil ne peut le recevoir.</string>
     <string name="failure_no_network">Relie d’abord cet appareil dans Navette.</string>

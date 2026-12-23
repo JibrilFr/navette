@@ -1,0 +1,283 @@
+//! The direct connections to other devices on the local network (`docs/protocol.md` §10.3 and §10.4): the app opens
+//! them and carries the frames.
+
+use super::inbox::{Key, Route};
+use super::outbox::{PacketId, Rank};
+use super::{
+    Clock, DeviceId, Engine, Event, MAX_LOCAL_LEN, MAX_SMALL, Output, Packet, RELAY_MAX_PADDED_LEN, Result,
+    SHORT_LIFETIME, to_u64,
+};
+use navette_core::lan::{Frame, Hello, LanSecret, PIECE_LEN};
+use navette_core::padding::padded_len;
+use std::collections::{BTreeSet, VecDeque};
+
+/// A device that says nothing for this long, while it should, may have left: the relay is used too.
+const SILENCE: u64 = 4_000;
+/// How long a device that the book does not know has to prove that it was added.
+const STRANGER_TIME: u64 = 15_000;
+/// How long the clipboard waits for the copies that another device has kept.
+const CATCH_UP_TIME: u64 = 5_000;
+/// How many packets can wait for a device to be known.
+const MAX_HELD: usize = 64;
+
+/// A packet that is leaving.
+#[derive(Debug)]
+struct Leaving {
+    packet: PacketId,
+    position: u64,
+}
+
+/// A direct connection to a device.
+#[derive(Debug)]
+pub(super) struct Link {
+    hello: Hello,
+    /// The book knows it.
+    is_active: bool,
+    opened: u64,
+    /// When it last said something, and when it last took something.
+    heard: u64,
+    moved: u64,
+    control: VecDeque<Frame>,
+    leaving: Vec<Leaving>,
+    /// Sent, but not confirmed.
+    awaiting: BTreeSet<PacketId>,
+    said_caught_up: bool,
+    has_caught_up: bool,
+    /// Packets that came before it was known.
+    held: Vec<Key>,
+}
+
+impl Link {
+    fn is_expecting(&self) -> bool {
+        !self.leaving.is_empty() || !self.awaiting.is_empty()
+    }
+
+    /// When it is considered silent, if it should answer.
+    fn silent_at(&self) -> Option<u64> {
+        self.is_expecting().then(|| self.heard.max(self.moved).saturating_add(SILENCE))
+    }
+
+    fn answers(&self, clock: Clock) -> bool {
+        self.is_active && self.silent_at().is_none_or(|time| clock.steady < time)
+    }
+
+    pub(super) fn is_catching_up(&self, clock: Clock) -> bool {
+        self.is_active && !self.has_caught_up && clock.steady < self.opened.saturating_add(CATCH_UP_TIME)
+    }
+
+    fn next_time(&self, clock: Clock) -> Option<u64> {
+        let stranger = (!self.is_active).then(|| self.opened.saturating_add(STRANGER_TIME));
+        let catch_up = self.is_catching_up(clock).then(|| self.opened.saturating_add(CATCH_UP_TIME));
+        let silent = self.silent_at().filter(|time| *time > clock.steady);
+        [stranger, catch_up, silent].into_iter().flatten().min()
+    }
+}
+
+impl Engine {
+    /// The secrets that open the direct connections, the current one first.
+    ///
+    /// # Errors
+    /// Never in practice.
+    pub fn lan_secrets(&self) -> Result<Vec<LanSecret>> {
+        Ok(LanSecret::of(self.membership.book(), self.membership.secrets())?)
+    }
+
+    /// The devices that are connected directly.
+    #[must_use]
+    pub fn linked_devices(&self) -> Vec<DeviceId> {
+        self.links.iter().filter(|(_, link)| link.is_active).map(|(device, _)| *device).collect()
+    }
+
+    /// Those that answer: nothing for them has to go through the relay.
+    pub(super) fn answering(&self, clock: Clock) -> BTreeSet<DeviceId> {
+        self.links.iter().filter(|(_, link)| link.answers(clock)).map(|(device, _)| *device).collect()
+    }
+
+    pub(super) fn next_link_time(&self, clock: Clock) -> Option<u64> {
+        self.links.values().filter_map(|link| link.next_time(clock)).min()
+    }
+
+    /// A direct connection is open, and the other device said who it is. It replaces the previous one.
+    ///
+    /// # Errors
+    /// If it is not one of the devices of the network, or if the storage fails: the connection must be closed.
+    pub fn link_opened(&mut self, hello: Hello, clock: Clock) -> Result<()> {
+        let device = hello.device();
+        if device == self.own_id() {
+            return Err(navette_core::Error::WrongDevice.into());
+        }
+        hello.verify(self.membership.book())?;
+        self.link_closed(device, clock)?;
+        self.membership.renew_receive_keys(clock.wall)?;
+        let link = Link {
+            hello,
+            is_active: false,
+            opened: clock.steady,
+            heard: clock.steady,
+            moved: clock.steady,
+            control: VecDeque::new(),
+            leaving: Vec::new(),
+            awaiting: BTreeSet::new(),
+            said_caught_up: false,
+            has_caught_up: false,
+            held: Vec::new(),
+        };
+        self.links.insert(device, link);
+        let heads = Packet::BookSync(self.membership.book().heads());
+        self.send_packet(&heads, &[device], SHORT_LIFETIME, clock)?;
+        self.check_links(clock)
+    }
+
+    /// The direct connection to this device is closed.
+    ///
+    /// # Errors
+    /// If the storage fails.
+    pub fn link_closed(&mut self, device: DeviceId, clock: Clock) -> Result<()> {
+        let Some(link) = self.links.remove(&device) else { return Ok(()) };
+        self.inbox.forget_link(device);
+        self.forget_passing();
+        if link.is_active {
+            self.event(Event::ConnectedDevices);
+        }
+        self.place_candidate(clock)?;
+        self.flush(clock)
+    }
+
+    /// Packets that are made again at each connection make no sense when there is none.
+    pub(super) fn forget_passing(&mut self) {
+        if self.session.is_none() {
+            self.outbox.forget_passing(&self.links.keys().copied().collect());
+        }
+    }
+
+    /// Looks at the devices again, after a change of the book.
+    pub(super) fn check_links(&mut self, clock: Clock) -> Result<()> {
+        for device in self.links.keys().copied().collect::<Vec<_>>() {
+            let Some(link) = self.links.get_mut(&device) else { continue };
+            match link.hello.verify(self.membership.book()) {
+                Ok(false) if link.is_active => {}
+                Ok(false) if clock.steady < link.opened.saturating_add(STRANGER_TIME) => continue,
+                Ok(true) if link.is_active => continue,
+                Ok(true) => {
+                    link.is_active = true;
+                    let held = std::mem::take(&mut link.held);
+                    let keys = Packet::Announcements(self.membership.own_announcements()?);
+                    self.send_packet(&keys, &[device], SHORT_LIFETIME, clock)?;
+                    self.event(Event::ConnectedDevices);
+                    for key in held {
+                        self.open_packet(key, false, clock)?;
+                    }
+                    continue;
+                }
+                Ok(false) | Err(_) => {}
+            }
+            self.output.push_back(Output::CloseLink(device));
+        }
+        Ok(())
+    }
+
+    /// The next frame to send to this device, if there is one. To be called again after anything happened.
+    ///
+    /// # Errors
+    /// If the storage fails.
+    pub fn link_next(&mut self, device: DeviceId, clock: Clock) -> Result<Option<Vec<u8>>> {
+        let Some(link) = self.links.get_mut(&device) else { return Ok(None) };
+        if let Some(frame) = link.control.pop_front() {
+            return Ok(Some(frame.encode()));
+        }
+        if let Some(gone) = link.leaving.iter().position(|leaving| !self.outbox.is_for(leaving.packet, device)) {
+            return Ok(Some(Frame::Cancelled(link.leaving.remove(gone).packet).encode()));
+        }
+        // What the relay confirmed meanwhile is not expected anymore.
+        link.awaiting.retain(|packet| self.outbox.is_for(*packet, device));
+        let position = |packet: PacketId| {
+            let leaving = link.leaving.iter().find(|leaving| leaving.packet == packet);
+            leaving.map_or(0, |leaving| leaving.position)
+        };
+        let next = self.outbox.next_for(device, |packet| !link.awaiting.contains(&packet), position);
+        if link.is_active && !link.said_caught_up && next.is_none_or(|(_, rank)| rank == Rank::File) {
+            link.said_caught_up = true;
+            return Ok(Some(Frame::CaughtUp.encode()));
+        }
+        let Some((packet, _)) = next else { return Ok(None) };
+        link.moved = clock.steady;
+        let Some(at) = link.leaving.iter().position(|leaving| leaving.packet == packet) else {
+            link.leaving.push(Leaving { packet, position: 0 });
+            let (age, length) = self.outbox.describe(packet, clock).unwrap_or_default();
+            return Ok(Some(Frame::Start { packet, age, length }.encode()));
+        };
+        let Some(leaving) = link.leaving.get_mut(at) else { return Ok(None) };
+        let Ok((bytes, is_last)) = self.outbox.read(packet, leaving.position, PIECE_LEN) else {
+            // Its file cannot be read anymore.
+            link.leaving.remove(at);
+            let outcome = self.outbox.fail(packet);
+            self.sent(outcome, clock)?;
+            return Ok(Some(Frame::Cancelled(packet).encode()));
+        };
+        leaving.position = leaving.position.saturating_add(to_u64(bytes.len()));
+        if is_last {
+            link.leaving.remove(at);
+            link.awaiting.insert(packet);
+        }
+        Ok(Some(Frame::Piece { packet, bytes }.encode()))
+    }
+
+    /// Receives a frame of this device.
+    ///
+    /// # Errors
+    /// If it does not respect the protocol, or if the storage fails: the connection must be closed.
+    pub fn link_received(&mut self, device: DeviceId, frame: Frame, clock: Clock) -> Result<()> {
+        let Some(link) = self.links.get_mut(&device) else { return Ok(()) };
+        link.heard = clock.steady;
+        match frame {
+            Frame::Start { packet, age, length } => {
+                let max = if link.is_active {
+                    padded_len(MAX_LOCAL_LEN.saturating_add(4096)).unwrap_or(RELAY_MAX_PADDED_LEN)
+                } else {
+                    MAX_SMALL
+                };
+                if length == 0 || length > max {
+                    return Err(navette_core::Error::TooLarge.into());
+                }
+                self.inbox.start(Key { sender: device, packet, route: Route::Local }, age, length, clock)
+            }
+            Frame::Piece { packet, bytes } => {
+                let key = Key { sender: device, packet, route: Route::Local };
+                if !self.inbox.piece(key, &bytes, clock)? {
+                    return Ok(());
+                }
+                if !link.is_active && !self.inbox.is_about_book(key)? {
+                    if link.held.len() >= MAX_HELD {
+                        return Err(navette_core::Error::TooLarge.into());
+                    }
+                    link.held.push(key);
+                    return Ok(());
+                }
+                self.open_packet(key, false, clock)
+            }
+            Frame::Taken(packet) => {
+                link.awaiting.remove(&packet);
+                link.leaving.retain(|leaving| leaving.packet != packet);
+                let outcome = self.outbox.taken(packet, device);
+                self.sent(outcome, clock)
+            }
+            Frame::Cancelled(packet) => {
+                self.inbox.remove(Key { sender: device, packet, route: Route::Local });
+                Ok(())
+            }
+            Frame::CaughtUp => {
+                link.has_caught_up = true;
+                self.place_candidate(clock)
+            }
+            // They are for the connection itself.
+            Frame::Ping | Frame::Pong => Ok(()),
+        }
+    }
+
+    /// Confirms to this device that its packet does not have to come again.
+    pub(super) fn say_taken(&mut self, device: DeviceId, packet: PacketId) {
+        if let Some(link) = self.links.get_mut(&device) {
+            link.control.push_back(Frame::Taken(packet));
+        }
+    }
+}

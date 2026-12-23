@@ -16,7 +16,7 @@ export component WelcomeScreen inherits Page {
             text: @tr("First device");
             detail: @tr("Navette is not on any other device yet");
             icon: @image-url("images/add.svg");
-            clicked => { Model.screen = Screen.create; }
+            clicked => { Model.screen = Screen.way; }
         }
         Separator { }
         LinkRow {
@@ -32,6 +32,42 @@ export component WelcomeScreen inherits Page {
             icon: @image-url("images/recent.svg");
             clicked => { Model.screen = Screen.recover; }
         }
+    }
+}
+
+export component WayScreen inherits Page {
+    title: @tr("How do your devices meet?");
+    Frame {
+        LinkRow {
+            text: @tr("Over the Internet");
+            detail: @tr("Works everywhere. You set up a free relay, once.");
+            icon: @image-url("images/shuttle.svg");
+            clicked => { Model.screen = Screen.create; }
+        }
+        Separator { }
+        LinkRow {
+            text: @tr("On the local network only");
+            detail: @tr("Same Wi-Fi or connection sharing. Nothing to set up.");
+            icon: @image-url("images/device.svg");
+            clicked => { Model.screen = Screen.create-local; }
+        }
+    }
+    Soft { text: @tr("Over the Internet, your devices still talk directly when they are on the same network."); }
+}
+
+export component CreateLocalScreen inherits Page {
+    title: @tr("On the local network only");
+    Soft { text: @tr("Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back."); }
+    name := Field {
+        label: @tr("Name of this device");
+        text: Model.own-name;
+    }
+    Soft { text: @tr("Windows may ask whether Navette can use your network: allow it on private networks."); }
+    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+    MainButton {
+        text: @tr("Start");
+        is-enabled: name.text != "" && !Model.is-busy;
+        clicked => { Model.create-local(name.text); }
     }
 }
 

@@ -1,8 +1,8 @@
 //! What the engine sends to the other devices.
 
 use super::{
-    Clock, Content, Description, DeviceId, Engine, Error, Event, File, HOUR, ItemPacket, MAX_CONTENT_LEN,
-    MAX_RECIPIENTS, Outbox, Outcome, Packet, Result, Sent, Source, packets, to_u64,
+    Clock, Content, Description, DeviceId, Engine, Error, Event, File, HOUR, ItemPacket, Kind, MAX_CONTENT_LEN,
+    MAX_LOCAL_LEN, MAX_RECIPIENTS, Outbox, Outcome, Packet, Result, SHORT_LIFETIME, Sent, Source, packets, to_u64,
 };
 
 impl Engine {
@@ -60,7 +60,11 @@ impl Engine {
             Source::Bytes(bytes) => to_u64(bytes.len()),
             Source::File(path) => std::fs::metadata(path)?.len(),
         };
-        if length > MAX_CONTENT_LEN {
+        let answering = self.answering(clock);
+        // The relay does not take more, but a file can go directly.
+        let is_direct = !is_clipboard && matches!(description.kind, Kind::File { .. });
+        let is_direct = is_direct && recipients.iter().all(|device| answering.contains(device));
+        if length > if is_direct { MAX_LOCAL_LEN } else { MAX_CONTENT_LEN } {
             return Err(navette_core::Error::TooLarge.into());
         }
         let (keys, unreachable) = self.membership.recipients(recipients, clock.wall);
@@ -134,6 +138,10 @@ impl Engine {
         clock: Clock,
     ) -> Result<()> {
         let bytes = packet.encode()?;
+        // What only matters to connected devices is not kept for the others.
+        let is_passing = lifetime <= SHORT_LIFETIME && self.session.is_none();
+        let recipients: Vec<_> =
+            recipients.iter().copied().filter(|device| !is_passing || self.links.contains_key(device)).collect();
         for recipients in recipients.chunks(MAX_RECIPIENTS) {
             let id = Outbox::new_id()?;
             self.outbox.add(id, recipients.to_vec(), Content::Small(bytes.clone()), lifetime, clock);
@@ -147,14 +155,22 @@ impl Engine {
         if !expired.is_empty() {
             self.outbox.save(self.membership.storage())?;
         }
-        for (item, was_stored) in expired {
+        let is_local_only = self.is_local_only();
+        for (item, was_stored, is_clipboard) in expired {
+            // Without a relay, it is normal that a device which is away misses a copy.
+            if is_local_only && is_clipboard {
+                continue;
+            }
             self.event(if was_stored { Event::Expired(item) } else { Event::Failed(item) });
+        }
+        for item in self.outbox.forget_removed(self.membership.book().state()) {
+            self.event(Event::Failed(item));
         }
         // Before that, the relay may not allow the recipients yet, and the book of this device may be old.
         if self.session.as_ref().is_none_or(|session| session.synchronisations == 0) {
             return Ok(());
         }
-        let (frames, failed) = self.outbox.next(self.membership.book().state(), clock);
+        let (frames, failed) = self.outbox.next(&self.answering(clock), clock);
         // What is in flight must be sent, even if the storage fails.
         let saved =
             if frames.is_empty() && failed.is_empty() { Ok(()) } else { self.outbox.save(self.membership.storage()) };

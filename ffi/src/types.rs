@@ -26,6 +26,7 @@ pub enum DeviceKind {
 #[uniffi::remote(Error)]
 pub enum Failure {
     Unreachable,
+    NoLocalNetwork,
     NotARelay,
     InvalidAddress,
     NoSetupCode,

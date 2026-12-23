@@ -10,6 +10,7 @@ use navette_core::book::{Book, State};
 use navette_core::cbor::{Reader, Writer};
 use navette_core::id::{DeviceId, ItemId};
 use navette_core::item::SealedItem;
+use navette_core::padding::RELAY_MAX_PADDED_LEN;
 use navette_core::relay_frame::{self, PART_LEN, PacketStart, Refusal};
 use navette_core::rng;
 use std::collections::BTreeSet;
@@ -59,8 +60,10 @@ pub(super) struct Packet {
     /// The name of the file that holds its chunks.
     body: PacketId,
     recipients: Vec<DeviceId>,
-    /// Those that the relay did not take it for yet.
+    /// Those that did not take it yet, and that the relay did not take it for.
     pending: Vec<DeviceId>,
+    /// Those that the relay was last asked to take it for.
+    asked: Vec<DeviceId>,
     /// Those that it said it would not take this packet for. It says it once, at the first part.
     skipped: Vec<DeviceId>,
     /// How many times the relay could not take it.
@@ -72,7 +75,23 @@ pub(super) struct Packet {
     progress: Progress,
 }
 
+/// What goes first on a direct connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Rank {
+    Small,
+    Copy,
+    File,
+}
+
 impl Packet {
+    fn rank(&self) -> Rank {
+        match self.content {
+            Content::Small(_) => Rank::Small,
+            Content::Item { is_clipboard: true, .. } => Rank::Copy,
+            Content::Item { .. } => Rank::File,
+        }
+    }
+
     fn age(&self, clock: Clock) -> u64 {
         match self.created {
             (_, Some(steady)) => clock.steady.saturating_sub(steady),
@@ -197,6 +216,7 @@ impl Outbox {
             body: id,
             recipients,
             pending,
+            asked: Vec::new(),
             skipped: Vec::new(),
             refusals: 0,
             created,
@@ -244,7 +264,6 @@ impl Outbox {
 
     /// The connection is lost: what was in flight starts again at the next one.
     pub(super) fn disconnected(&mut self) {
-        self.packets.retain(Packet::is_kept);
         for packet in &mut self.packets {
             if packet.progress != Progress::Stored {
                 packet.progress = Progress::Waiting;
@@ -252,21 +271,48 @@ impl Outbox {
         }
     }
 
-    /// Forgets the packets that are too old. Returns the items that did not reach every device in time, and whether the
-    /// relay had them.
-    pub(super) fn expire(&mut self, clock: Clock) -> Vec<(ItemId, bool)> {
+    /// Forgets the packets that are made again at each connection, unless one of these devices waits for it.
+    pub(super) fn forget_passing(&mut self, linked: &BTreeSet<DeviceId>) {
+        self.packets.retain(|packet| packet.is_kept() || packet.pending.iter().any(|device| linked.contains(device)));
+    }
+
+    /// Forgets the devices that were removed. Returns the items that nobody receives anymore.
+    pub(super) fn forget_removed(&mut self, state: &State) -> Vec<ItemId> {
+        let mut failed = Vec::new();
+        let mut position = 0;
+        while let Some(packet) = self.packets.get_mut(position) {
+            let before = packet.pending.len();
+            packet.pending.retain(|device| !state.is_removed(*device));
+            // What is in flight ends with the answer of the relay.
+            if packet.pending.len() == before || !packet.pending.is_empty() || packet.progress == Progress::InFlight {
+                position += 1;
+            } else if packet.item().is_some() && packet.recipients.iter().any(|device| !state.is_removed(*device)) {
+                packet.progress = Progress::Stored;
+                position += 1;
+            } else {
+                failed.extend(self.remove(position).and_then(|packet| Some(packet.item()?.item_id())));
+            }
+        }
+        failed
+    }
+
+    /// Forgets the packets that are too old. Returns the items that did not reach every device in time, whether the
+    /// relay had them, and whether they were copies.
+    pub(super) fn expire(&mut self, clock: Clock) -> Vec<(ItemId, bool, bool)> {
         let mut expired = Vec::new();
         while let Some(position) = self.packets.iter().position(|packet| packet.age(clock) >= packet.lifetime) {
             let packet = self.remove(position);
-            expired.extend(
-                packet.and_then(|packet| Some((packet.item()?.item_id(), packet.progress == Progress::Stored))),
-            );
+            expired.extend(packet.and_then(|packet| {
+                let is_clipboard = matches!(packet.content, Content::Item { is_clipboard: true, .. });
+                Some((packet.item()?.item_id(), packet.progress == Progress::Stored, is_clipboard))
+            }));
         }
         expired
     }
 
-    /// The frames to send now, and the items given up because they cannot be read.
-    pub(super) fn next(&mut self, state: &State, clock: Clock) -> (Vec<Vec<u8>>, Vec<ItemId>) {
+    /// The frames to send now, and the items given up because they cannot be read. The devices in `linked` do not need
+    /// the relay.
+    pub(super) fn next(&mut self, linked: &BTreeSet<DeviceId>, clock: Clock) -> (Vec<Vec<u8>>, Vec<ItemId>) {
         let mut frames: Vec<Vec<u8>> = self.withdrawn.drain(..).map(relay_frame::withdraw).collect();
         let mut failed = Vec::new();
         let mut in_flight = self.packets.iter().filter(|packet| packet.progress == Progress::InFlight).count();
@@ -278,15 +324,9 @@ impl Outbox {
                 Progress::InFlight | Progress::Stored => false,
             };
             if is_ready && in_flight < MAX_IN_FLIGHT {
-                // The relay may still allow a device that was just removed.
-                packet.pending.retain(|device| !state.is_removed(*device));
-                if packet.pending.is_empty() && packet.pending.len() < packet.recipients.len() {
-                    if packet.recipients.iter().any(|device| !state.is_removed(*device)) {
-                        packet.progress = Progress::Stored;
-                        position += 1;
-                    } else {
-                        failed.extend(self.remove(position).and_then(|packet| Some(packet.item()?.item_id())));
-                    }
+                packet.asked = packet.pending.iter().copied().filter(|device| !linked.contains(device)).collect();
+                if packet.asked.is_empty() || packet.length() > RELAY_MAX_PADDED_LEN {
+                    position += 1;
                     continue;
                 }
                 let Some(packet) = self.packets.get(position) else { break };
@@ -305,18 +345,21 @@ impl Outbox {
         (frames, failed)
     }
 
-    fn part(&self, packet: &Packet, index: u64, clock: Clock) -> Result<Vec<u8>> {
-        let start = index.saturating_mul(to_u64(PART_LEN));
-        let bytes = match &packet.content {
-            Content::Item { packet: item, .. } => item.read(&self.body(packet.body), start, PART_LEN)?,
+    fn piece(&self, packet: &Packet, start: u64, length: usize) -> Result<Vec<u8>> {
+        match &packet.content {
+            Content::Item { packet: item, .. } => item.read(&self.body(packet.body), start, length),
             Content::Small(bytes) => {
                 let start = usize::try_from(start).map_err(|_| Error::Damaged)?;
-                bytes.iter().skip(start).take(PART_LEN).copied().collect()
+                Ok(bytes.iter().skip(start).take(length).copied().collect())
             }
-        };
+        }
+    }
+
+    fn part(&self, packet: &Packet, index: u64, clock: Clock) -> Result<Vec<u8>> {
+        let bytes = self.piece(packet, index.saturating_mul(to_u64(PART_LEN)), PART_LEN)?;
         let age = packet.age(clock);
         let start =
-            PacketStart { recipients: &packet.pending, age, lifetime: packet.lifetime.saturating_sub(age).max(1) };
+            PacketStart { recipients: &packet.asked, age, lifetime: packet.lifetime.saturating_sub(age).max(1) };
         Ok(relay_frame::part(packet.id, index, packet.part_count(), &bytes, start))
     }
 
@@ -332,23 +375,100 @@ impl Outbox {
                 Err(_) => self.give_up(position),
             };
         }
+        let is_item = packet.item().is_some();
+        let Some(packet) = self.packets.get_mut(position) else { return Outcome::Nothing };
+        let skipped = std::mem::take(&mut packet.skipped);
+        let asked = std::mem::take(&mut packet.asked);
+        packet.pending.retain(|device| !asked.contains(device) || (is_item && skipped.contains(device)));
+        if !packet.pending.is_empty()
+            && let Ok(id) = Self::new_id()
+        {
+            packet.id = id;
+            if packet.pending.iter().any(|device| skipped.contains(device)) {
+                // They were not allowed yet, or too much is waiting for them: it is sent again, to them only.
+                packet.try_later(clock);
+            } else {
+                // The others are connected directly.
+                packet.progress = Progress::Waiting;
+            }
+            return Outcome::Nothing;
+        }
+        self.arrived(position)
+    }
+
+    /// Nobody waits for the packet anymore.
+    fn arrived(&mut self, position: usize) -> Outcome {
+        let Some(packet) = self.packets.get_mut(position) else { return Outcome::Nothing };
         let Some(item) = packet.item().map(SealedItem::item_id) else {
             self.remove(position);
             return Outcome::Nothing;
         };
-        let Some(packet) = self.packets.get_mut(position) else { return Outcome::Nothing };
-        let skipped = std::mem::take(&mut packet.skipped);
-        packet.pending.retain(|device| skipped.contains(device));
-        if !packet.pending.is_empty()
-            && let Ok(id) = Self::new_id()
-        {
-            // They were not allowed yet, or too much is waiting for them: the same item is sent again, to them only.
-            packet.id = id;
-            packet.try_later(clock);
-            return Outcome::Nothing;
-        }
         packet.progress = Progress::Stored;
         Outcome::Stored(item)
+    }
+
+    /// On a direct connection, a packet has the name of its file, which never changes.
+    fn find(&self, body: PacketId) -> Option<(usize, &Packet)> {
+        self.packets.iter().enumerate().find(|(_, packet)| packet.body == body)
+    }
+
+    /// Whether this device still waits for the packet.
+    pub(super) fn is_for(&self, body: PacketId, device: DeviceId) -> bool {
+        self.find(body).is_some_and(|(_, packet)| packet.pending.contains(&device))
+    }
+
+    /// The packet to send now on a direct connection: the first small one, then the shortest item, copies first.
+    /// `position` says how much of it was sent.
+    pub(super) fn next_for(
+        &self,
+        device: DeviceId,
+        is_wanted: impl Fn(PacketId) -> bool,
+        position: impl Fn(PacketId) -> u64,
+    ) -> Option<(PacketId, Rank)> {
+        let is_leaving = |packet: &&Packet| {
+            // The relay is about to have the whole file: sending it twice would be a waste.
+            let is_taken = packet.rank() == Rank::File && packet.progress == Progress::InFlight;
+            packet.pending.contains(&device)
+                && is_wanted(packet.body)
+                && !(is_taken && packet.asked.contains(&device) && position(packet.body) == 0)
+        };
+        let left = |packet: &Packet| match packet.rank() {
+            Rank::Small => 0,
+            Rank::Copy | Rank::File => packet.length().saturating_sub(position(packet.body)),
+        };
+        let packets = self.packets.iter().filter(is_leaving);
+        packets.min_by_key(|packet| (packet.rank(), left(packet))).map(|packet| (packet.body, packet.rank()))
+    }
+
+    /// The age of a packet, and its length.
+    pub(super) fn describe(&self, body: PacketId, clock: Clock) -> Option<(u64, u64)> {
+        self.find(body).map(|(_, packet)| (packet.age(clock), packet.length()))
+    }
+
+    /// Reads a piece of a packet, and tells whether it is the last one.
+    pub(super) fn read(&self, body: PacketId, start: u64, length: usize) -> Result<(Vec<u8>, bool)> {
+        let (_, packet) = self.find(body).ok_or(Error::Damaged)?;
+        let bytes = self.piece(packet, start, length)?;
+        let end = start.saturating_add(to_u64(bytes.len()));
+        if bytes.is_empty() { Err(Error::Damaged) } else { Ok((bytes, end >= packet.length())) }
+    }
+
+    /// Gives up a packet that cannot be read.
+    pub(super) fn fail(&mut self, body: PacketId) -> Outcome {
+        self.find(body).map(|(position, _)| position).map_or(Outcome::Nothing, |position| self.give_up(position))
+    }
+
+    /// A device connected directly has the packet.
+    pub(super) fn taken(&mut self, body: PacketId, device: DeviceId) -> Outcome {
+        let Some((position, _)) = self.find(body) else { return Outcome::Nothing };
+        let Some(packet) = self.packets.get_mut(position) else { return Outcome::Nothing };
+        packet.pending.retain(|other| *other != device);
+        // What is in flight ends with the answer of the relay.
+        if packet.pending.is_empty() && packet.progress != Progress::InFlight {
+            self.arrived(position)
+        } else {
+            Outcome::Nothing
+        }
     }
 
     /// The chunks of an item that the relay has are not needed anymore, but its confirmations are still expected. To be
@@ -389,11 +509,12 @@ impl Outbox {
     pub(super) fn confirm(&mut self, ack: &Ack, book: &Book) -> bool {
         let is_acked = |packet: &Packet| packet.item().is_some_and(|item| ack.verify(book, item).is_ok());
         let Some(position) = self.packets.iter().position(is_acked) else { return false };
-        let Some(Packet { content: Content::Item { confirmed, .. }, recipients, progress, .. }) =
+        let Some(Packet { content: Content::Item { confirmed, .. }, recipients, pending, progress, .. }) =
             self.packets.get_mut(position)
         else {
             return false;
         };
+        pending.retain(|device| *device != ack.recipient());
         let is_new = confirmed.insert(ack.recipient());
         if recipients.iter().all(|recipient| confirmed.contains(recipient)) {
             let was_stored = *progress == Progress::Stored;
@@ -468,7 +589,19 @@ fn read_packet(reader: &mut Reader<'_>) -> Result<Packet> {
             Content::Item { packet, is_clipboard: kind == 1, confirmed: devices(reader)?.into_iter().collect() }
         }
     };
-    Ok(Packet { id, body, recipients, pending, skipped, refusals: 0, created, lifetime, content, progress })
+    Ok(Packet {
+        id,
+        body,
+        recipients,
+        pending,
+        asked: Vec::new(),
+        skipped,
+        refusals: 0,
+        created,
+        lifetime,
+        content,
+        progress,
+    })
 }
 
 pub(super) fn to_u64(length: usize) -> u64 {

@@ -8,6 +8,7 @@
 pub mod app;
 pub mod engine;
 mod error;
+mod lan;
 pub mod membership;
 pub mod packets;
 pub mod relay;

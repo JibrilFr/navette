@@ -30,6 +30,7 @@ use qrcodegen::{QrCode, QrCodeEcc};
 pub use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject as _;
 use state::Seen;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc as channel};
 use std::time::Duration;
@@ -104,6 +105,8 @@ pub struct Config {
     pub platform: Arc<dyn Platform>,
     /// How long the connection can stay silent before it is checked.
     pub keep_alive: Duration,
+    /// Whether the local network can be used: see [`App::use_local_network`].
+    pub local_network: bool,
     /// The certificate of a relay that runs on this computer, for the tests.
     pub extra_certificates: Vec<CertificateDer<'static>>,
 }
@@ -143,6 +146,7 @@ struct Shared {
     history: History,
     /// The digest of the last thing put on the clipboard: the platform says that it was copied.
     placed: Option<[u8; 32]>,
+    uses_local_network: bool,
     draft: Option<Draft>,
     recovering: Option<Recovering>,
     pairing: Option<JoinHandle<()>>,
@@ -190,6 +194,7 @@ impl App {
             seen: Seen::load(&storage),
             history: History::load(&storage, now),
             placed: None,
+            uses_local_network: config.local_network,
             draft: None,
             recovering: None,
             pairing: None,
@@ -213,6 +218,35 @@ impl App {
         if let Some(running) = &self.inner.shared().running {
             let _ = running.commands.send(Command::CheckConnection);
         }
+    }
+
+    /// Talks directly to the devices of the same local network, or stops: the system may not allow it yet.
+    pub fn use_local_network(&self, is_used: bool) {
+        let mut shared = self.inner.shared();
+        shared.uses_local_network = is_used;
+        if let Some(running) = &shared.running {
+            let _ = running.commands.send(Command::LocalNetwork(is_used));
+        }
+    }
+
+    /// The address where another device can call this one, if they do not find each other: see [`Self::call`].
+    #[must_use]
+    pub fn local_port(&self) -> Option<u16> {
+        let (sender, receiver) = oneshot::channel();
+        let commands = self.inner.shared().running.as_ref()?.commands.clone();
+        commands.send(Command::LocalPort(sender)).ok()?;
+        receiver.blocking_recv().ok().flatten()
+    }
+
+    /// Calls the device of the network that is at this address, when the local network hides the devices from each
+    /// other.
+    ///
+    /// # Errors
+    /// If this device has no network.
+    pub fn call(&self, address: SocketAddr) -> Result<()> {
+        let shared = self.inner.shared();
+        let running = shared.running.as_ref().ok_or(Failure::NoNetwork)?;
+        running.commands.send(Command::Call(address)).map_err(|_| Failure::NoNetwork)
     }
 
     /// Changes the name of a device, for every device.
@@ -316,7 +350,10 @@ impl Inner {
         }
         let (connector, keep_alive) = (self.connector.clone(), self.config.keep_alive);
         let task = tokio::spawn(synchronise(engine, connector, host, keep_alive, receiver));
-        self.shared().running = Some(Running { commands, task });
+        let mut shared = self.shared();
+        let _ = commands.send(Command::LocalNetwork(shared.uses_local_network));
+        shared.running = Some(Running { commands, task });
+        drop(shared);
         self.config.platform.changed();
         Ok(())
     }

@@ -273,6 +273,7 @@ impl From<Failure> for Problem {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::Unreachable => Self::Unreachable,
+            Failure::NoLocalNetwork => Self::NoLocalNetwork,
             Failure::NotARelay => Self::NotARelay,
             Failure::InvalidAddress => Self::InvalidAddress,
             Failure::NoSetupCode => Self::NoSetupCode,

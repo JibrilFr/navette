@@ -133,6 +133,9 @@ pub enum Failure {
     /// There is no Internet connection, or no relay at this address.
     #[error("the relay cannot be reached")]
     Unreachable,
+    /// The other device cannot be reached on the local network, or this device is not on one.
+    #[error("the other device cannot be reached on the local network")]
+    NoLocalNetwork,
     /// The address is that of something else.
     #[error("this is not a relay")]
     NotARelay,

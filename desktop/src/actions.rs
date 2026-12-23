@@ -54,6 +54,7 @@ fn connect_start(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>)
     on!(model, session, on_create, |session, relay, code, name| {
         session.create(relay.into(), code.into(), name.into());
     });
+    on!(model, session, on_create_local, |session, name| session.create_local(name.into()));
     on!(model, session, on_words_kept, |session| session.words_kept());
     let (weak, copier) = (window.as_weak(), Arc::clone(session));
     model.on_copy_recovery(move || {

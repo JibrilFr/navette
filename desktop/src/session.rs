@@ -121,6 +121,7 @@ impl Session {
                 secrets,
                 platform: Arc::new(Desktop { started: Instant::now(), events }),
                 keep_alive: KEEP_ALIVE,
+                local_network: true,
                 extra_certificates: test_certificate(),
             };
             let Ok(app) = App::open(config) else {
@@ -484,6 +485,11 @@ impl Session {
             session.show_words(&words);
             Ok(())
         });
+    }
+
+    /// Creates a network that only works on the local network.
+    pub(crate) fn create_local(self: &Arc<Self>, name: String) {
+        self.run(move |session| Ok(session.app()?.create_local(&name, integration::device_kind())?));
     }
 
     fn show_words(&self, words: &str) {

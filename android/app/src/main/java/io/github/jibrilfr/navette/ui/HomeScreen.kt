@@ -131,11 +131,11 @@ private fun headline(network: Network): String {
     val connected = others.filter(Device::isConnected)
     return when {
         others.isEmpty() -> stringResource(R.string.headline_alone)
+        connected.size == 1 -> stringResource(R.string.headline_connected_to, connected.first().shownName())
+        connected.isNotEmpty() -> pluralStringResource(R.plurals.connected_to, connected.size, connected.size)
         network.link == LinkState.Connecting -> stringResource(R.string.connecting)
         network.link is LinkState.Waiting -> stringResource(R.string.headline_offline)
-        connected.isEmpty() -> stringResource(R.string.headline_nobody)
-        connected.size == 1 -> stringResource(R.string.headline_connected_to, connected.first().shownName())
-        else -> pluralStringResource(R.plurals.connected_to, connected.size, connected.size)
+        else -> stringResource(R.string.headline_nobody)
     }
 }
 
