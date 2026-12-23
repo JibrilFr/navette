@@ -186,15 +186,20 @@ impl SealedItem {
     /// If the bytes are malformed, or made by an unknown version or suite.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes);
+        let item = Self::read(&mut reader)?;
+        reader.finish()?;
+        Ok(item)
+    }
+
+    pub(crate) fn read(reader: &mut Reader<'_>) -> Result<Self> {
         let mut map = reader.map()?;
         reader.key(&mut map, 1)?;
-        let header = Header::decode(&mut reader)?;
+        let header = Header::decode(reader)?;
         reader.key(&mut map, 2)?;
-        let envelopes = decode_envelopes(&mut reader)?;
+        let envelopes = decode_envelopes(reader)?;
         reader.key(&mut map, 3)?;
         let signature = reader.fixed()?;
         reader.end(&map)?;
-        reader.finish()?;
         Ok(Self { header, envelopes, signature })
     }
 

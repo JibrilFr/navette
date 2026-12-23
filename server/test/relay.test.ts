@@ -379,7 +379,7 @@ describe("the stored book", () => {
       [id, Uint8Array.of(3)],
       [id, Uint8Array.of(2)],
     ]);
-    expect(stored.get(2)).toBe(true);
+    expect(stored.get(2)).toBe(1);
   });
 
   it("is sent in several frames when it is large", async () => {
@@ -394,7 +394,7 @@ describe("the stored book", () => {
     for (let isLast = false; !isLast; ) {
       const body = await a.next(35);
       received += (body.get(1) as Value[]).length;
-      isLast = body.get(2) as boolean;
+      isLast = body.get(2) === 1;
     }
     expect(received).toBe(30);
   });

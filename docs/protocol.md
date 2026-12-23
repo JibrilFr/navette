@@ -775,7 +775,7 @@ The relay also keeps, for any device that connects later:
 device → relay : [30, {1: [* [entry_id, bstr]]}]   ; store sealed or unencrypted book entries, at most 80 KiB each
 relay  → device: [34, {1: uint}]                   ; how many were stored, from the first one: fewer if it is full (§14)
 device → relay : [31, {}]                          ; fetch every entry
-relay  → device: [35, {1: [* [entry_id, bstr]], 2: bool}]   ; in as many frames as needed; true with the last one
+relay  → device: [35, {1: [* [entry_id, bstr]], 2: uint}]   ; in as many frames as needed; 1 with the last one, otherwise 0
 device → relay : [32, {1: [* bstr]}]               ; my receive key announcements, at most 9, instead of the last ones
 device → relay : [33, {}]
 relay  → device: [36, {1: [* [device_id, bstr]]}]  ; enc([* bstr]) of each device
@@ -1028,7 +1028,7 @@ The app uses `wss://<relay>/v1/recover`, which needs no other authentication tha
 relay  → device : [1, {1: relay_nonce (bstr .size 32), 2: current order sequence, 3: recovery generation,
                        4: network_id}]
 device → relay  : [111, {1: Sign(RCK, "relay-recover-read", enc([relay_id, relay_nonce, network_id]))}]
-relay  → device : [112, {1: [* [entry_id, bstr]], 2: bool}]   ; every stored entry, in several frames as in §8.5
+relay  → device : [112, {1: [* [entry_id, bstr]], 2: uint}]   ; every stored entry, in several frames as in §8.5
 device → relay  : [110, {1: uint (generation), 2: RCK public key of that generation,
                          3: [* [device_id, IK public key]],
                          4: [* [entry_id, bstr]],       ; the whole book, reset included (§8.5)

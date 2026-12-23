@@ -396,7 +396,7 @@ export class Relay extends DurableObject<Env> {
           type,
           new Map<number, Value>([
             [1, batch],
-            [2, isLast],
+            [2, isLast ? 1 : 0],
           ]),
         ),
       );
