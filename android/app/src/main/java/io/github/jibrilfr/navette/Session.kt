@@ -112,7 +112,7 @@ class Session(
         scope.launch { Clipboard.eraseOneTime(app) }
         scope.launch(Dispatchers.IO) {
             val core = core.await()
-            for (change in changes) refresh(core)
+            for (change in changes) attempt { refresh(core) }
         }
         scope.launch {
             LocalNetwork
@@ -205,10 +205,11 @@ class Session(
         mutableTurns.update { it + 1 }
         val network = state.network
         if (network == before) return
-        SyncService.update(app, network)
-        SendTile.refresh(app)
+        attempt { SyncService.update(app, network) }
+        attempt { SendTile.refresh(app) }
         val devices = network?.devices.orEmpty()
-        if (devices.map(::target) != before?.devices.orEmpty().map(::target)) ShareTargets.update(app, devices)
+        if (devices.map(::target) == before?.devices.orEmpty().map(::target)) return
+        attempt { ShareTargets.update(app, devices) }
     }
 
     private fun watchNetwork() {
@@ -290,6 +291,11 @@ fun Session.nameOf(device: String) = devices().find { it.id == device }?.name.or
 
 fun Session.closePairing() {
     scope.launch { ask(Navette::closePairing) }
+}
+
+/** What Android refuses at times must not stop the rest: the screens would not be told anything anymore. */
+internal fun attempt(action: () -> Unit) {
+    runCatching(action).onFailure { Log.e("Navette", "refused: ${it::class.simpleName}") }
 }
 
 /** What is kept outside of the core: files that other apps read or write, and what was said of the exchanges. */
