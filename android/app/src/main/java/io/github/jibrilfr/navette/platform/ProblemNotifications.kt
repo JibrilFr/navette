@@ -20,13 +20,16 @@ object ProblemNotifications {
     private const val NOT_SENT_ID = 5
     private const val NOT_SAVED_ID = 6
 
-    /** Something that was sent will not arrive. What it was is only unknown if the person already forgot it. */
+    /**
+     * Something that was sent will not arrive. Without an [exchange], it is always the answer of the person to a
+     * notification, which is not in the exchanges.
+     */
     fun notDelivered(
         context: Context,
         exchange: Exchange?,
     ) {
         val resources = context.resources
-        val notification = problem(context, resources.read(lostTitle(exchange?.delivery)))
+        val notification = problem(context, resources.read(lostTitle(exchange)))
         if (exchange != null) {
             val what = resources.nameOf(exchange.kind)
             val delivery = exchange.delivery
@@ -84,12 +87,15 @@ object ProblemNotifications {
         .setAutoCancel(true)
 }
 
-/** Some devices may still get it: then the title does not name those that will not. */
-internal fun lostTitle(delivery: Delivery?): Sentence =
-    when (delivery) {
-        is Delivery.Missed, is Delivery.Refused -> delivery.sentence()
-        else -> null
-    } ?: Sentence.Plain(R.string.not_delivered)
+/**
+ * What did not arrive, and for whom. Only an answer to a notification has no exchange. If some devices may still get
+ * it, the title does not name the others.
+ */
+internal fun lostTitle(exchange: Exchange?): Sentence {
+    if (exchange == null) return Sentence.Plain(R.string.answer_not_sent)
+    val isKnown = exchange.delivery is Delivery.Missed || exchange.delivery is Delivery.Refused
+    return exchange.delivery.sentence().takeIf { isKnown } ?: Sentence.Plain(R.string.not_delivered)
+}
 
 /** What something is, without its content. */
 internal fun Resources.nameOf(kind: ExchangeKind): String =

@@ -218,7 +218,7 @@
         <item quantity="one">%1$s did not get it</item>
         <item quantity="other">%1$s did not get it</item>
     </plurals>
-    <string name="delivery_refused">%1$s did not want it</string>
+    <string name="delivery_refused">Refused by %1$s</string>
     <string name="delivery_cancelled">Cancelled</string>
     <string name="send_again">Send again</string>
     <string name="choose_again">Choose the file again to send it</string>
@@ -317,4 +317,5 @@
         <item>Puzzle</item>
         <item>Anchor</item>
     </string-array>
+    <string name="answer_not_sent">Your answer did not arrive</string>
 </resources>
