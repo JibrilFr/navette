@@ -1,4 +1,4 @@
-//! The BIP-39 word lists (`docs/protocol.md` §9.4 and §12.1), copied unchanged from
+//! The BIP-39 word lists (`docs/protocol.md` §12.1), copied unchanged from
 //! <https://github.com/bitcoin/bips/tree/master/bip-0039>.
 
 use crate::{Error, Result};

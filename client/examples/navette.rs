@@ -13,14 +13,15 @@
 
 use navette_client::engine::{Clock, Engine, Event, Source};
 use navette_client::membership::{Membership, device_keys};
-use navette_client::relay::{Command, Connector, Host, Link, Place, invite, join, set_up, synchronise};
+use navette_client::relay::{Command, Connector, Host, Link, Place, join, set_up, synchronise, wait};
 use navette_client::storage::{SecretStore, Storage};
 use navette_client::{Error, Result};
 use navette_core::book::{Book, Operation, Relay, Signer};
 use navette_core::content::{Description, Kind};
 use navette_core::device::DeviceKind;
+use navette_core::icons::{CheckIcons, ICONS};
 use navette_core::id::DeviceId;
-use navette_core::invitation::{Invitation, Rendezvous};
+use navette_core::invitation::{INVITATION_LIFETIME_MS, Invitation, Rendezvous};
 use navette_core::pairing::Inviter;
 use navette_core::recovery::RecoveryWords;
 use navette_core::relay_url::RelayUrl;
@@ -123,10 +124,11 @@ async fn join_network(connector: &Connector, directory: &Path, invitation: &str,
     let state = storage(directory)?;
     let keys = device_keys(&state)?;
     let record = keys.record(DeviceKind::Desktop, name)?;
-    let joining = join(connector, Invitation::from_text(invitation)?, &keys, &record).await?;
-    println!("words: {}\nwaiting for the other device to accept", joining.words().join(" "));
-    let joined = joining.finish().await?;
+    let joining = join(connector, Invitation::from_link(invitation)?, None, &keys, &record).await?;
+    println!("icons: {}\nwaiting for the other device to accept", names(joining.icons()));
+    let (joined, arrival) = joining.finish().await?;
     Membership::join(state, joined.book, joined.secrets, now())?;
+    arrival.confirm().await?;
     println!("joined");
     Ok(())
 }
@@ -145,7 +147,11 @@ async fn run<T: Send + 'static>(
 
 type Input = tokio::io::Lines<BufReader<tokio::io::Stdin>>;
 
-/// Shows an invitation, and adds the device if the person accepts the words.
+fn names(icons: CheckIcons) -> String {
+    icons.iter().filter_map(|icon| ICONS.get(usize::from(*icon)).copied()).collect::<Vec<_>>().join(" ")
+}
+
+/// Shows an invitation, and adds the device if the person accepts the icons.
 async fn invite_device(
     connector: &Connector,
     directory: &Path,
@@ -156,12 +162,13 @@ async fn invite_device(
     let relay = run(commands, |engine, _| engine.relay().cloned()).await.flatten();
     let relay = relay.ok_or(navette_core::Error::NotAllowed)?;
     let rendezvous = Rendezvous::Relay(relay.clone());
-    let invitation = Invitation::new(&mut system_rng()?, keys.device_id(), rendezvous, Language::English, now());
-    let text = invitation.to_text();
+    let invitation = Invitation::new(&mut system_rng()?, keys.device_id(), rendezvous);
+    let text = invitation.to_link()?;
     let show = || println!("invitation: {}", *text);
-    let invited = invite(connector, Place::Relay(relay), Inviter::new(invitation), &keys, now, show).await?;
-    let (ready, welcoming) = invited.split();
-    println!("words: {}\naccept? (yes or no)", ready.words().join(" "));
+    let inviter = Inviter::new(invitation, now() + INVITATION_LIFETIME_MS);
+    let caller = wait(connector, Place::Relay(relay), inviter, now(), show).await?;
+    let (ready, welcoming) = caller.greet(&keys, now).await?.split();
+    println!("icons: {}\naccept? (yes or no)", names(ready.icons()));
     if input.next_line().await?.is_none_or(|answer| answer.trim() != "yes") {
         println!("refused");
         return Ok(());
@@ -169,7 +176,8 @@ async fn invite_device(
     let Some(messages) = run(commands, move |engine, clock| engine.add_device(ready, clock)).await else {
         return Ok(());
     };
-    welcoming.finish(messages?).await?;
+    let (end, messages) = messages?;
+    welcoming.finish(end, messages).await?;
     println!("added");
     Ok(())
 }

@@ -1,21 +1,27 @@
-//! The invitation shown as a QR code to pair a new device (`docs/protocol.md` §9.1).
+//! The invitation to pair a new device, shown as a QR code or as a short code to type (`docs/protocol.md` §9.1).
 
 use crate::cbor::{Reader, Writer};
+use crate::hash::label;
 use crate::id::DeviceId;
 use crate::relay_url::RelayUrl;
-use crate::words::Language;
 use crate::{Error, PROTOCOL_VERSION, Result, hash, rng};
 use rand_core::CryptoRng;
 use std::fmt;
 use zeroize::Zeroizing;
 
-/// How long an invitation is valid.
+/// How long a QR code is valid.
 pub const INVITATION_LIFETIME_MS: u64 = 90_000;
+/// How long a short code is valid: typing it takes longer.
+pub const CODE_LIFETIME_MS: u64 = 600_000;
 
-const PREFIX: &str = "navette:1:";
+const PREFIX: &str = "navette://pair/";
 /// More addresses than any computer has.
 const MAX_ADDRESSES: usize = 16;
 const MAX_ADDRESS_LEN: usize = 64;
+
+/// Without the letters that look like a digit, and without U.
+const CODE_LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const CODE_LEN: usize = 8;
 
 /// Where the two devices meet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,95 +37,134 @@ pub enum Rendezvous {
     },
 }
 
-/// What the QR code says. Whoever sees it could try to pair: this is why the check words are compared.
+/// What a device shows to add another one. Whoever sees it could try to pair: this is why the icons are compared.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Invitation {
     pub(crate) psk: Zeroizing<[u8; 16]>,
-    inviter: DeviceId,
-    expires_at: u64,
-    rendezvous: Rendezvous,
-    language: Language,
+    /// Only a QR code has room for it.
+    scanned: Option<(DeviceId, Rendezvous)>,
 }
 
 impl fmt::Debug for Invitation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Invitation({:?}, {:?}, <redacted>)", self.inviter, self.rendezvous)
+        write!(f, "Invitation({:?}, <redacted>)", self.scanned)
     }
 }
 
 impl Invitation {
-    /// Creates an invitation, valid from now. `language` is that of the check words, on both devices.
-    pub fn new(
-        rng: &mut impl CryptoRng,
-        inviter: DeviceId,
-        rendezvous: Rendezvous,
-        language: Language,
-        now: u64,
-    ) -> Self {
-        let expires_at = now.saturating_add(INVITATION_LIFETIME_MS);
-        Self { psk: Zeroizing::new(rng::random(rng)), inviter, expires_at, rendezvous, language }
+    /// Creates an invitation to show as a QR code.
+    pub fn new(rng: &mut impl CryptoRng, inviter: DeviceId, rendezvous: Rendezvous) -> Self {
+        Self { psk: Zeroizing::new(rng::random(rng)), scanned: Some((inviter, rendezvous)) }
     }
 
-    /// The device that invites.
+    /// Creates an invitation to type, and its code.
+    pub fn with_code(rng: &mut impl CryptoRng) -> (Self, Zeroizing<String>) {
+        let bytes: Zeroizing<[u8; CODE_LEN]> = Zeroizing::new(rng::random(rng));
+        // 256 is a multiple of 32: every letter is as likely.
+        let letters = bytes.iter().filter_map(|byte| CODE_LETTERS.get(usize::from(byte % 32)));
+        let code: Zeroizing<String> = Zeroizing::new(letters.copied().map(char::from).collect());
+        let shown = code.split_at_checked(CODE_LEN / 2).map(|(start, end)| format!("{start}-{end}"));
+        (Self::of_code(&code), Zeroizing::new(shown.unwrap_or_default()))
+    }
+
+    /// Reads a code that a person typed, whatever its case and its spaces.
+    ///
+    /// # Errors
+    /// If it is not a code.
+    pub fn from_code(text: &str) -> Result<Self> {
+        let mut code = Zeroizing::new(String::with_capacity(CODE_LEN));
+        for letter in text.chars().filter(|letter| !letter.is_whitespace() && *letter != '-') {
+            let letter = match letter.to_ascii_uppercase() {
+                'O' => '0',
+                'I' | 'L' => '1',
+                letter => letter,
+            };
+            if code.len() == CODE_LEN || !u8::try_from(letter).is_ok_and(|letter| CODE_LETTERS.contains(&letter)) {
+                return Err(Error::InvalidInvitation);
+            }
+            code.push(letter);
+        }
+        if code.len() == CODE_LEN { Ok(Self::of_code(&code)) } else { Err(Error::InvalidInvitation) }
+    }
+
+    fn of_code(code: &str) -> Self {
+        Self { psk: Zeroizing::new(hash::hash16("pairing-code", code.as_bytes())), scanned: None }
+    }
+
+    /// The device that invites, if it is known before meeting it.
     #[must_use]
-    pub fn inviter(&self) -> DeviceId {
-        self.inviter
+    pub fn inviter(&self) -> Option<DeviceId> {
+        self.scanned.as_ref().map(|(inviter, _)| *inviter)
     }
 
-    /// Where the two devices meet.
+    /// Where the two devices meet, if the invitation says it.
     #[must_use]
-    pub fn rendezvous(&self) -> &Rendezvous {
-        &self.rendezvous
+    pub fn rendezvous(&self) -> Option<&Rendezvous> {
+        self.scanned.as_ref().map(|(_, rendezvous)| rendezvous)
     }
 
-    /// The language of the check words.
-    #[must_use]
-    pub fn language(&self) -> Language {
-        self.language
-    }
-
-    /// When the invitation stops being valid, on the clock of the inviter.
-    #[must_use]
-    pub fn expires_at(&self) -> u64 {
-        self.expires_at
-    }
-
-    /// The meeting point on the relay, which reveals nothing of the invitation.
+    /// The meeting point, which only those who have the invitation know.
     #[must_use]
     pub fn rendezvous_id(&self) -> [u8; 16] {
         hash::hash16("rendezvous", &*self.psk)
     }
 
-    /// The text of the QR code.
+    /// The name that the inviter announces on the local network while it shows a short code. It is not the meeting
+    /// point, so that hearing it is not enough to use up the invitation.
     #[must_use]
-    pub fn to_text(&self) -> Zeroizing<String> {
-        Zeroizing::new(format!("{PREFIX}{}", to_base64url(&self.encode())))
+    pub fn local_name(&self) -> String {
+        let hash = hash::hash16("pairing-name", &*self.psk);
+        format!("{:032x}", u128::from_be_bytes(hash))
+    }
+
+    /// The text of the QR code. It is a link, so that any app that scans it can open Navette.
+    ///
+    /// # Errors
+    /// If the invitation is a code to type.
+    pub fn to_link(&self) -> Result<Zeroizing<String>> {
+        let encoded = to_base64url(&self.encode()?);
+        Ok(Zeroizing::new(format!("{PREFIX}{PROTOCOL_VERSION}/{encoded}")))
+    }
+
+    /// Whether this text is meant to be read by [`Self::from_link`].
+    #[must_use]
+    pub fn is_link(text: &str) -> bool {
+        text.trim().starts_with(PREFIX)
     }
 
     /// Reads the text of a QR code.
     ///
-    /// Its time limit is not checked here, since the clocks of the two devices may differ: the inviter enforces it.
-    ///
     /// # Errors
     /// If it is not an invitation, or if it needs a newer version of the app.
-    pub fn from_text(text: &str) -> Result<Self> {
-        let encoded = text.trim().strip_prefix("navette:").ok_or(Error::InvalidInvitation)?;
-        let (version, encoded) = encoded.split_once(':').ok_or(Error::InvalidInvitation)?;
-        if version != "1" {
+    pub fn from_link(text: &str) -> Result<Self> {
+        let rest = text.trim().strip_prefix(PREFIX).ok_or(Error::InvalidInvitation)?;
+        let (version, encoded) = rest.split_once('/').ok_or(Error::InvalidInvitation)?;
+        if version != PROTOCOL_VERSION.to_string() {
             return Err(Error::UnsupportedVersion);
         }
         Self::decode(&from_base64url(encoded).ok_or(Error::InvalidInvitation)?)
     }
 
-    pub(crate) fn encode(&self) -> Zeroizing<Vec<u8>> {
+    /// What both devices must agree on before they talk.
+    pub(crate) fn prologue(&self) -> Result<Zeroizing<Vec<u8>>> {
+        let (name, content) = match self.scanned {
+            Some(_) => ("pairing", self.encode()?),
+            None => ("pairing-by-code", Zeroizing::new(self.psk.to_vec())),
+        };
+        let mut prologue = Zeroizing::new(label(name));
+        prologue.extend_from_slice(&content);
+        Ok(prologue)
+    }
+
+    fn encode(&self) -> Result<Zeroizing<Vec<u8>>> {
+        let (inviter, rendezvous) = self.scanned.as_ref().ok_or(Error::InvalidInvitation)?;
         let mut writer = Writer::new();
-        writer.map(6);
+        writer.map(4);
         writer.uint(1).uint(PROTOCOL_VERSION.into());
         writer.uint(2).bytes(&*self.psk);
-        writer.uint(3).bytes(self.inviter.as_bytes());
-        writer.uint(4).uint(self.expires_at);
-        writer.uint(5);
-        match &self.rendezvous {
+        writer.uint(3).bytes(inviter.as_bytes());
+        writer.uint(4);
+        match rendezvous {
             Rendezvous::Relay(url) => {
                 writer.array(2).uint(0).text(url.as_str());
             }
@@ -131,11 +176,7 @@ impl Invitation {
                 writer.uint((*port).into());
             }
         }
-        writer.uint(6).uint(match self.language {
-            Language::English => 0,
-            Language::French => 1,
-        });
-        Zeroizing::new(writer.into_bytes())
+        Ok(Zeroizing::new(writer.into_bytes()))
     }
 
     fn decode(bytes: &[u8]) -> Result<Self> {
@@ -150,18 +191,10 @@ impl Invitation {
         reader.key(&mut map, 3)?;
         let inviter = DeviceId(reader.fixed()?);
         reader.key(&mut map, 4)?;
-        let expires_at = reader.uint()?;
-        reader.key(&mut map, 5)?;
         let rendezvous = Self::read_rendezvous(&mut reader)?;
-        reader.key(&mut map, 6)?;
-        let language = match reader.uint()? {
-            0 => Language::English,
-            1 => Language::French,
-            _ => return Err(Error::InvalidInvitation),
-        };
         reader.end(&map)?;
         reader.finish()?;
-        Ok(Self { psk, inviter, expires_at, rendezvous, language })
+        Ok(Self { psk, scanned: Some((inviter, rendezvous)) })
     }
 
     fn read_rendezvous(reader: &mut Reader<'_>) -> Result<Rendezvous> {
@@ -229,7 +262,7 @@ mod tests {
     use proptest::prelude::*;
 
     fn invitation(rendezvous: Rendezvous) -> Invitation {
-        Invitation::new(&mut system_rng().unwrap(), DeviceId([7; 16]), rendezvous, Language::French, 1_000)
+        Invitation::new(&mut system_rng().unwrap(), DeviceId([7; 16]), rendezvous)
     }
 
     #[test]
@@ -238,24 +271,51 @@ mod tests {
         let local = Rendezvous::Local { addresses: vec!["192.168.1.2".to_owned(), "fe80::1".to_owned()], port: 4_242 };
         for rendezvous in [relay, local] {
             let invitation = invitation(rendezvous);
-            let text = invitation.to_text();
-            assert!(text.starts_with(PREFIX));
-            assert_eq!(Invitation::from_text(&text).unwrap(), invitation);
+            let text = invitation.to_link().unwrap();
+            assert!(Invitation::is_link(&text));
+            assert_eq!(Invitation::from_link(&text).unwrap(), invitation);
         }
+    }
+
+    #[test]
+    fn a_code_is_read_as_people_type_it() {
+        let (invitation, code) = Invitation::with_code(&mut system_rng().unwrap());
+        assert_eq!(code.len(), 9);
+        assert_eq!(Invitation::from_code(&code).unwrap(), invitation);
+        assert_eq!(Invitation::from_code(&code.to_lowercase().replace('-', " ")).unwrap(), invitation);
+        assert_eq!(Invitation::from_code("oil0-1abc").unwrap(), Invitation::from_code("0110-1ABC").unwrap());
+        for wrong in ["", "ABCD-EFG", "ABCD-EFGHJ", "ABCD-EFGU", "ABCD-EFG!", "ABCD-EFGé"] {
+            assert!(Invitation::from_code(wrong).is_err(), "{wrong}");
+        }
+        assert!(invitation.to_link().is_err());
+    }
+
+    #[test]
+    fn what_is_announced_does_not_give_the_meeting_point() {
+        let (invitation, _) = Invitation::with_code(&mut system_rng().unwrap());
+        let meeting = format!("{:032x}", u128::from_be_bytes(invitation.rendezvous_id()));
+        assert_ne!(invitation.local_name(), meeting);
     }
 
     #[test]
     fn refuses_other_texts() {
         let invitation = invitation(Rendezvous::Relay(RelayUrl::parse("relay.example").unwrap()));
-        let text = invitation.to_text();
-        assert!(matches!(Invitation::from_text(&text.replace(":1:", ":2:")), Err(Error::UnsupportedVersion)));
-        for other in ["", "https://example.com", "navette:", "navette:1:", "navette:1:!!!!", &text[..text.len() - 1]] {
-            assert!(Invitation::from_text(other).is_err(), "{other}");
+        let text = invitation.to_link().unwrap();
+        assert!(matches!(Invitation::from_link(&text.replace("/1/", "/2/")), Err(Error::UnsupportedVersion)));
+        for other in [
+            "",
+            "https://example.com",
+            "navette:",
+            "navette://pair/1/",
+            "navette://pair/1/!!!!",
+            &text[..text.len() - 1],
+        ] {
+            assert!(Invitation::from_link(other).is_err(), "{other}");
         }
         let nowhere = Rendezvous::Local { addresses: vec![], port: 1 };
-        assert!(Invitation::decode(&self::invitation(nowhere).encode()).is_err());
+        assert!(Invitation::decode(&self::invitation(nowhere).encode().unwrap()).is_err());
         let no_port = Rendezvous::Local { addresses: vec!["::1".to_owned()], port: 0 };
-        assert!(Invitation::decode(&self::invitation(no_port).encode()).is_err());
+        assert!(Invitation::decode(&self::invitation(no_port).encode().unwrap()).is_err());
     }
 
     #[test]
@@ -282,8 +342,9 @@ mod tests {
         }
 
         #[test]
-        fn never_crashes(text in "navette:1:[A-Za-z0-9_-]{0,200}") {
-            let _ = Invitation::from_text(&text);
+        fn never_crashes(text in "navette://pair/1/[A-Za-z0-9_-]{0,200}", code: String) {
+            let _ = Invitation::from_link(&text);
+            let _ = Invitation::from_code(&code);
         }
     }
 }

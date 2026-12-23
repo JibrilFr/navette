@@ -5,6 +5,262 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+msgctxt "CheckIcon"
+msgid "Star"
+msgstr "Étoile"
+
+msgctxt "CheckIcon"
+msgid "Heart"
+msgstr "Cœur"
+
+msgctxt "CheckIcon"
+msgid "Sun"
+msgstr "Soleil"
+
+msgctxt "CheckIcon"
+msgid "Cloud"
+msgstr "Nuage"
+
+msgctxt "CheckIcon"
+msgid "Fire"
+msgstr "Feu"
+
+msgctxt "CheckIcon"
+msgid "Snowflake"
+msgstr "Flocon"
+
+msgctxt "CheckIcon"
+msgid "Rainbow"
+msgstr "Arc-en-ciel"
+
+msgctxt "CheckIcon"
+msgid "Umbrella"
+msgstr "Parapluie"
+
+msgctxt "CheckIcon"
+msgid "Tree"
+msgstr "Arbre"
+
+msgctxt "CheckIcon"
+msgid "Cactus"
+msgstr "Cactus"
+
+msgctxt "CheckIcon"
+msgid "Sunflower"
+msgstr "Tournesol"
+
+msgctxt "CheckIcon"
+msgid "Mushroom"
+msgstr "Champignon"
+
+msgctxt "CheckIcon"
+msgid "Apple"
+msgstr "Pomme"
+
+msgctxt "CheckIcon"
+msgid "Banana"
+msgstr "Banane"
+
+msgctxt "CheckIcon"
+msgid "Strawberry"
+msgstr "Fraise"
+
+msgctxt "CheckIcon"
+msgid "Carrot"
+msgstr "Carotte"
+
+msgctxt "CheckIcon"
+msgid "Cheese"
+msgstr "Fromage"
+
+msgctxt "CheckIcon"
+msgid "Pizza"
+msgstr "Pizza"
+
+msgctxt "CheckIcon"
+msgid "Ice cream"
+msgstr "Glace"
+
+msgctxt "CheckIcon"
+msgid "Cake"
+msgstr "Gâteau"
+
+msgctxt "CheckIcon"
+msgid "Cup"
+msgstr "Tasse"
+
+msgctxt "CheckIcon"
+msgid "Cat"
+msgstr "Chat"
+
+msgctxt "CheckIcon"
+msgid "Fish"
+msgstr "Poisson"
+
+msgctxt "CheckIcon"
+msgid "Elephant"
+msgstr "Éléphant"
+
+msgctxt "CheckIcon"
+msgid "Penguin"
+msgstr "Pingouin"
+
+msgctxt "CheckIcon"
+msgid "Butterfly"
+msgstr "Papillon"
+
+msgctxt "CheckIcon"
+msgid "Turtle"
+msgstr "Tortue"
+
+msgctxt "CheckIcon"
+msgid "Snail"
+msgstr "Escargot"
+
+msgctxt "CheckIcon"
+msgid "Octopus"
+msgstr "Pieuvre"
+
+msgctxt "CheckIcon"
+msgid "Giraffe"
+msgstr "Girafe"
+
+msgctxt "CheckIcon"
+msgid "House"
+msgstr "Maison"
+
+msgctxt "CheckIcon"
+msgid "Tent"
+msgstr "Tente"
+
+msgctxt "CheckIcon"
+msgid "Bicycle"
+msgstr "Vélo"
+
+msgctxt "CheckIcon"
+msgid "Car"
+msgstr "Voiture"
+
+msgctxt "CheckIcon"
+msgid "Airplane"
+msgstr "Avion"
+
+msgctxt "CheckIcon"
+msgid "Sailboat"
+msgstr "Voilier"
+
+msgctxt "CheckIcon"
+msgid "Rocket"
+msgstr "Fusée"
+
+msgctxt "CheckIcon"
+msgid "Key"
+msgstr "Clé"
+
+msgctxt "CheckIcon"
+msgid "Scissors"
+msgstr "Ciseaux"
+
+msgctxt "CheckIcon"
+msgid "Hammer"
+msgstr "Marteau"
+
+msgctxt "CheckIcon"
+msgid "Magnet"
+msgstr "Aimant"
+
+msgctxt "CheckIcon"
+msgid "Light bulb"
+msgstr "Ampoule"
+
+msgctxt "CheckIcon"
+msgid "Alarm clock"
+msgstr "Réveil"
+
+msgctxt "CheckIcon"
+msgid "Bell"
+msgstr "Cloche"
+
+msgctxt "CheckIcon"
+msgid "Computer"
+msgstr "Ordinateur"
+
+msgctxt "CheckIcon"
+msgid "Telephone"
+msgstr "Téléphone"
+
+msgctxt "CheckIcon"
+msgid "Camera"
+msgstr "Appareil photo"
+
+msgctxt "CheckIcon"
+msgid "Headphones"
+msgstr "Casque"
+
+msgctxt "CheckIcon"
+msgid "Guitar"
+msgstr "Guitare"
+
+msgctxt "CheckIcon"
+msgid "Trumpet"
+msgstr "Trompette"
+
+msgctxt "CheckIcon"
+msgid "Drum"
+msgstr "Tambour"
+
+msgctxt "CheckIcon"
+msgid "Book"
+msgstr "Livre"
+
+msgctxt "CheckIcon"
+msgid "Pencil"
+msgstr "Crayon"
+
+msgctxt "CheckIcon"
+msgid "Envelope"
+msgstr "Enveloppe"
+
+msgctxt "CheckIcon"
+msgid "Folder"
+msgstr "Dossier"
+
+msgctxt "CheckIcon"
+msgid "Gift"
+msgstr "Cadeau"
+
+msgctxt "CheckIcon"
+msgid "Balloon"
+msgstr "Ballon"
+
+msgctxt "CheckIcon"
+msgid "Crown"
+msgstr "Couronne"
+
+msgctxt "CheckIcon"
+msgid "Glasses"
+msgstr "Lunettes"
+
+msgctxt "CheckIcon"
+msgid "Boot"
+msgstr "Chaussure"
+
+msgctxt "CheckIcon"
+msgid "Football"
+msgstr "Football"
+
+msgctxt "CheckIcon"
+msgid "Dice"
+msgstr "Dé"
+
+msgctxt "CheckIcon"
+msgid "Puzzle"
+msgstr "Puzzle"
+
+msgctxt "CheckIcon"
+msgid "Anchor"
+msgstr "Ancre"
+
 msgctxt "Page"
 msgid "Back"
 msgstr "Retour"
@@ -296,8 +552,8 @@ msgid "Connecting…"
 msgstr "Connexion…"
 
 msgctxt "Steps"
-msgid "Check that both devices show exactly these words."
-msgstr "Vérifie que les deux appareils affichent exactement ces mots."
+msgid "Check that both devices show the same icons, in the same order."
+msgstr "Vérifie que les deux appareils affichent les mêmes icônes, dans le même ordre."
 
 msgctxt "Steps"
 msgid "They are the same"
@@ -305,7 +561,7 @@ msgstr "Ce sont les mêmes"
 
 msgctxt "Steps"
 msgid "They are different"
-msgstr "Ils sont différents"
+msgstr "Elles sont différentes"
 
 msgctxt "Steps"
 msgid "Confirm on the other device too."
@@ -324,20 +580,28 @@ msgid "Add a device"
 msgstr "Ajouter un appareil"
 
 msgctxt "InviteScreen"
-msgid "On the other device, open Navette, choose “Join my devices”, then scan this code. It works for a short time only."
-msgstr "Sur l’autre appareil, ouvre Navette, choisis « Rejoindre mes appareils », puis scanne ce code. Il ne marche que peu de temps."
+msgid "Scan this code with the camera of the other device, or in Navette: “Join my devices”. It is renewed by itself."
+msgstr "Scanne ce code avec l’appareil photo de l’autre appareil, ou dans Navette : « Rejoindre mes appareils ». Il se renouvelle tout seul."
 
 msgctxt "InviteScreen"
 msgid "QR code to scan with the other device"
 msgstr "QR code à scanner avec l’autre appareil"
 
 msgctxt "InviteScreen"
-msgid "If the other device has no camera, copy the code and type it there."
-msgstr "Si l’autre appareil n’a pas de caméra, copie le code et écris-le là-bas."
+msgid "The other device has no camera"
+msgstr "L’autre appareil n’a pas de caméra"
 
 msgctxt "InviteScreen"
-msgid "Copy"
-msgstr "Copier"
+msgid "On the other device, open Navette, choose “Join my devices”, then type this code."
+msgstr "Sur l’autre appareil, ouvre Navette, choisis « Rejoindre mes appareils », puis tape ce code."
+
+msgctxt "InviteScreen"
+msgid "If the devices are not on the same network, also enter the address of the relay: {}"
+msgstr "Si les appareils ne sont pas sur le même réseau, écris aussi l’adresse du relais : {}"
+
+msgctxt "InviteScreen"
+msgid "Show the QR code again"
+msgstr "Revenir au QR code"
 
 msgctxt "InviteScreen"
 msgid "Try again"
@@ -348,12 +612,16 @@ msgid "Join my devices"
 msgstr "Rejoindre mes appareils"
 
 msgctxt "JoinScreen"
-msgid "On a device that already has Navette, choose “Add a device”, then copy the code shown under the picture and paste it here."
-msgstr "Sur un appareil qui a déjà Navette, choisis « Ajouter un appareil », puis copie le code affiché sous l’image et colle-le ici."
+msgid "On a device that already has Navette, choose “Add a device”, then “The other device has no camera”. Type here the code that it shows."
+msgstr "Sur un appareil qui a déjà Navette, choisis « Ajouter un appareil », puis « L’autre appareil n’a pas de caméra ». Tape ici le code affiché."
 
 msgctxt "JoinScreen"
 msgid "Code"
 msgstr "Code"
+
+msgctxt "JoinScreen"
+msgid "Relay address, if the devices are not on the same network"
+msgstr "Adresse du relais, si les appareils ne sont pas sur le même réseau"
 
 msgctxt "JoinScreen"
 msgid "Name of this device"
@@ -484,16 +752,40 @@ msgid "Your recovery words"
 msgstr "Tes mots de secours"
 
 msgctxt "WordsScreen"
+msgid "Print"
+msgstr "Imprimer"
+
+msgctxt "WordsScreen"
+msgid "Save as PDF"
+msgstr "Enregistrer en PDF"
+
+msgctxt "WordsScreen"
+msgid "Save as text (.txt)"
+msgstr "Enregistrer en texte (.txt)"
+
+msgctxt "WordsScreen"
 msgid "If you lose all your devices, these 12 words and the address of your relay let you get your network back. Keep them in a password manager, or on paper. They are not shown again."
 msgstr "Si tu perds tous tes appareils, ces 12 mots et l’adresse de ton relais te permettent de retrouver ton réseau. Garde-les dans un gestionnaire de mots de passe, ou sur papier. Ils ne seront plus affichés."
 
 msgctxt "WordsScreen"
-msgid "Relay: {}"
-msgstr "Relais : {}"
+msgid "Copied"
+msgstr "Copié"
 
 msgctxt "WordsScreen"
 msgid "Copy"
 msgstr "Copier"
+
+msgctxt "WordsScreen"
+msgid "Download"
+msgstr "Télécharger"
+
+msgctxt "WordsScreen"
+msgid "Saved. This file is not encrypted: keep it somewhere safe."
+msgstr "Enregistré. Ce fichier n’est pas chiffré : range-le en lieu sûr."
+
+msgctxt "WordsScreen"
+msgid "Relay: {}"
+msgstr "Relais : {}"
 
 msgctxt "WordsScreen"
 msgid "I kept them somewhere safe"
@@ -584,8 +876,20 @@ msgid "This code is not valid."
 msgstr "Ce code n’est pas valide."
 
 msgctxt "Texts"
-msgid "This code has expired. Show a new one."
-msgstr "Ce code a expiré. Affiche-en un nouveau."
+msgid "This code has expired. Scan the new one."
+msgstr "Ce code a expiré. Scanne le nouveau."
+
+msgctxt "Texts"
+msgid "No device shows this code. Check it, and put both devices on the same network, or enter the address of the relay."
+msgstr "Aucun appareil n’affiche ce code. Vérifie-le, et mets les deux appareils sur le même réseau, ou écris l’adresse du relais."
+
+msgctxt "Texts"
+msgid "The page could not be printed. Save it as a PDF, then print it."
+msgstr "La feuille n’a pas pu être imprimée. Enregistre-la en PDF, puis imprime-la."
+
+msgctxt "Texts"
+msgid "The file could not be saved"
+msgstr "Le fichier n’a pas pu être enregistré"
 
 msgctxt "Texts"
 msgid "These are not the words of this network."
@@ -678,6 +982,22 @@ msgstr "Relais Navette : {}"
 msgctxt "Texts"
 msgid "Recovery words: {}"
 msgstr "Mots de secours : {}"
+
+msgctxt "Texts"
+msgid "Navette - recovery words"
+msgstr "Navette - mots de secours"
+
+msgctxt "Texts"
+msgid "Navette: recovery words"
+msgstr "Navette : mots de secours"
+
+msgctxt "Texts"
+msgid "Relay: {}"
+msgstr "Relais : {}"
+
+msgctxt "Texts"
+msgid "If you lose all your devices, these 12 words and the address of your relay let you get your network back: in Navette, choose “I lost my devices”. Anyone who has them can do the same: keep this page somewhere safe, and never send it."
+msgstr "Si tu perds tous tes appareils, ces 12 mots et l’adresse de ton relais te permettent de retrouver ton réseau : dans Navette, choisis « J’ai perdu mes appareils ». Toute personne qui les a peut faire pareil : garde cette feuille en lieu sûr, et ne l’envoie jamais."
 
 msgctxt "Texts"
 msgid "Sent to {}"

@@ -3,23 +3,27 @@
 //! | Inviter | | Joiner |
 //! |---|---|---|
 //! | [`Inviter::new`] | ← | [`Joiner::new`] |
-//! | [`Inviter::answer`] | → | [`Joiner::read_answer`]: check words |
-//! | [`InviterHandshake::receive`]: check words | ← | |
+//! | [`Inviter::answer`] | → | [`Joiner::read_answer`] |
+//! | [`InviterHandshake::receive`] | ← | |
+//! | | → | [`JoinerCheck::reveal`]: check icons |
+//! | [`InviterHandshake::receive`]: check icons | ← | |
 //! | the person confirms, [`InviterReady::accept`] | → | [`JoinerReady::receive`] |
-//! | | | the person confirms, [`JoinerReady::finish`] |
+//! | [`InviterEnd::confirm`] | ← | the person confirms, [`JoinerReady::finish`] |
 //!
 //! Each side can only go on with what the previous step returned, so no check can be skipped. Any error ends the
-//! pairing: the person starts again with a new QR code.
+//! pairing: the person starts again with a new invitation.
 
 use crate::book::{Book, Entry, GroupSecret, GroupSecrets};
 use crate::cbor::{Reader, Writer};
 use crate::device::{DeviceKeys, DeviceRecord};
-use crate::hash::label;
-use crate::id::EntryId;
+use crate::hash::{self, label};
+use crate::icons::{self, CheckIcons};
+use crate::id::{DeviceId, EntryId};
 use crate::invitation::Invitation;
 use crate::sign::Context;
-use crate::{Error, Result};
+use crate::{Error, Result, rng};
 use hkdf::Hkdf;
+use rand_core::CryptoRng;
 use sha2::Sha256;
 use snow::{HandshakeState, TransportState};
 use zeroize::Zeroizing;
@@ -37,20 +41,24 @@ const MAX_JOINER_LEN: usize = 4_096;
 /// The largest book that can be sent, just below what the relay forwards.
 const MAX_BOOK_LEN: usize = 15 * 1024 * 1024;
 
-/// The four words that both screens must show.
-pub type CheckWords = [&'static str; 4];
+/// What the new device says once it joined.
+const JOINED: [u8; 1] = [1];
 
-/// The device that shows the QR code, waiting for the first message. It accepts a single attempt.
+/// A random number that each side adds to the icons, once neither can change its own.
+type Nonce = Zeroizing<[u8; 32]>;
+
+/// The device that shows the invitation, waiting for the first message. It accepts a single attempt.
 #[derive(Debug)]
 pub struct Inviter {
     invitation: Invitation,
+    expires_at: u64,
 }
 
 impl Inviter {
-    /// Starts to wait for the device that scanned this invitation.
+    /// Starts to wait for the device that has this invitation, until `expires_at`.
     #[must_use]
-    pub fn new(invitation: Invitation) -> Self {
-        Self { invitation }
+    pub fn new(invitation: Invitation, expires_at: u64) -> Self {
+        Self { invitation, expires_at }
     }
 
     /// The invitation to show.
@@ -59,15 +67,27 @@ impl Inviter {
         &self.invitation
     }
 
+    /// When it stops being valid.
+    #[must_use]
+    pub fn expires_at(&self) -> u64 {
+        self.expires_at
+    }
+
     /// Reads the first message, and returns the answer to send.
     ///
     /// # Errors
-    /// If the invitation has expired, or if the other device did not scan it.
-    pub fn answer(self, keys: &DeviceKeys, message: &[u8], now: u64) -> Result<(InviterHandshake, Vec<u8>)> {
-        if now >= self.invitation.expires_at() {
+    /// If the invitation has expired, or if the other device does not have it.
+    pub fn answer(
+        self,
+        rng: &mut impl CryptoRng,
+        keys: &DeviceKeys,
+        message: &[u8],
+        now: u64,
+    ) -> Result<(InviterHandshake, Vec<u8>)> {
+        if now >= self.expires_at {
             return Err(Error::InvalidInvitation);
         }
-        if self.invitation.inviter() != keys.device_id() {
+        if self.invitation.inviter().is_some_and(|inviter| inviter != keys.device_id()) {
             return Err(Error::WrongDevice);
         }
         let mut noise = handshake(&self.invitation, keys, false)?;
@@ -75,7 +95,11 @@ impl Inviter {
         let answer = write_empty(&mut noise)?;
         let deadline = now.saturating_add(HANDSHAKE_TIME_MS);
         Ok((
-            InviterHandshake { invitation: self.invitation, stage: Stage::Handshake(Box::new(noise)), deadline },
+            InviterHandshake {
+                stage: Stage::Handshake(Box::new(noise)),
+                nonce: Zeroizing::new(rng::random(rng)),
+                deadline,
+            },
             answer,
         ))
     }
@@ -83,23 +107,41 @@ impl Inviter {
 
 /// The inviter, waiting for the end of the handshake and for the description of the new device.
 pub struct InviterHandshake {
-    invitation: Invitation,
     stage: Stage,
+    nonce: Nonce,
     deadline: u64,
 }
 
 enum Stage {
     Handshake(Box<HandshakeState>),
     Channel(Box<Channel>),
+    /// The new device is known, and has committed to its nonce.
+    Committed(Box<Committed>),
     Over,
 }
 
+struct Committed {
+    channel: Box<Channel>,
+    device: DeviceRecord,
+    commitment: [u8; 32],
+}
+
+/// What the inviter does after a message.
+pub enum InviterStep {
+    /// Wait for the next message.
+    Wait,
+    /// Send this message, then wait.
+    Send(Vec<Vec<u8>>),
+    /// Show the icons.
+    Ready(Box<InviterReady>),
+}
+
 impl InviterHandshake {
-    /// Reads the next message. Once the new device is known, returns what to show to the person.
+    /// Reads the next message, and says what comes next.
     ///
     /// # Errors
-    /// If the other device did not scan the invitation, is too slow, or is not what it claims to be.
-    pub fn receive(&mut self, message: &[u8], now: u64) -> Result<Option<InviterReady>> {
+    /// If the other device does not have the invitation, is too slow, or is not what it claims to be.
+    pub fn receive(&mut self, message: &[u8], now: u64) -> Result<InviterStep> {
         if now > self.deadline {
             return Err(Error::Handshake);
         }
@@ -108,34 +150,45 @@ impl InviterHandshake {
             Stage::Handshake(mut noise) => {
                 read_empty(&mut noise, message)?;
                 self.stage = Stage::Channel(Box::new(Channel::new(*noise, MAX_JOINER_LEN)?));
-                Ok(None)
+                Ok(InviterStep::Wait)
             }
             Stage::Channel(mut channel) => {
                 let Some(data) = channel.read(message)? else {
                     self.stage = Stage::Channel(channel);
-                    return Ok(None);
+                    return Ok(InviterStep::Wait);
                 };
-                let device = read_joiner(&channel, &data)?;
-                let words = check_words(&self.invitation, &channel.hash)?;
-                Ok(Some(InviterReady { channel, device, words }))
+                let (device, commitment) = read_joiner(&channel, &data)?;
+                // Only now: the new device can no longer choose its nonce.
+                let messages = channel.write(&*self.nonce)?;
+                self.stage = Stage::Committed(Box::new(Committed { channel, device, commitment }));
+                Ok(InviterStep::Send(messages))
+            }
+            Stage::Committed(committed) => {
+                let Committed { mut channel, device, commitment } = *committed;
+                let nonce = channel.read_nonce(message)?;
+                if commit(&channel.hash, &nonce) != commitment {
+                    return Err(Error::Handshake);
+                }
+                let icons = check_icons(&channel.hash, &nonce, &self.nonce);
+                Ok(InviterStep::Ready(Box::new(InviterReady { channel, device, icons })))
             }
             Stage::Over => Err(Error::Handshake),
         }
     }
 }
 
-/// The inviter, once it knows the new device: the person compares the words.
+/// The inviter, once it knows the new device: the person compares the icons.
 pub struct InviterReady {
     channel: Box<Channel>,
     device: DeviceRecord,
-    words: CheckWords,
+    icons: CheckIcons,
 }
 
 impl InviterReady {
-    /// The words to compare with those of the other screen.
+    /// The icons to compare with those of the other screen.
     #[must_use]
-    pub fn words(&self) -> CheckWords {
-        self.words
+    pub fn icons(&self) -> CheckIcons {
+        self.icons
     }
 
     /// The new device: the caller adds it to the book when the person confirms.
@@ -144,12 +197,17 @@ impl InviterReady {
         &self.device
     }
 
-    /// Returns the messages that give the book and the group secret to the new device. Only call this once the person
-    /// has confirmed the words, and once the device is in the book.
+    /// Returns what waits for the end, and the messages that give the book and the group secret to the new device. Only call this once the person
+    /// has confirmed the icons, and once the device is in the book.
     ///
     /// # Errors
     /// If the new device is not in the book.
-    pub fn accept(mut self, keys: &DeviceKeys, book: &Book, secrets: &GroupSecrets) -> Result<Vec<Vec<u8>>> {
+    pub fn accept(
+        mut self,
+        keys: &DeviceKeys,
+        book: &Book,
+        secrets: &GroupSecrets,
+    ) -> Result<(InviterEnd, Vec<Vec<u8>>)> {
         let member = book.active_device(self.device.device_id())?;
         if !member.same_keys(&self.device) {
             return Err(Error::WrongDevice);
@@ -163,7 +221,24 @@ impl InviterReady {
         }
         writer.bytes(&**secret.as_bytes()).bytes(secret_id.as_bytes());
         writer.bytes(&keys.identity().sign(Context::PairingInviter, &signed));
-        self.channel.write(&Zeroizing::new(writer.into_bytes()))
+        let messages = self.channel.write(&Zeroizing::new(writer.into_bytes()))?;
+        Ok((InviterEnd { channel: self.channel }, messages))
+    }
+}
+
+/// The inviter, until the new device says that it joined.
+pub struct InviterEnd {
+    channel: Box<Channel>,
+}
+
+impl InviterEnd {
+    /// Reads the last message. Without it, the person refused on the new device, or it could not join.
+    ///
+    /// # Errors
+    /// If it is something else.
+    pub fn confirm(mut self, message: &[u8]) -> Result<()> {
+        let data = self.channel.read(message)?.ok_or(Error::Handshake)?;
+        if *data == JOINED { Ok(()) } else { Err(Error::Handshake) }
     }
 }
 
@@ -174,7 +249,7 @@ pub struct Joiner {
 }
 
 impl Joiner {
-    /// Starts to join, after scanning an invitation. Returns the first message to send.
+    /// Starts to join, with the invitation of the other device. Returns the first message to send.
     ///
     /// # Errors
     /// If the keys are unusable.
@@ -184,16 +259,17 @@ impl Joiner {
         Ok((Self { invitation, noise: Box::new(noise) }, message))
     }
 
-    /// Reads the answer of the inviter. Returns the messages to send, and the words to show.
+    /// Reads the answer of the inviter. Returns the messages to send.
     ///
     /// # Errors
-    /// If the answer does not come from the device that showed the QR code.
+    /// If the answer does not come from a device that has the invitation.
     pub fn read_answer(
         mut self,
+        rng: &mut impl CryptoRng,
         keys: &DeviceKeys,
         record: &DeviceRecord,
         answer: &[u8],
-    ) -> Result<(JoinerReady, Vec<Vec<u8>>)> {
+    ) -> Result<(JoinerCheck, Vec<Vec<u8>>)> {
         read_empty(&mut self.noise, answer)?;
         let mut messages = vec![write_empty(&mut self.noise)?];
         let mut channel = Channel::new(*self.noise, MAX_BOOK_LEN)?;
@@ -202,20 +278,41 @@ impl Joiner {
         let device = device.into_bytes();
         let signature = keys.identity().sign(Context::PairingJoiner, &[&channel.hash[..], &device].concat());
         let mut writer = Writer::new();
-        writer.array(2).encoded(&device).bytes(&signature);
+        let nonce = Zeroizing::new(rng::random(rng));
+        writer.array(3).encoded(&device).bytes(&signature).bytes(&commit(&channel.hash, &nonce));
         messages.extend(channel.write(&writer.into_bytes())?);
-        let words = check_words(&self.invitation, &channel.hash)?;
-        let ready = JoinerReady { invitation: self.invitation, channel, record: record.clone(), words, joined: None };
-        Ok((ready, messages))
+        Ok((JoinerCheck { invitation: self.invitation, channel, record: record.clone(), nonce }, messages))
     }
 }
 
-/// The new device, while the person compares the words and the inviter sends the book.
+/// The new device, that committed to its nonce without showing it.
+pub struct JoinerCheck {
+    invitation: Invitation,
+    channel: Channel,
+    record: DeviceRecord,
+    nonce: Nonce,
+}
+
+impl JoinerCheck {
+    /// Reads the nonce of the inviter. Returns the messages to send, and the icons to show.
+    ///
+    /// # Errors
+    /// If the message is not a nonce.
+    pub fn reveal(mut self, message: &[u8]) -> Result<(JoinerReady, Vec<Vec<u8>>)> {
+        let theirs = self.channel.read_nonce(message)?;
+        let messages = self.channel.write(&*self.nonce)?;
+        let icons = check_icons(&self.channel.hash, &self.nonce, &theirs);
+        let Self { invitation, channel, record, .. } = self;
+        Ok((JoinerReady { invitation, channel, record, icons, joined: None }, messages))
+    }
+}
+
+/// The new device, while the person compares the icons and the inviter sends the book.
 pub struct JoinerReady {
     invitation: Invitation,
     channel: Channel,
     record: DeviceRecord,
-    words: CheckWords,
+    icons: CheckIcons,
     joined: Option<Joined>,
 }
 
@@ -229,17 +326,17 @@ pub struct Joined {
 }
 
 impl JoinerReady {
-    /// The words to compare with those of the other screen.
+    /// The icons to compare with those of the other screen.
     #[must_use]
-    pub fn words(&self) -> CheckWords {
-        self.words
+    pub fn icons(&self) -> CheckIcons {
+        self.icons
     }
 
     /// Reads the next message. Returns whether the whole book has come, which means that the person has confirmed on
     /// the other device.
     ///
     /// # Errors
-    /// If the book is not valid, or not given by the device that showed the QR code.
+    /// If the book is not valid, or not given by the device that showed the invitation.
     pub fn receive(&mut self, message: &[u8]) -> Result<bool> {
         if self.joined.is_some() {
             return Err(Error::Handshake);
@@ -250,12 +347,13 @@ impl JoinerReady {
         Ok(self.joined.is_some())
     }
 
-    /// Joins the network. Only call this once the person has confirmed the words on this device too.
+    /// Joins the network. Returns the messages to send once it is saved too. Only call this once the person has confirmed the icons on this device too.
     ///
     /// # Errors
     /// If the book has not come yet.
-    pub fn finish(self) -> Result<Joined> {
-        self.joined.ok_or(Error::Handshake)
+    pub fn finish(mut self) -> Result<(Joined, Vec<Vec<u8>>)> {
+        let joined = self.joined.ok_or(Error::Handshake)?;
+        Ok((joined, self.channel.write(&JOINED)?))
     }
 
     fn read_book(&self, data: &[u8]) -> Result<Joined> {
@@ -273,7 +371,12 @@ impl JoinerReady {
         reader.finish()?;
 
         let book = Book::from_entries(&entries)?;
-        let inviter = book.active_device(self.invitation.inviter())?;
+        let inviter = match self.invitation.inviter() {
+            Some(inviter) => book.active_device(inviter)?,
+            None => {
+                book.state().active().find(|device| *device.local() == self.channel.remote).ok_or(Error::WrongDevice)?
+            }
+        };
         if self.channel.remote != *inviter.local() {
             return Err(Error::WrongDevice);
         }
@@ -291,44 +394,38 @@ impl JoinerReady {
     }
 }
 
-/// Reads and checks the description of the new device.
-fn read_joiner(channel: &Channel, data: &[u8]) -> Result<DeviceRecord> {
+/// Reads and checks the description of the new device. Returns its commitment too.
+fn read_joiner(channel: &Channel, data: &[u8]) -> Result<(DeviceRecord, [u8; 32])> {
     let mut reader = Reader::new(data);
-    reader.array_of(2)?;
+    reader.array_of(3)?;
     let before = reader.rest();
     let device = DeviceRecord::read(&mut reader, true)?;
     let length = before.len() - reader.rest().len();
     let encoded = before.get(..length).ok_or(Error::InvalidLength)?;
     let signature = reader.fixed()?;
+    let commitment = reader.fixed()?;
     reader.finish()?;
     device.identity().verify(Context::PairingJoiner, &[&channel.hash[..], encoded].concat(), &signature)?;
-    if channel.remote == *device.local() { Ok(device) } else { Err(Error::WrongDevice) }
+    if channel.remote == *device.local() { Ok((device, commitment)) } else { Err(Error::WrongDevice) }
 }
 
-fn derive(invitation: &Invitation, secret: &[u8], name: &str, output: &mut [u8]) -> Result<()> {
-    Hkdf::<Sha256>::new(Some(invitation.inviter().as_bytes()), secret)
-        .expand(&label(name), output)
-        .map_err(|_| Error::InvalidLength)
+fn commit(handshake: &[u8; 32], nonce: &[u8; 32]) -> [u8; 32] {
+    hash::hash("pairing-commit", &Zeroizing::new([&handshake[..], nonce].concat()))
 }
 
-/// The words of §9.4: 44 bits of the handshake hash, which covers everything both devices have seen.
-fn check_words(invitation: &Invitation, hash: &[u8; 32]) -> Result<CheckWords> {
-    let mut bytes = [0; 8];
-    derive(invitation, hash, "check-words", &mut bytes)?;
-    let bits = u64::from_be_bytes(bytes);
-    let mut words = [""; 4];
-    for (position, word) in words.iter_mut().enumerate() {
-        let index = u16::try_from(bits >> (53 - 11 * position) & 0x7ff).map_err(|_| Error::InvalidLength)?;
-        *word = invitation.language().word(index).ok_or(Error::InvalidLength)?;
-    }
-    Ok(words)
+/// The icons of §9.4. The handshake hash covers everything both devices have seen; the nonces leave one chance only to
+/// someone in the middle.
+fn check_icons(handshake: &[u8; 32], joiner: &[u8; 32], inviter: &[u8; 32]) -> CheckIcons {
+    icons::choose(&hash::hash("check-icons", &Zeroizing::new([&handshake[..], joiner, inviter].concat())))
 }
 
 fn handshake(invitation: &Invitation, keys: &DeviceKeys, initiator: bool) -> Result<HandshakeState> {
-    let mut prologue = Zeroizing::new(label("pairing"));
-    prologue.extend_from_slice(&invitation.encode());
+    let prologue = invitation.prologue()?;
     let mut psk = Zeroizing::new([0; 32]);
-    derive(invitation, &*invitation.psk, "pairing-psk", &mut *psk)?;
+    let salt = invitation.inviter();
+    Hkdf::<Sha256>::new(salt.as_ref().map(DeviceId::as_bytes), &*invitation.psk)
+        .expand(&label("pairing-psk"), &mut *psk)
+        .map_err(|_| Error::InvalidLength)?;
     let builder = snow::Builder::new(PATTERN.parse()?)
         .local_private_key(&**keys.local())?
         .prologue(&prologue)?
@@ -381,6 +478,11 @@ impl Channel {
         Ok(messages)
     }
 
+    fn read_nonce(&mut self, message: &[u8]) -> Result<Nonce> {
+        let data = self.read(message)?.ok_or(Error::Handshake)?;
+        Ok(Zeroizing::new(data.as_slice().try_into().map_err(|_| Error::Handshake)?))
+    }
+
     /// Reads a message, and returns the data once its last fragment has come.
     fn read(&mut self, message: &[u8]) -> Result<Option<Zeroizing<Vec<u8>>>> {
         let mut payload = Zeroizing::new(vec![0; message.len()]);
@@ -394,6 +496,44 @@ impl Channel {
             0 => Ok(Some(std::mem::take(&mut self.received))),
             1 if fragment.len() == MAX_FRAGMENT_LEN => Ok(None),
             _ => Err(Error::Handshake),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::DeviceKind;
+    use crate::rng::system_rng;
+
+    #[test]
+    fn a_nonce_cannot_change_once_the_other_is_known() {
+        // Otherwise, someone in the middle would try nonces until both screens show the same icons.
+        let mut rng = system_rng().unwrap();
+        let (laptop, phone) = (DeviceKeys::generate(&mut rng), DeviceKeys::generate(&mut rng));
+        let record = phone.record(DeviceKind::Phone, "Phone").unwrap();
+        for is_honest in [true, false] {
+            let (invitation, _) = Invitation::with_code(&mut rng);
+            let (joiner, first) = Joiner::new(invitation.clone(), &phone).unwrap();
+            let (mut inviter, answer) = Inviter::new(invitation, 1).answer(&mut rng, &laptop, &first, 0).unwrap();
+            let (mut joiner, messages) = joiner.read_answer(&mut rng, &phone, &record, &answer).unwrap();
+            inviter.receive(&messages[0], 0).unwrap();
+            let InviterStep::Send(nonce) = inviter.receive(&messages[1], 0).unwrap() else { panic!("no nonce") };
+            if !is_honest {
+                joiner.nonce[0] ^= 1;
+            }
+            let (_, messages) = joiner.reveal(&nonce[0]).unwrap();
+            let end = inviter.receive(&messages[0], 0);
+            assert_eq!(matches!(end, Ok(InviterStep::Ready(_))), is_honest);
+            assert_eq!(matches!(end, Err(Error::Handshake)), !is_honest);
+        }
+    }
+
+    #[test]
+    fn icons_depend_on_everything() {
+        let icons = |bytes: [u8; 3]| check_icons(&[bytes[0]; 32], &[bytes[1]; 32], &[bytes[2]; 32]);
+        for other in [[1, 0, 0], [0, 1, 0], [0, 0, 1]] {
+            assert_ne!(icons([0; 3]), icons(other));
         }
     }
 }

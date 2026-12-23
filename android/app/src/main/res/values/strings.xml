@@ -64,15 +64,15 @@
     <string name="recovery_words">12 recovery words</string>
     <string name="recover_choose">Check the devices that you still have. The others will not receive anything anymore.</string>
     <string name="recover_button">Get it back</string>
-    <string name="invite_text">On the other device, open Navette, choose “Join my devices”, then scan this code. It works for a short time only.</string>
+    <string name="invite_text">Scan this code with the camera of the other device, or in Navette: “Join my devices”. It is renewed by itself.</string>
     <string name="qr_code">QR code to scan with the other device</string>
     <string name="join_text">On a device that already has Navette, choose “Add a device”.</string>
     <string name="scan">Scan the code</string>
-    <string name="code_field">Or paste the code</string>
+    <string name="code_field">Or type the code</string>
     <string name="join_button">Join</string>
-    <string name="compare_text">Check that both devices show exactly these words.</string>
-    <string name="words_same">They are the same</string>
-    <string name="words_different">They are different</string>
+    <string name="compare_text">Check that both devices show the same icons, in the same order.</string>
+    <string name="icons_same">They are the same</string>
+    <string name="icons_different">They are different</string>
     <string name="confirm_on_other">Confirm on the other device too.</string>
     <string name="pairing_done">Your devices are linked.</string>
     <string name="rename">Rename</string>
@@ -128,7 +128,7 @@
     <string name="failure_busy">The relay is not available for now. Try again later.</string>
     <string name="failure_other_device_left">The devices were not linked.</string>
     <string name="failure_invalid_code">This code is not valid.</string>
-    <string name="failure_expired_code">This code has expired. Show a new one.</string>
+    <string name="failure_expired_code">This code has expired. Scan the new one.</string>
     <string name="failure_invalid_words">These are not the words of this network.</string>
     <string name="failure_invalid_name">The name must have 1 to 64 characters.</string>
     <string name="failure_too_large">It is too large: 100 MB at most over the Internet, 4 GB on the local network.</string>
@@ -186,4 +186,88 @@
     <string name="hide_text">In the next screen, turn off “Connection” only. Navette keeps working in the background, and still tells you about received files.</string>
     <string name="hide_open">Open the setting</string>
     <string name="hide_keep">Keep it</string>
+    <string name="no_camera_there">The other device has no camera</string>
+    <string name="show_qr">Show the QR code again</string>
+    <string name="code_text">On the other device, open Navette, choose “Join my devices”, then type this code.</string>
+    <string name="code_same_network">If the devices are not on the same network, also enter the address of the relay: %1$s</string>
+    <string name="relay_if_far">Relay address, if the devices are not on the same network</string>
+    <string name="scanned_text">A pairing code of Navette was opened. If you just scanned it on one of your devices, check the name of this one, then join.</string>
+    <string name="already_linked">This phone already has its devices: use “Add a device” on it</string>
+    <string name="failure_code_not_found">No device shows this code. Check it, and put both devices on the same network, or enter the address of the relay.</string>
+    <string name="download">Download</string>
+    <string name="print">Print</string>
+    <string name="save_pdf">Save as PDF</string>
+    <string name="save_text">Save as text (.txt)</string>
+    <string name="sheet_name">Navette - recovery words</string>
+    <string name="sheet_title">Navette: recovery words</string>
+    <string name="sheet_saved">Saved. This file is not encrypted: keep it somewhere safe.</string>
+    <string name="sheet_not_saved">The file could not be saved</string>
+    <string name="sheet_text">If you lose all your devices, these 12 words and the address of your relay let you get your network back: in Navette, choose “I lost my devices”. Anyone who has them can do the same: keep this page somewhere safe, and never send it.</string>
+    <!-- In the order of the protocol, like CheckIcons.kt. -->
+    <string-array name="check_icons">
+        <item>Star</item>
+        <item>Heart</item>
+        <item>Sun</item>
+        <item>Cloud</item>
+        <item>Fire</item>
+        <item>Snowflake</item>
+        <item>Rainbow</item>
+        <item>Umbrella</item>
+        <item>Tree</item>
+        <item>Cactus</item>
+        <item>Sunflower</item>
+        <item>Mushroom</item>
+        <item>Apple</item>
+        <item>Banana</item>
+        <item>Strawberry</item>
+        <item>Carrot</item>
+        <item>Cheese</item>
+        <item>Pizza</item>
+        <item>Ice cream</item>
+        <item>Cake</item>
+        <item>Cup</item>
+        <item>Cat</item>
+        <item>Fish</item>
+        <item>Elephant</item>
+        <item>Penguin</item>
+        <item>Butterfly</item>
+        <item>Turtle</item>
+        <item>Snail</item>
+        <item>Octopus</item>
+        <item>Giraffe</item>
+        <item>House</item>
+        <item>Tent</item>
+        <item>Bicycle</item>
+        <item>Car</item>
+        <item>Airplane</item>
+        <item>Sailboat</item>
+        <item>Rocket</item>
+        <item>Key</item>
+        <item>Scissors</item>
+        <item>Hammer</item>
+        <item>Magnet</item>
+        <item>Light bulb</item>
+        <item>Alarm clock</item>
+        <item>Bell</item>
+        <item>Computer</item>
+        <item>Telephone</item>
+        <item>Camera</item>
+        <item>Headphones</item>
+        <item>Guitar</item>
+        <item>Trumpet</item>
+        <item>Drum</item>
+        <item>Book</item>
+        <item>Pencil</item>
+        <item>Envelope</item>
+        <item>Folder</item>
+        <item>Gift</item>
+        <item>Balloon</item>
+        <item>Crown</item>
+        <item>Glasses</item>
+        <item>Boot</item>
+        <item>Football</item>
+        <item>Dice</item>
+        <item>Puzzle</item>
+        <item>Anchor</item>
+    </string-array>
 </resources>

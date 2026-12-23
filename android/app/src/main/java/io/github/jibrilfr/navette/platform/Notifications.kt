@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -46,21 +45,6 @@ object Notifications {
             ),
         )
     }
-
-    /** Whether the permanent notification is shown: the person can turn off its channel alone. */
-    fun isConnectionShown(context: Context): Boolean {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val channel = manager.getNotificationChannel(CONNECTION)
-        return manager.areNotificationsEnabled() && channel?.importance != NotificationManager.IMPORTANCE_NONE
-    }
-
-    /** Opens the settings of the permanent notification alone. */
-    fun openConnectionSettings(context: Context) =
-        context.startActivity(
-            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, CONNECTION),
-        )
 
     fun connection(
         context: Context,

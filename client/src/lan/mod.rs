@@ -5,6 +5,7 @@
 
 mod discovery;
 mod link;
+pub(crate) mod meeting;
 mod wire;
 
 pub(crate) use wire::{read_message, write_message};

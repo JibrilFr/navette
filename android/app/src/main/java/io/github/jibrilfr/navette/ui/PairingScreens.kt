@@ -40,32 +40,56 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Pairing
 import io.github.jibrilfr.navette.core.qrCode
+import io.github.jibrilfr.navette.platform.LocalNetwork
+import kotlinx.coroutines.launch
 
 /** Shows a code to another device, to add it. */
 @Composable
 fun InviteScreen(
     session: Session,
     pairing: Pairing,
+    relay: String?,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val action = rememberAction()
-    val start = { action.run { session.ask { it.invite(wordLanguage(context)) } } }
+    var isByCode by rememberSaveable { mutableStateOf(false) }
+    val start = { action.run { session.ask { it.invite(isByCode) } } }
+    val change = {
+        isByCode = !isByCode
+        start()
+    }
     LaunchedEffect(Unit) { if (pairing == Pairing.None) start() }
     Page(stringResource(R.string.add_device), onDone, modifier) {
         FailureNotice(action.failure)
         if (pairing is Pairing.Showing) {
             SecretWindow()
             Explanation(R.string.invite_text)
-            QrCode(pairing.code)
-            CopyButton(pairing.code, isSecret = true)
+            QrCode(pairing.link)
+            MainButton(stringResource(R.string.no_camera_there), change, isMain = false)
+        } else if (pairing is Pairing.ShowingCode) {
+            SecretWindow()
+            // The other device looks for this one.
+            val lifecycle = LocalLifecycleOwner.current
+            LaunchedEffect(lifecycle) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) LocalNetwork.listen(context) }
+            }
+            CodeToType(pairing.code, relay)
+            MainButton(stringResource(R.string.show_qr), change, isMain = false)
         } else if (pairing == Pairing.None && action.failure != null) {
             MainButton(stringResource(R.string.retry), start)
         } else {
@@ -74,11 +98,33 @@ fun InviteScreen(
     }
 }
 
-/** Joins the network of the device that shows a code. */
+@Composable
+private fun CodeToType(
+    code: String,
+    relay: String?,
+) {
+    Explanation(R.string.code_text)
+    Frame {
+        Text(
+            code,
+            Modifier.fillMaxWidth().padding(16.dp, 28.dp),
+            style = MaterialTheme.typography.displaySmall,
+            fontFamily = FontFamily.Monospace,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+    }
+    if (relay != null) {
+        Text(stringResource(R.string.code_same_network, relay), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Joins the network of the device that shows a code. [scanned] is a code that another app scanned. */
 @Composable
 fun JoinScreen(
     session: Session,
     pairing: Pairing,
+    scanned: String?,
     onBack: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
@@ -86,6 +132,7 @@ fun JoinScreen(
     val context = LocalContext.current
     val action = rememberAction()
     var code by remember { mutableStateOf("") }
+    var relay by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf(defaultName(context)) }
     var isScanning by rememberSaveable { mutableStateOf(false) }
     val permission =
@@ -93,15 +140,27 @@ fun JoinScreen(
     AskLocalNetwork(session)
     val join = { text: String ->
         isScanning = false
-        action.run { session.ask { it.join(text, name, deviceKind(context)) } }
+        session.scope.launch { LocalNetwork.listen(context) }
+        action.run { session.ask { it.join(text, relay, name, deviceKind(context)) } }
     }
     Page(stringResource(R.string.welcome_join), onBack, modifier) {
         if (pairing != Pairing.None) {
             PairingSteps(session, pairing, { action.run { session.ask { it.closePairing() } } }, onDone)
             return@Page
         }
-        Explanation(R.string.join_text)
+        Explanation(if (scanned == null) R.string.join_text else R.string.scanned_text)
         NameField(name, { name = it })
+        if (scanned != null) {
+            // Only the person starts it: any app can open such a link.
+            FailureNotice(action.failure)
+            MainButton(
+                stringResource(R.string.join_button),
+                { join(scanned) },
+                isEnabled = name.isNotBlank(),
+                isBusy = action.isRunning,
+            )
+            return@Page
+        }
         if (isScanning) {
             Scanner(join, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
         } else {
@@ -122,7 +181,16 @@ fun JoinScreen(
             Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.code_field)) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            keyboardOptions =
+                KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, KeyboardType.Ascii),
+        )
+        OutlinedTextField(
+            relay,
+            { relay = it },
+            Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.relay_if_far)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
         )
         FailureNotice(action.failure)
         MainButton(
@@ -145,25 +213,17 @@ private fun PairingSteps(
 ) {
     val answer = rememberAction()
     when (pairing) {
-        Pairing.None, Pairing.Opening, is Pairing.Showing -> {
+        Pairing.None, Pairing.Opening, is Pairing.Showing, is Pairing.ShowingCode -> {
             Waiting(R.string.connecting)
         }
 
         is Pairing.Comparing -> {
             Explanation(R.string.compare_text)
-            Frame {
-                Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    Arrangement.spacedBy(12.dp),
-                    Alignment.CenterHorizontally,
-                ) {
-                    pairing.words.forEach { Text(it, style = MaterialTheme.typography.headlineSmall) }
-                }
-            }
-            MainButton(stringResource(R.string.words_same), { answer.run { session.ask { it.answerWords(true) } } })
+            CheckIcons(pairing.icons)
+            MainButton(stringResource(R.string.icons_same), { answer.run { session.ask { it.answerIcons(true) } } })
             MainButton(
-                stringResource(R.string.words_different),
-                { answer.run { session.ask { it.answerWords(false) } } },
+                stringResource(R.string.icons_different),
+                { answer.run { session.ask { it.answerIcons(false) } } },
                 isMain = false,
             )
         }

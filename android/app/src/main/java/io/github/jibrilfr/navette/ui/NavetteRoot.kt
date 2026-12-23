@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -124,11 +125,16 @@ private fun CurrentScreen(
     val home = { screen = Screens.HOME }
     BackHandler(screen != Screens.HOME) {
         if (screen == Screens.INVITE || screen == Screens.JOIN) session.closePairing()
+        session.scanned.value = null
         screen = parent(screen)
     }
     val network = state.network
     val pairing = state.pairing
+    val scanned by session.scanned.collectAsStateWithLifecycle()
+    val isBusy = isBusy(pairing, creation, screen)
+    OnScanned(session, scanned, network != null, isBusy) { screen = Screens.JOIN }
     val endPairing = {
+        session.scanned.value = null
         session.closePairing()
         home()
     }
@@ -139,7 +145,7 @@ private fun CurrentScreen(
         }
 
         screen == Screens.JOIN && (network == null || pairing != Pairing.None) -> {
-            JoinScreen(session, pairing, endPairing, endPairing)
+            JoinScreen(session, pairing, scanned, endPairing, endPairing)
         }
 
         // The network appears a little before its words.
@@ -150,10 +156,41 @@ private fun CurrentScreen(
         else -> {
             when (screen) {
                 in SETTINGS_SCREENS -> settings(network, screen) { screen = it }
-                Screens.INVITE -> InviteScreen(session, pairing, endPairing)
+                Screens.INVITE -> InviteScreen(session, pairing, network.relay, endPairing)
                 Screens.HISTORY -> HistoryScreen(session, history, home)
                 else -> NetworkScreens(session, network, screen, { screen = it })
             }
+        }
+    }
+}
+
+/** Whether the person is doing something that must not be interrupted. */
+private fun isBusy(
+    pairing: Pairing,
+    creation: Creation,
+    screen: String,
+) = pairing != Pairing.None || creation != Creation.None || screen !in listOf(Screens.HOME, Screens.JOIN)
+
+/** Another app scanned a code: it is only useful to a device without a network. */
+@Composable
+private fun OnScanned(
+    session: Session,
+    scanned: String?,
+    hasNetwork: Boolean,
+    isBusy: Boolean,
+    onJoin: () -> Unit,
+) {
+    val join by rememberUpdatedState(onJoin)
+    val context = LocalContext.current
+    LaunchedEffect(scanned) {
+        if (scanned != null && hasNetwork) {
+            session.scanned.value = null
+            Toast.makeText(context, R.string.already_linked, Toast.LENGTH_LONG).show()
+        } else if (scanned != null && isBusy) {
+            // A link must not interrupt what the person does: it can be scanned again.
+            session.scanned.value = null
+        } else if (scanned != null) {
+            join()
         }
     }
 }

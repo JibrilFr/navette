@@ -1,8 +1,6 @@
 package io.github.jibrilfr.navette.ui
 
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,7 +18,6 @@ import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.platform.Clipboard
-import io.github.jibrilfr.navette.platform.Notifications
 
 @Composable
 fun SettingsScreen(
@@ -49,7 +46,7 @@ fun SettingsScreen(
             LinkRow(
                 stringResource(R.string.hide_notification),
                 R.drawable.ic_settings,
-                { Notifications.openConnectionSettings(context) },
+                { openConnectionSettings(context) },
                 detail = stringResource(R.string.hide_notification_detail),
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

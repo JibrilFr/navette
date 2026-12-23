@@ -158,22 +158,45 @@ fn text(text: &str) -> ExchangeContent {
 }
 
 fn pair(inviter: &Phone, new: &Phone, name: &str) {
-    inviter.app().invite(Language::French).unwrap();
+    inviter.app().invite(false).unwrap();
     let code = inviter.wait("code", |state| match &state.pairing {
-        Pairing::Showing { code, .. } => Some(code.clone()),
+        Pairing::Showing { link } => Some(link.clone()),
         _ => None,
     });
-    new.app().join(&code, name, DeviceKind::Phone).unwrap();
-    let words = |state: &State| match &state.pairing {
-        Pairing::Comparing { words } => Some(words.clone()),
+    new.app().join(&code, "", name, DeviceKind::Phone).unwrap();
+    let icons = |state: &State| match &state.pairing {
+        Pairing::Comparing { icons } => Some(icons.clone()),
         _ => None,
     };
-    assert_eq!(inviter.wait("words", words), new.wait("words", words));
-    new.app().answer_words(true);
-    inviter.app().answer_words(true);
+    assert_eq!(inviter.wait("icons", icons), new.wait("icons", icons));
+    new.app().answer_icons(true);
+    inviter.app().answer_icons(true);
     for phone in [inviter, new] {
         phone.wait("paired", |state| (state.pairing == Pairing::Done).then_some(()));
     }
+}
+
+#[test]
+fn a_refusal_on_the_new_device_can_be_tried_again() {
+    let (laptop, phone) = (Phone::open(true), Phone::open(true));
+    laptop.app().create_local("My laptop", DeviceKind::Laptop).unwrap();
+    laptop.app().invite(false).unwrap();
+    let link = laptop.wait("link", |state| match &state.pairing {
+        Pairing::Showing { link } => Some(link.clone()),
+        _ => None,
+    });
+    phone.app().join(&link, "", "My phone", DeviceKind::Phone).unwrap();
+    for device in [&laptop, &phone] {
+        device.wait("icons", |state| matches!(state.pairing, Pairing::Comparing { .. }).then_some(()));
+    }
+    laptop.app().answer_icons(true);
+    laptop.wait("device added", |state| (state.network.as_ref()?.devices.len() == 2).then_some(()));
+    phone.app().answer_icons(false);
+    // The laptop had accepted: it does not keep a device that refused.
+    laptop.wait("refused", |state| (state.pairing == Pairing::Failed(Failure::OtherDeviceLeft)).then_some(()));
+    laptop.wait("device removed", |state| (state.network.as_ref()?.devices.len() == 1).then_some(()));
+    pair(&laptop, &phone, "My phone");
+    laptop.wait("both devices", |state| (state.network.as_ref()?.devices.len() == 2).then_some(()));
 }
 
 /// Bytes that are different in each part, so that a part at the wrong place is seen.

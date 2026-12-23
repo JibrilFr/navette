@@ -6,19 +6,18 @@
 use navette_client::engine::{Clock, Engine, Event, Sent, Source};
 use navette_client::membership::{Membership, device_keys};
 use navette_client::relay::{Command, Connector, Host, Link, Recovery, RelayError};
-use navette_client::relay::{Place, invite, join, set_up, synchronise};
+use navette_client::relay::{Place, join, set_up, synchronise, wait};
 use navette_client::storage::{SecretStore, Storage};
 use navette_client::{Error, Result};
 use navette_core::book::{Book, Operation, Relay, Signer};
 use navette_core::content::{Description, Kind};
 use navette_core::device::DeviceKind;
 use navette_core::id::DeviceId;
-use navette_core::invitation::{Invitation, Rendezvous};
+use navette_core::invitation::{INVITATION_LIFETIME_MS, Invitation, Rendezvous};
 use navette_core::pairing::Inviter;
 use navette_core::recovery::RecoveryWords;
 use navette_core::relay_url::RelayUrl;
 use navette_core::rng::system_rng;
-use navette_core::words::Language;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject as _;
 use std::collections::BTreeMap;
@@ -230,28 +229,33 @@ impl Test {
         let keys = device_keys(&storage).unwrap();
         let record = keys.record(DeviceKind::Phone, name).unwrap();
         let rendezvous = Rendezvous::Relay(self.relay.clone());
-        let invitation = Invitation::new(&mut system_rng().unwrap(), inviter.id, rendezvous, Language::French, now());
-        let code = invitation.to_text();
+        let invitation = Invitation::new(&mut system_rng().unwrap(), inviter.id, rendezvous);
+        let code = invitation.to_link().unwrap();
         let inviter_keys = device_keys(&self::storage(&inviter.directory, &inviter.secrets)).unwrap();
         let (is_open, opened) = oneshot::channel();
-        let Rendezvous::Relay(relay) = invitation.rendezvous().clone() else { unreachable!() };
-        let place = Place::Relay(relay);
-        let inviting = invite(&self.connector, place, Inviter::new(invitation), &inviter_keys, now, || {
-            is_open.send(()).unwrap();
-        });
+        let waiting = Inviter::new(invitation, now() + INVITATION_LIFETIME_MS);
+        let inviting = async {
+            let place = Place::Relay(self.relay.clone());
+            let caller = wait(&self.connector, place, waiting, now(), || is_open.send(()).unwrap()).await?;
+            caller.greet(&inviter_keys, now).await
+        };
         let joining = async {
             opened.await.unwrap();
-            join(&self.connector, Invitation::from_text(&code).unwrap(), &keys, &record).await
+            join(&self.connector, Invitation::from_link(&code).unwrap(), None, &keys, &record).await
         };
         let (arrival, joining) = tokio::join!(inviting, joining);
         let (arrival, joining) = (arrival.unwrap(), joining.unwrap());
-        assert_eq!(arrival.ready.words(), joining.words());
+        assert_eq!(arrival.ready.icons(), joining.icons());
         let (ready, welcoming) = arrival.split();
-        let messages = inviter.run(move |engine, clock| engine.add_device(ready, clock).unwrap()).await;
-        let (welcomed, joined) = tokio::join!(welcoming.finish(messages), joining.finish());
+        let (end, messages) = inviter.run(move |engine, clock| engine.add_device(ready, clock).unwrap()).await;
+        let arrive = async {
+            let (joined, arrival) = joining.finish().await.unwrap();
+            let membership = Membership::join(storage, joined.book, joined.secrets, now()).unwrap();
+            arrival.confirm().await.unwrap();
+            membership
+        };
+        let (welcomed, membership) = tokio::join!(welcoming.finish(end, messages), arrive);
         welcomed.unwrap();
-        let joined = joined.unwrap();
-        let membership = Membership::join(storage, joined.book, joined.secrets, now()).unwrap();
         Device::start(directory, secrets, membership, &self.connector)
     }
 }

@@ -14,7 +14,10 @@ export global Texts {
         if (problem == Problem.busy) { return @tr("The relay is not available for now. Try again later."); }
         if (problem == Problem.other-device-left) { return @tr("The devices were not linked."); }
         if (problem == Problem.invalid-code) { return @tr("This code is not valid."); }
-        if (problem == Problem.expired-code) { return @tr("This code has expired. Show a new one."); }
+        if (problem == Problem.expired-code) { return @tr("This code has expired. Scan the new one."); }
+        if (problem == Problem.code-not-found) { return @tr("No device shows this code. Check it, and put both devices on the same network, or enter the address of the relay."); }
+        if (problem == Problem.not-printed) { return @tr("The page could not be printed. Save it as a PDF, then print it."); }
+        if (problem == Problem.not-saved) { return @tr("The file could not be saved"); }
         if (problem == Problem.invalid-words) { return @tr("These are not the words of this network."); }
         if (problem == Problem.invalid-name) { return @tr("The name must have 1 to 64 characters."); }
         if (problem == Problem.too-large) { return @tr("It is too large: 100 MB at most over the Internet, 4 GB on the local network."); }
@@ -41,6 +44,12 @@ export global Texts {
     public pure function menu-entry() -> string { return @tr("Send with Navette"); }
     public pure function recovery-note(relay: string, words: string) -> string {
         return @tr("Navette relay: {}", relay) + "\n" + @tr("Recovery words: {}", words);
+    }
+    public pure function sheet-name() -> string { return @tr("Navette - recovery words"); }
+    public pure function sheet-title() -> string { return @tr("Navette: recovery words"); }
+    public pure function sheet-relay(relay: string) -> string { return @tr("Relay: {}", relay); }
+    public pure function sheet-text() -> string {
+        return @tr("If you lose all your devices, these 12 words and the address of your relay let you get your network back: in Navette, choose “I lost my devices”. Anyone who has them can do the same: keep this page somewhere safe, and never send it.");
     }
     public pure function sent-to(device: string) -> string { return @tr("Sent to {}", device); }
     public pure function app-on(app: string, device: string) -> string { return app + " · " + device; }

@@ -4,6 +4,7 @@
 use libfuzzer_sys::fuzz_target;
 use navette_core::ack::Ack;
 use navette_core::book::{Book, Entry};
+use navette_core::invitation::Invitation;
 use navette_core::item::SealedItem;
 use navette_core::message::Message;
 use navette_core::receive_key::Announcement;
@@ -33,6 +34,10 @@ fuzz_target!(|bytes: &[u8]| {
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
         let _ = RecoveryWords::parse(text);
+        let _ = Invitation::from_code(text);
+        if let Ok(invitation) = Invitation::from_link(text) {
+            assert_eq!(Invitation::from_link(&invitation.to_link().unwrap()).unwrap(), invitation);
+        }
         if let Ok(url) = RelayUrl::parse(text) {
             // What is normalised once stays the same.
             assert_eq!(RelayUrl::from_normalised(url.as_str()).unwrap(), url);

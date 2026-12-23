@@ -12,6 +12,7 @@ mod lan;
 pub mod membership;
 pub mod packets;
 pub mod relay;
+pub mod sheet;
 pub mod storage;
 #[cfg(test)]
 mod testing;

@@ -20,6 +20,7 @@ pub mod device;
 mod envelope;
 mod error;
 mod hash;
+pub mod icons;
 pub mod id;
 pub mod invitation;
 pub mod item;

@@ -5,7 +5,7 @@ use crate::instance::Order;
 use crate::phone::Phones;
 use crate::secrets::DpapiStore;
 use crate::ui::{MainWindow, Model, Problem, Screen};
-use crate::{downloads, integration, notify, phone, show};
+use crate::{downloads, integration, notify, phone, print, show};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{
     App, Config, Exchange, ExchangeContent, ExchangeKind, IncomingFile, OutgoingFile, Platform, ReceivedCopy,
@@ -22,6 +22,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use zeroize::Zeroizing;
 
 /// The words of a network that was created, until the person says that they are kept.
 const WORDS: &str = "words-to-keep";
@@ -539,10 +540,35 @@ impl Session {
         }
     }
 
+    /// Shows the printing window of Windows. It stays open as long as the person wants.
+    pub(crate) fn print_sheet(self: &Arc<Self>, pdf: Zeroizing<Vec<u8>>) {
+        let this = Arc::clone(self);
+        thread::spawn(move || {
+            if print::print(&pdf).is_err() {
+                this.on_window(|window| window.global::<Model>().set_problem(Problem::NotPrinted));
+            }
+        });
+    }
+
+    /// Lets the person choose where to save the recovery words.
+    pub(crate) fn save_sheet(self: &Arc<Self>, name: String, extension: &'static str, content: Zeroizing<Vec<u8>>) {
+        let this = Arc::clone(self);
+        thread::spawn(move || {
+            let window = rfd::FileDialog::new().add_filter(extension, &[extension]);
+            let Some(path) = window.set_file_name(format!("{name}.{extension}")).save_file() else { return };
+            let is_saved = std::fs::write(path, &*content).is_ok();
+            this.on_window(move |window| {
+                let model = window.global::<Model>();
+                model.set_was_saved(is_saved);
+                model.set_problem(if is_saved { Problem::None } else { Problem::NotSaved });
+            });
+        });
+    }
+
     pub(crate) fn words_kept(self: &Arc<Self>) {
         let _ = self.secrets.delete(WORDS);
         self.on_window(|window| window.global::<Model>().set_recovery_words([].into()));
-        self.invite();
+        self.invite(false);
     }
 
     pub(crate) fn leave(self: &Arc<Self>) {
@@ -554,10 +580,10 @@ impl Session {
         });
     }
 
-    pub(crate) fn invite(self: &Arc<Self>) {
+    pub(crate) fn invite(self: &Arc<Self>, by_code: bool) {
         self.on_window(|window| window.global::<Model>().set_screen(Screen::Invite));
-        self.run(|session| {
-            let result = session.app()?.invite(language()).map_err(Problem::from);
+        self.run(move |session| {
+            let result = session.app()?.invite(by_code).map_err(Problem::from);
             if let Err(problem) = result {
                 session.on_window(move |window| show::pairing_failed(window, problem));
             }
@@ -611,7 +637,7 @@ impl Session {
     }
 }
 
-/// The recovery words and the four words of a pairing are in the language of Windows.
+/// The recovery words are in the language of Windows.
 fn language() -> Language {
     if sys_locale::get_locale().is_some_and(|locale| locale.starts_with("fr")) {
         Language::French

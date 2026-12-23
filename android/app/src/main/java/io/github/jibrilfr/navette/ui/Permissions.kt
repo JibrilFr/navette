@@ -26,7 +26,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.platform.LocalNetwork
-import io.github.jibrilfr.navette.platform.Notifications
 
 /**
  * Explains the permanent notification, asks to show notifications and to find the devices around, then offers once to
@@ -38,9 +37,9 @@ fun AskPermissions(session: Session) {
     val kept = remember { context.getSharedPreferences("notifications", Context.MODE_PRIVATE) }
     var isExplained by rememberSaveable { mutableStateOf(!mustAskNotifications(context)) }
     var isOffered by remember { mutableStateOf(kept.getBoolean(OFFERED, false)) }
-    var isShown by remember { mutableStateOf(Notifications.isConnectionShown(context)) }
+    var isShown by remember { mutableStateOf(isConnectionShown(context)) }
     LifecycleResumeEffect(Unit) {
-        isShown = Notifications.isConnectionShown(context)
+        isShown = isConnectionShown(context)
         onPauseOrDispose {}
     }
     if (!isExplained) {
@@ -50,13 +49,13 @@ fun AskPermissions(session: Session) {
     val notifications =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null
     Ask(session, listOfNotNull(notifications, LocalNetwork.permission)) {
-        isShown = Notifications.isConnectionShown(context)
+        isShown = isConnectionShown(context)
     }
     if (isShown && !isOffered) {
         Choice(R.string.hide_title, R.string.hide_text, R.string.hide_open, R.string.hide_keep) { isAccepted ->
             isOffered = true
             kept.edit { putBoolean(OFFERED, true) }
-            if (isAccepted) Notifications.openConnectionSettings(context)
+            if (isAccepted) openConnectionSettings(context)
         }
     }
 }

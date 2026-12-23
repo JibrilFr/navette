@@ -52,7 +52,7 @@ fn an_app_without_a_network_says_so() {
     assert_eq!(app.state(), State::default());
     assert_eq!(app.copied(ExchangeContent::Text("a".into()), false), Err(Failure::NoNetwork));
     assert_eq!(
-        app.join("navette:1:nothing", "Phone", navette_core::device::DeviceKind::Phone),
+        app.join("navette://pair/1/nothing", "", "Phone", navette_core::device::DeviceKind::Phone),
         Err(Failure::InvalidCode)
     );
     assert_eq!(app.start_recovery("relay.example", "not words"), Err(Failure::InvalidWords));

@@ -164,6 +164,8 @@ struct Shared {
     draft: Option<Draft>,
     recovering: Option<Recovering>,
     pairing: Option<JoinHandle<()>>,
+    /// Changes each time a pairing is closed: what is left of it must not be shown anymore.
+    pairing_turn: u64,
     /// Whether the words are the same on both screens.
     answer: Option<oneshot::Sender<bool>>,
 }
@@ -212,6 +214,7 @@ impl App {
             draft: None,
             recovering: None,
             pairing: None,
+            pairing_turn: 0,
             answer: None,
         };
         let app = Self { inner: Arc::new(Inner { config, connector, storage, shared: Mutex::new(shared) }), runtime };

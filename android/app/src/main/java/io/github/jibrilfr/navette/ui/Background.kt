@@ -2,12 +2,14 @@ package io.github.jibrilfr.navette.ui
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.net.toUri
+import io.github.jibrilfr.navette.platform.Notifications
 
 /** Whether Android lets the app run when it is not on the screen. */
 enum class Background { FREE, LIMITED, FORBIDDEN }
@@ -33,3 +35,18 @@ fun allowBackground(context: Context) {
         context.startActivity(details)
     }
 }
+
+/** Whether the permanent notification is shown: the person can turn off its channel alone. */
+fun isConnectionShown(context: Context): Boolean {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val channel = manager.getNotificationChannel(Notifications.CONNECTION)
+    return manager.areNotificationsEnabled() && channel?.importance != NotificationManager.IMPORTANCE_NONE
+}
+
+/** Opens the settings of the permanent notification alone. */
+fun openConnectionSettings(context: Context) =
+    context.startActivity(
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, Notifications.CONNECTION),
+    )

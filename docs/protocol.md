@@ -865,46 +865,66 @@ relay  → device: [36, {1: [* [device_id, bstr]]}]  ; enc([* bstr]) of each dev
 
 ## 9. Pairing a new device
 
-### 9.1 The code
+### 9.1 The invitation
 
-An active device (the **inviter**) shows a QR code valid for **90 seconds**:
+An active device (the **inviter**) shows an **invitation**, in one of two forms.
+
+**A QR code**, valid for **90 seconds**. While the screen is open, the app shows a new one every 60 seconds, so the
+previous one still works for 30 seconds:
 
 ```cddl
 invitation = {
   1: uint,                   ; protocol version
   2: bstr .size 16,          ; psk: random(16)
   3: bstr .size 16,          ; inviter device_id
-  4: uint,                   ; expires_at, ms
-  5: rendezvous,
-  6: uint,                   ; word list for the check words: 0 English, 1 French
+  4: rendezvous,
 }
 rendezvous = [0, tstr]                  ; through the relay at this URL
            / [1, [+ tstr], uint]        ; directly: local addresses and TCP port of the inviter
 ```
 
-The QR code holds `navette:1:` followed by the base64url of `enc(invitation)`, without padding. There are at most 16
-addresses of at most 64 characters. The **inviter** enforces `expires_at`; the new device ignores it, since its clock may
-be wrong.
+The QR code holds the link `navette://pair/1/` followed by the base64url of `enc(invitation)`, without padding, so
+that any app that scans it can open Navette. There are at most 16 addresses of at most 64 characters. An app that is
+opened by such a link MUST wait for the person before it joins: any page or app can open a link.
+
+**A short code**, for a device without a camera, valid for **10 minutes**: 8 random letters of the alphabet
+`0123456789ABCDEFGHJKMNPQRSTVWXYZ` (40 bits), shown as `XXXX-XXXX`. When it is typed, case, spaces and hyphens do not
+matter, `O` is read as `0`, `I` and `L` as `1`. Then `psk = H16(L("pairing-code") ‖ letters)`, in ASCII capitals.
+
+Someone who hears the short code being used on the network can find it by trying all of them, unlike a QR code. This
+gives them no more than a photograph of the QR code would: the check icons (§9.4) protect both forms.
+
+The **inviter** enforces the time limits, on its own clock. Several invitations may be open at once (two QR codes):
+the first device that sends a handshake message to one of them closes all the others.
 
 ### 9.2 Handshake
 
-The two devices run **Noise_XXpsk3_25519_ChaChaPoly_SHA256** ([Noise, revision 34](https://noiseprotocol.org/noise.html)),
-the new device as initiator and the inviter as responder, with:
+The two devices run **Noise_XXpsk3_25519_ChaChaPoly_SHA256** ([Noise, revision
+34](https://noiseprotocol.org/noise.html)), the new device as initiator and the inviter as responder, with:
 
-- prologue: `L("pairing") ‖ enc(invitation)`;
-- psk: `HKDF(psk, inviter_id, L("pairing-psk"), 32)`;
+- prologue: `L("pairing") ‖ enc(invitation)` with a QR code, `L("pairing-by-code") ‖ psk` with a short code;
+- psk: `HKDF(psk, inviter_id, L("pairing-psk"), 32)`, where `inviter_id` is empty with a short code;
 - static keys: each device's `LK`.
 
 The handshake MUST finish within **30 seconds** of its first message.
 
 Through the relay, both devices open `wss://<relay>/v1/pair`, which needs no authentication (the new device is not
-allowed yet), and the frames travel as `[40, {1: rendezvous_id, 2: bytes}]` with
-`rendezvous_id = H16(L("rendezvous") ‖ psk)`: the relay forwards them between the two sockets that used the same
-identifier, accepts **only two** sockets per identifier, closes them after 120 seconds or 16 MiB, and limits connections per IP
-address. The inviter connects first and sends a frame with empty bytes, which opens the meeting point; the relay keeps
-no message for a side that is not there. When one side leaves, the relay closes the other. Directly, they travel over
-TCP, each frame prefixed with its length as `uint16_be`. The new device first sends the `rendezvous_id` in a frame of its
-own: the inviter ignores the connections that do not start with it, and they do not end the invitation.
+allowed yet), and the frames travel as `[40, {1: rendezvous_id, 2: bytes}]` with `rendezvous_id = H16(L("rendezvous")
+‖ psk)`: the relay forwards them between the two sockets that used the same identifier, accepts **only two** sockets
+per identifier, closes them after 120 seconds or 16 MiB, and limits connections per IP address. The inviter connects
+first and sends a frame with empty bytes, which opens the meeting point; the relay keeps no message for a side that is
+not there. When one side leaves, the relay closes the other. Directly, they travel over TCP, each frame prefixed with
+its length as `uint16_be`. The new device first sends the `rendezvous_id` in a frame of its own: the inviter ignores
+the connections that do not start with it, and they do not end the invitation.
+
+The relay closes a meeting point after 120 seconds: while it waits, the inviter closes its connection and opens
+another one every 45 seconds, so that a device that comes has the time to pair. A new device that finds nobody tries
+again for 6 seconds.
+
+With a short code, the inviter waits at the relay, if there is one, and on the local network at the same time. It
+announces a DNS-SD service of type `_navette-pair._tcp` with the instance name `hex(H16(L("pairing-name") ‖ psk))`.
+This name is not the `rendezvous_id`: a device that hears it must first find the code (§9.1) to use up the invitation.
+The new device searches this name first, then goes to the relay whose address the person typed, if any.
 
 Let `h` be the Noise handshake hash at the end of the handshake. The three handshake messages carry no payload.
 
@@ -914,29 +934,39 @@ Inside the encrypted channel, a message is cut into fragments of 65 518 bytes (t
 Noise transport message, after one byte: `01` if more follows, `00` for the last one. The inviter accepts at most
 4 KiB, the new device at most 15 MiB.
 
-1. The new device sends `[device, Sign(new IK, "pairing-joiner", h ‖ enc(device))]`. The inviter MUST check: the
-   signature, that `device_id` matches `IK`, that `IK` passes the checks of §1.3, and that `device.LK` equals the
-   Noise remote static key.
-2. The new device MUST check that the inviter's Noise static key is the `LK` of `inviter_id`, once it has the book
-   (step 4).
-3. Both devices show the **check words** (§9.4). The person must confirm on **both** screens.
+1. The new device draws `nonce_j = random(32)` and sends `[device, Sign(new IK, "pairing-joiner", h ‖ enc(device)),
+   H(L("pairing-commit") ‖ h ‖ nonce_j)]`. The inviter MUST check: the signature, that `device_id` matches `IK`, that
+   `IK` passes the checks of §1.3, and that `device.LK` equals the Noise remote static key.
+2. The inviter sends `nonce_i = random(32)`, then the new device sends `nonce_j`. The inviter MUST check that it
+   matches the commitment of step 1, and end the pairing otherwise.
+3. Both devices show the **check icons** (§9.4). The person must confirm on **both** screens, within **60 seconds**.
 4. The inviter publishes the `add` entry, sends the matching `allow` order to the relay if there is one (§8.4), then
-   sends `[[+ signed_entry], GS, gs_entry_id, Sign(inviter IK, "pairing-inviter", h ‖ new device_id)]`: every entry
-   of the book, and the current group secret (the channel is encrypted by Noise).
-5. The new device verifies the inviter's signature with the `IK` of `inviter_id` found in the book, computes the state,
-   checks that it is in it, then announces its receive keys (§3.2) like any device.
+   sends `[[+ signed_entry], GS, gs_entry_id, Sign(inviter IK, "pairing-inviter", h ‖ new device_id)]`: every entry of
+   the book, and the current group secret (the channel is encrypted by Noise).
+5. The new device MUST check that the inviter's Noise static key is the `LK` of `inviter_id` in the book. With a short
+   code, the inviter is the active device of the book that has this `LK`. The new device verifies the inviter's
+   signature with the `IK` of this device, computes the state, checks that it is in it, then announces its receive
+   keys (§3.2) like any device.
+6. Once it has saved the network, the new device sends the byte `01`. If it does not come within 75 seconds, or if the
+   connection closes before, the inviter removes the new device from the book (§4.2): the person refused on it, or it
+   could not join. A device makes new keys for each attempt, since a removed device cannot be added again.
 
-### 9.4 Check words
+### 9.4 Check icons
 
 ```text
-w = HKDF(h, inviter_id, L("check-words"), 8)
+w = H(L("check-icons") ‖ h ‖ nonce_j ‖ nonce_i)
 ```
 
-The first 44 bits of `w`, read **most significant bit first** as four 11-bit numbers, index the
-[BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) word list chosen by the inviter (field 6).
-Every app ships the English and French lists, so both screens show the same words. Because `h` covers the invitation,
-both static keys and both ephemeral keys, an attacker who photographed the QR code and connected first gets different
-words.
+The first 24 bits of `w`, read **most significant bit first** as four 6-bit numbers, are positions in the list of 64
+icons of [`core/src/icons.rs`](../core/src/icons.rs). Every app has a picture and a name for each, so both screens
+show the same four icons, in the same order.
+
+Because `h` covers the invitation, both static keys and both ephemeral keys, an attacker who has the invitation and
+connects first, or who stands between the two devices, has a different `h` with each of them. 24 bits alone would not
+be enough: the attacker could compute many keys until the icons are the same. The commitment prevents it. The new
+device is bound to `nonce_j` before it sees `nonce_i`, and the inviter reveals `nonce_i` before it sees `nonce_j`:
+whatever the attacker does, the last nonce of an honest device is still unknown when its own choices are made. There
+is **one chance in 16 777 216** for each attempt, and an attempt needs the person.
 
 Each invitation allows **one** handshake: the inviter ends the invitation after the first attempt, successful or not.
 
@@ -1200,7 +1230,7 @@ device.
 | Values (numbers, strings, lists…) in one frame | 16 384; frame 110: 32 768 |
 | Pairing through the relay | 512 messages and 16 MiB per connection |
 | Clock tolerance for items from the future | 10 minutes |
-| Invitation lifetime | 90 seconds, one handshake |
+| Invitation lifetime | QR code: 90 seconds; short code: 10 minutes; one handshake |
 | Pairing handshake | 30 seconds |
 
 ## 15. Open points

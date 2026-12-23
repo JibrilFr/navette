@@ -6,6 +6,7 @@ use crate::show;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
 use crate::{downloads, integration};
 use navette_client::app::{App, Failure};
+use navette_client::sheet::Sheet;
 use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit::event::WindowEvent};
 use slint::{CloseRequestResponse, ComponentHandle as _, Model as _, SharedString};
 use std::cell::RefCell;
@@ -14,6 +15,7 @@ use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 const DEPLOY_URL: &str =
     "https://deploy.workers.cloudflare.com/?url=https://github.com/JibrilFr/navette/tree/main/server";
@@ -56,13 +58,7 @@ fn connect_start(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>)
     });
     on!(model, session, on_create_local, |session, name| session.create_local(name.into()));
     on!(model, session, on_words_kept, |session| session.words_kept());
-    let (weak, copier) = (window.as_weak(), Arc::clone(session));
-    model.on_copy_recovery(move || {
-        let Some(window) = weak.upgrade() else { return };
-        let model = window.global::<Model>();
-        let words = model.get_recovery_words().iter().collect::<Vec<SharedString>>().join(" ");
-        copier.copy_secret(window.global::<Texts>().invoke_recovery_note(model.get_relay(), words.into()).into());
-    });
+    connect_words(window, model, session);
     on!(model, session, on_start_recovery, |session, relay, words| {
         session.run(move |session| {
             let devices = session.app()?.start_recovery(&relay, &words)?;
@@ -104,14 +100,60 @@ fn connect_start(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>)
     });
 }
 
-fn connect_pairing(model: &Model<'_>, session: &Arc<Session>) {
-    on!(model, session, on_invite, |session| session.invite());
-    on!(model, session, on_join, |session, code, name| {
-        ask(&session, move |app| app.join(&code, &name, integration::device_kind()));
+/// Copies, prints and saves the recovery words.
+fn connect_words(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>) {
+    let (weak, copier) = (window.as_weak(), Arc::clone(session));
+    model.on_copy_recovery(move || {
+        if let Some(window) = weak.upgrade() {
+            copier.copy_secret(recovery_note(&window));
+        }
     });
-    on!(model, session, on_answer_words, |session, are_same| {
+    let (weak, printer) = (window.as_weak(), Arc::clone(session));
+    model.on_print_recovery(move || {
+        if let Some(window) = weak.upgrade() {
+            printer.print_sheet(recovery_pdf(&window));
+        }
+    });
+    let (weak, saver) = (window.as_weak(), Arc::clone(session));
+    model.on_save_recovery(move |is_pdf| {
+        let Some(window) = weak.upgrade() else { return };
+        let name = window.global::<Texts>().invoke_sheet_name().into();
+        if is_pdf {
+            saver.save_sheet(name, "pdf", recovery_pdf(&window));
+        } else {
+            saver.save_sheet(name, "txt", Zeroizing::new(recovery_note(&window).into_bytes()));
+        }
+    });
+}
+
+fn recovery_words(window: &MainWindow) -> String {
+    window.global::<Model>().get_recovery_words().iter().collect::<Vec<SharedString>>().join(" ")
+}
+
+fn recovery_note(window: &MainWindow) -> String {
+    let relay = window.global::<Model>().get_relay();
+    window.global::<Texts>().invoke_recovery_note(relay, recovery_words(window).into()).into()
+}
+
+fn recovery_pdf(window: &MainWindow) -> Zeroizing<Vec<u8>> {
+    let texts = window.global::<Texts>();
+    Sheet {
+        title: &texts.invoke_sheet_title(),
+        explanation: &texts.invoke_sheet_text(),
+        relay: &texts.invoke_sheet_relay(window.global::<Model>().get_relay()),
+        words: &recovery_words(window),
+    }
+    .to_pdf()
+}
+
+fn connect_pairing(model: &Model<'_>, session: &Arc<Session>) {
+    on!(model, session, on_invite, |session, by_code| session.invite(by_code));
+    on!(model, session, on_join, |session, code, relay, name| {
+        ask(&session, move |app| app.join(&code, &relay, &name, integration::device_kind()));
+    });
+    on!(model, session, on_answer_icons, |session, are_same| {
         ask(&session, move |app| {
-            app.answer_words(are_same);
+            app.answer_icons(are_same);
             Ok(())
         });
     });

@@ -26,9 +26,9 @@ object ShareTargets {
         val all =
             shortcut(context, ALL, context.getString(R.string.share_with_all), R.drawable.ic_stat_navette)
                 .takeIf { others.size > 1 }
-        val shortcuts =
-            (listOfNotNull(all) + others.filter { it.name.isNotEmpty() }.map { shortcut(context, it.id, it.name, icon(it.kind)) })
-                .take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context))
+        val named = others.filter { it.name.isNotEmpty() }.map { shortcut(context, it.id, it.name, icon(it.kind)) }
+        val limit = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)
+        val shortcuts = (listOfNotNull(all) + named).take(limit)
         val kept = shortcuts.map(ShortcutInfoCompat::getId).toSet()
         val old = ShortcutManagerCompat.getDynamicShortcuts(context).map(ShortcutInfoCompat::getId) - kept
         ShortcutManagerCompat.removeLongLivedShortcuts(context, old)

@@ -5,7 +5,7 @@ mod pairing;
 mod synchronise;
 
 pub use account::{Recovery, set_up};
-pub use pairing::{Invited, Joining, Place, invite, join};
+pub use pairing::{Arrival, Caller, Invited, Joining, Place, join, wait};
 pub use synchronise::{Action, Command, Host, Link, synchronise};
 
 use crate::Result;
@@ -60,6 +60,9 @@ pub enum RelayError {
     /// The other device is not there, or left.
     #[error("the other device left")]
     PeerLeft,
+    /// Nobody waits with this invitation.
+    #[error("nobody waits with this invitation")]
+    NobodyThere,
     /// The relay did not follow the protocol.
     #[error("the relay sent something unexpected")]
     Unexpected,

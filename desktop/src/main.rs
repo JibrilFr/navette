@@ -11,6 +11,7 @@ mod integration;
 mod notify;
 mod phone;
 mod picture;
+mod print;
 mod secrets;
 mod session;
 mod show;

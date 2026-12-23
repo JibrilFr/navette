@@ -62,15 +62,15 @@
     <string name="recovery_words">12 mots de secours</string>
     <string name="recover_choose">Coche les appareils que tu as encore. Les autres ne recevront plus rien.</string>
     <string name="recover_button">Retrouver</string>
-    <string name="invite_text">Sur l’autre appareil, ouvre Navette, choisis « Rejoindre mes appareils », puis scanne ce code. Il ne marche que peu de temps.</string>
+    <string name="invite_text">Scanne ce code avec l’appareil photo de l’autre appareil, ou dans Navette : « Rejoindre mes appareils ». Il se renouvelle tout seul.</string>
     <string name="qr_code">QR code à scanner avec l’autre appareil</string>
     <string name="join_text">Sur un appareil qui a déjà Navette, choisis « Ajouter un appareil ».</string>
     <string name="scan">Scanner le code</string>
-    <string name="code_field">Ou colle le code</string>
+    <string name="code_field">Ou tape le code</string>
     <string name="join_button">Rejoindre</string>
-    <string name="compare_text">Vérifie que les deux appareils affichent exactement ces mots.</string>
-    <string name="words_same">Ce sont les mêmes</string>
-    <string name="words_different">Ils sont différents</string>
+    <string name="compare_text">Vérifie que les deux appareils affichent les mêmes icônes, dans le même ordre.</string>
+    <string name="icons_same">Ce sont les mêmes</string>
+    <string name="icons_different">Elles sont différentes</string>
     <string name="confirm_on_other">Confirme aussi sur l’autre appareil.</string>
     <string name="pairing_done">Tes appareils sont reliés.</string>
     <string name="rename">Renommer</string>
@@ -126,7 +126,7 @@
     <string name="failure_busy">Le relais n’est pas disponible pour le moment. Réessaie plus tard.</string>
     <string name="failure_other_device_left">Les appareils n’ont pas été reliés.</string>
     <string name="failure_invalid_code">Ce code n’est pas valide.</string>
-    <string name="failure_expired_code">Ce code a expiré. Affiche-en un nouveau.</string>
+    <string name="failure_expired_code">Ce code a expiré. Scanne le nouveau.</string>
     <string name="failure_invalid_words">Ce ne sont pas les mots de ce réseau.</string>
     <string name="failure_invalid_name">Le nom doit avoir de 1 à 64 caractères.</string>
     <string name="failure_too_large">C’est trop lourd : 100 Mo au maximum via Internet, 4 Go en local.</string>
@@ -185,4 +185,88 @@
     <string name="hide_text">Dans l’écran suivant, désactive seulement « Connexion ». Navette continue de marcher en arrière-plan, et te prévient toujours des fichiers reçus.</string>
     <string name="hide_open">Ouvrir le réglage</string>
     <string name="hide_keep">La garder</string>
+    <string name="no_camera_there">L’autre appareil n’a pas de caméra</string>
+    <string name="show_qr">Revenir au QR code</string>
+    <string name="code_text">Sur l’autre appareil, ouvre Navette, choisis « Rejoindre mes appareils », puis tape ce code.</string>
+    <string name="code_same_network">Si les appareils ne sont pas sur le même réseau, écris aussi l’adresse du relais : %1$s</string>
+    <string name="relay_if_far">Adresse du relais, si les appareils ne sont pas sur le même réseau</string>
+    <string name="scanned_text">Un code d’association de Navette a été ouvert. Si tu viens de le scanner sur un de tes appareils, vérifie le nom de celui-ci, puis rejoins.</string>
+    <string name="already_linked">Ce téléphone a déjà ses appareils : utilise plutôt « Ajouter un appareil »</string>
+    <string name="failure_code_not_found">Aucun appareil n’affiche ce code. Vérifie-le, et mets les deux appareils sur le même réseau, ou écris l’adresse du relais.</string>
+    <string name="download">Télécharger</string>
+    <string name="print">Imprimer</string>
+    <string name="save_pdf">Enregistrer en PDF</string>
+    <string name="save_text">Enregistrer en texte (.txt)</string>
+    <string name="sheet_name">Navette - mots de secours</string>
+    <string name="sheet_title">Navette : mots de secours</string>
+    <string name="sheet_saved">Enregistré. Ce fichier n’est pas chiffré : range-le en lieu sûr.</string>
+    <string name="sheet_not_saved">Le fichier n’a pas pu être enregistré</string>
+    <string name="sheet_text">Si tu perds tous tes appareils, ces 12 mots et l’adresse de ton relais te permettent de retrouver ton réseau : dans Navette, choisis « J’ai perdu mes appareils ». Toute personne qui les a peut faire pareil : garde cette feuille en lieu sûr, et ne l’envoie jamais.</string>
+    <!-- In the order of the protocol, like CheckIcons.kt. -->
+    <string-array name="check_icons">
+        <item>Étoile</item>
+        <item>Cœur</item>
+        <item>Soleil</item>
+        <item>Nuage</item>
+        <item>Feu</item>
+        <item>Flocon</item>
+        <item>Arc-en-ciel</item>
+        <item>Parapluie</item>
+        <item>Arbre</item>
+        <item>Cactus</item>
+        <item>Tournesol</item>
+        <item>Champignon</item>
+        <item>Pomme</item>
+        <item>Banane</item>
+        <item>Fraise</item>
+        <item>Carotte</item>
+        <item>Fromage</item>
+        <item>Pizza</item>
+        <item>Glace</item>
+        <item>Gâteau</item>
+        <item>Tasse</item>
+        <item>Chat</item>
+        <item>Poisson</item>
+        <item>Éléphant</item>
+        <item>Pingouin</item>
+        <item>Papillon</item>
+        <item>Tortue</item>
+        <item>Escargot</item>
+        <item>Pieuvre</item>
+        <item>Girafe</item>
+        <item>Maison</item>
+        <item>Tente</item>
+        <item>Vélo</item>
+        <item>Voiture</item>
+        <item>Avion</item>
+        <item>Voilier</item>
+        <item>Fusée</item>
+        <item>Clé</item>
+        <item>Ciseaux</item>
+        <item>Marteau</item>
+        <item>Aimant</item>
+        <item>Ampoule</item>
+        <item>Réveil</item>
+        <item>Cloche</item>
+        <item>Ordinateur</item>
+        <item>Téléphone</item>
+        <item>Appareil photo</item>
+        <item>Casque</item>
+        <item>Guitare</item>
+        <item>Trompette</item>
+        <item>Tambour</item>
+        <item>Livre</item>
+        <item>Crayon</item>
+        <item>Enveloppe</item>
+        <item>Dossier</item>
+        <item>Cadeau</item>
+        <item>Ballon</item>
+        <item>Couronne</item>
+        <item>Lunettes</item>
+        <item>Chaussure</item>
+        <item>Football</item>
+        <item>Dé</item>
+        <item>Puzzle</item>
+        <item>Ancre</item>
+    </string-array>
 </resources>
