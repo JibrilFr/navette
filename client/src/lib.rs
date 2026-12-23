@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod engine;
 mod error;
 pub mod membership;
 pub mod packets;

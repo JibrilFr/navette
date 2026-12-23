@@ -24,6 +24,8 @@ const REPLAYS: &str = "replays";
 const KEPT_EPOCHS: usize = 9;
 /// How many announcements of devices that the book does not list yet are kept aside.
 const MAX_ASIDE: usize = 256;
+/// How many entries that carry a group secret are kept while they wait for others.
+const MAX_EARLY: usize = 64;
 
 /// The keys of a device, before it has a network: they are needed to pair it.
 ///
@@ -55,6 +57,9 @@ pub struct Membership {
     receive_keys: Vec<ReceiveKey>,
     announcements: BTreeMap<(DeviceId, u64), Announcement>,
     replays: ReplayGuard,
+    /// Entries that carry a group secret, received before the entries they follow. These may be sealed with that very
+    /// secret, so it must be usable at once. It is not stored.
+    early: Vec<Entry>,
 }
 
 impl Membership {
@@ -73,6 +78,7 @@ impl Membership {
             receive_keys: Vec::new(),
             announcements: BTreeMap::new(),
             replays: ReplayGuard::new(),
+            early: Vec::new(),
         };
         membership.save_replays()?;
         membership.save_announcements()?;
@@ -108,7 +114,13 @@ impl Membership {
             announcements.insert((announcement.device_id(), announcement.epoch()), announcement);
         }
         let replays = ReplayGuard::decode(&storage.read(REPLAYS)?.ok_or(Error::Damaged)?)?;
-        Ok(Ok(Self { storage, keys, book, secrets, receive_keys, announcements, replays }))
+        Ok(Ok(Self { storage, keys, book, secrets, receive_keys, announcements, replays, early: Vec::new() }))
+    }
+
+    /// Where everything is stored.
+    #[must_use]
+    pub fn storage(&self) -> &Storage {
+        &self.storage
     }
 
     /// The keys of this device.
@@ -175,18 +187,30 @@ impl Membership {
         if entries.iter().all(|entry| self.book.entry(entry.id()).is_some()) {
             return Ok(false);
         }
+        self.early.extend(entries.iter().filter(|entry| entry.travels_in_clear()).cloned());
         self.change_book(|_, book, _| {
             // The valid entries were added even if there is an error.
             let _ = book.insert_all(entries);
             Ok(())
         })?;
+        self.early.retain(|entry| self.book.entry(entry.id()).is_none());
+        self.early.drain(..self.early.len().saturating_sub(MAX_EARLY));
         Ok(self.book.entries().len() != before)
+    }
+
+    /// The secrets to read entries with, including those whose own entry is not in the book yet. Anyone can claim to give
+    /// one, but it only opens entries, which are verified like all the others.
+    pub(crate) fn reading_secrets(&self) -> GroupSecrets {
+        let mut secrets = self.secrets.clone();
+        secrets.learn_from(self.book.network_id(), &self.early, &self.keys);
+        secrets
     }
 
     /// Opens sealed entries. The device may not know the secret of some of them yet: they are left out.
     pub fn open_entries<'a>(&self, sealed: impl IntoIterator<Item = &'a [u8]>) -> Vec<Entry> {
         let network = self.book.network_id();
-        sealed.into_iter().filter_map(|bytes| self.secrets.open_entry(network, bytes).ok()).collect()
+        let secrets = self.reading_secrets();
+        sealed.into_iter().filter_map(|bytes| secrets.open_entry(network, bytes).ok()).collect()
     }
 
     /// Creates the receive keys of today and tomorrow if they do not exist, and destroys the expired ones. Returns
@@ -283,8 +307,8 @@ impl Membership {
     ///
     /// # Errors
     /// If `change` or the storage fails.
-    pub fn accept<T>(&mut self, change: impl FnOnce(&Book, &mut ReplayGuard) -> Result<T>) -> Result<T> {
-        let result = change(&self.book, &mut self.replays)?;
+    pub fn accept<T>(&mut self, change: impl FnOnce(&Book, &mut ReplayGuard, &Storage) -> Result<T>) -> Result<T> {
+        let result = change(&self.book, &mut self.replays, &self.storage)?;
         self.save_replays()?;
         Ok(result)
     }

@@ -1,0 +1,405 @@
+//! The synchronisation itself, without any network nor clock of its own (`docs/protocol.md` §4.7, §5 to §8): the app
+//! gives it what happens, and it says what to send and what to show.
+//!
+//! Everything it must not forget is stored before it is confirmed to anyone.
+
+mod inbox;
+mod network;
+mod outbox;
+mod receiving;
+mod sending;
+mod session;
+#[cfg(test)]
+mod tests;
+
+use crate::Result;
+use crate::membership::{Membership, next_renewal};
+use crate::packets::{self, ItemPacket};
+use inbox::{Inbox, Key, KnownHeads};
+use navette_core::ack::Outcome as AckOutcome;
+use navette_core::book::{Operation, Signer};
+use navette_core::content::{Description, Kind};
+use navette_core::id::{DeviceId, EntryId, ItemId};
+use navette_core::item::MAX_RECIPIENTS;
+use navette_core::packet::Packet;
+use navette_core::pairing::InviterReady;
+use navette_core::receiving::AcceptedItem;
+use navette_core::recovery::RecoveryKeys;
+use navette_core::relay_frame::{self, FromRelay};
+use navette_core::relay_url::RelayUrl;
+use navette_core::rng;
+use outbox::{Content, Outbox, Outcome, to_u64};
+use session::{OrderEnd, Orders, Session};
+use std::collections::VecDeque;
+use std::fs::File;
+use std::path::Path;
+use zeroize::Zeroizing;
+
+pub use inbox::ReceivedFile;
+
+const HOUR: u64 = 3_600_000;
+/// How long the relay keeps what only matters to connected devices: the others read the stored book when they connect.
+const SHORT_LIFETIME: u64 = 5 * 60_000;
+/// How long to wait before replacing the group secret, when another device should do it.
+const RENEWAL_DELAY: u64 = 60_000;
+/// How long an item waits for the book of its sender.
+const BOOK_WAIT: u64 = 10_000;
+/// How many bytes of entries go in one packet.
+const ENTRIES_LEN: usize = 512 * 1024;
+/// The largest content sent by the relay (`docs/protocol.md` §14).
+pub const MAX_CONTENT_LEN: u64 = 100 * 1024 * 1024;
+
+/// The time, as the platform gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Clock {
+    /// Unix time, in milliseconds. It can be wrong or jump.
+    pub wall: u64,
+    /// Milliseconds since any fixed moment. It never goes backwards and counts the time asleep.
+    pub steady: u64,
+}
+
+/// What the app must do.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Output {
+    /// Send this frame to the relay.
+    Send(Vec<u8>),
+    /// Something happened.
+    Event(Event),
+}
+
+/// Something to show, or to do outside.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Event {
+    /// The relay accepted this device, and the book is synchronised.
+    Synchronised,
+    /// The devices, their names or the settings may have changed.
+    BookChanged,
+    /// Put this on the clipboard.
+    Clipboard {
+        /// The item.
+        item: ItemId,
+        /// The device that sent it.
+        sender: DeviceId,
+        /// What it is.
+        description: Description,
+        /// The text or the image.
+        content: Zeroizing<Vec<u8>>,
+    },
+    /// A file was received: save it, then call [`Engine::file_taken`].
+    File(ReceivedFile),
+    /// The relay has the item: this device can go offline.
+    Stored(ItemId),
+    /// A device received the item. `is_kept` is false if a later copy had already replaced it.
+    Delivered {
+        /// The item.
+        item: ItemId,
+        /// The device.
+        device: DeviceId,
+        /// It was used.
+        is_kept: bool,
+    },
+    /// The item could not be sent in time.
+    Failed(ItemId),
+    /// The recovery key of the relay is not the one of this network: the person must check it.
+    WrongGeneration,
+    /// The relay has no more room for the book, or for more devices.
+    RelayFull,
+}
+
+impl std::fmt::Debug for Output {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Send(frame) => write!(f, "Send({} bytes)", frame.len()),
+            Self::Event(event) => event.fmt(f),
+        }
+    }
+}
+
+impl std::fmt::Debug for Event {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Synchronised => f.write_str("Synchronised"),
+            Self::BookChanged => f.write_str("BookChanged"),
+            Self::Clipboard { item, sender, .. } => write!(f, "Clipboard({item:?}, {sender:?}, <redacted>)"),
+            Self::File(file) => write!(f, "File({:?}, {:?}, <redacted>)", file.item, file.sender),
+            Self::Stored(item) => write!(f, "Stored({item:?})"),
+            Self::Delivered { item, device, is_kept } => write!(f, "Delivered({item:?}, {device:?}, {is_kept})"),
+            Self::Failed(item) => write!(f, "Failed({item:?})"),
+            Self::WrongGeneration => f.write_str("WrongGeneration"),
+            Self::RelayFull => f.write_str("RelayFull"),
+        }
+    }
+}
+
+/// What to send.
+#[derive(Clone, Copy, Debug)]
+pub enum Source<'a> {
+    /// These bytes.
+    Bytes(&'a [u8]),
+    /// The content of this file.
+    File(&'a Path),
+}
+
+/// The items made from one thing to send: one, unless it has more than 32 recipients.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sent {
+    /// The items.
+    pub items: Vec<ItemId>,
+    /// The devices that cannot receive anything yet: they never connected, or not for a long time.
+    pub unreachable: Vec<DeviceId>,
+}
+
+/// A copy received while the older ones may still arrive.
+struct Candidate {
+    copied_at: i128,
+    item: AcceptedItem,
+    content: Zeroizing<Vec<u8>>,
+}
+
+/// The synchronisation of a device with its network.
+pub struct Engine {
+    membership: Membership,
+    outbox: Outbox,
+    inbox: Inbox,
+    orders: Orders,
+    session: Option<Session>,
+    /// How many times the stored book was read, in all the connections.
+    synchronisations: u64,
+    heads: KnownHeads,
+    candidate: Option<Candidate>,
+    /// When the clipboard last changed, on the steady clock.
+    clipboard_at: i128,
+    /// When to replace a stale group secret, if nobody else did.
+    renew_at: Option<u64>,
+    output: VecDeque<Output>,
+}
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine").field("is_connected", &self.session.is_some()).finish_non_exhaustive()
+    }
+}
+
+impl Engine {
+    /// Starts from what is stored. `directory` belongs to the engine only.
+    ///
+    /// # Errors
+    /// If the storage fails.
+    pub fn new(membership: Membership, directory: &Path, clock: Clock) -> Result<Self> {
+        let storage = membership.storage();
+        let outbox = Outbox::load(storage, directory.join("outgoing"))?;
+        let inbox = Inbox::load(storage, directory.join("incoming"), directory.join("received"))?;
+        let orders = Orders::load(storage)?;
+        let mut engine = Self {
+            membership,
+            outbox,
+            inbox,
+            orders,
+            session: None,
+            synchronisations: 0,
+            heads: KnownHeads::default(),
+            candidate: None,
+            clipboard_at: i128::MIN,
+            renew_at: None,
+            output: VecDeque::new(),
+        };
+        engine.membership.renew_receive_keys(clock.wall)?;
+        Ok(engine)
+    }
+
+    /// What is known of the network.
+    #[must_use]
+    pub fn membership(&self) -> &Membership {
+        &self.membership
+    }
+
+    /// The relay to connect to, if the network has one.
+    #[must_use]
+    pub fn relay(&self) -> Option<&RelayUrl> {
+        self.membership.book().state().relay().map(|relay| &relay.url)
+    }
+
+    /// The next thing to do, in order.
+    pub fn next_output(&mut self) -> Option<Output> {
+        self.output.pop_front()
+    }
+
+    /// The files received that [`Self::file_taken`] was not called for.
+    #[must_use]
+    pub fn files(&self) -> &[ReceivedFile] {
+        self.inbox.files()
+    }
+
+    /// The app has saved a received file: its content is erased here.
+    ///
+    /// # Errors
+    /// If the storage fails.
+    pub fn file_taken(&mut self, item: ItemId) -> Result<()> {
+        self.inbox.remove_file(self.membership.storage(), item)
+    }
+
+    fn event(&mut self, event: Event) {
+        self.output.push_back(Output::Event(event));
+    }
+
+    fn send(&mut self, frame: Vec<u8>) {
+        if self.session.is_some() {
+            self.output.push_back(Output::Send(frame));
+        }
+    }
+
+    fn own_id(&self) -> DeviceId {
+        self.membership.keys().device_id()
+    }
+
+    /// Does what depends on time. To be called when [`Self::next_time`] comes, or after the device was asleep.
+    ///
+    /// # Errors
+    /// If the storage fails.
+    pub fn tick(&mut self, clock: Clock) -> Result<()> {
+        if self.membership.renew_receive_keys(clock.wall)? && self.session.is_some() {
+            let announcements = self.membership.own_announcements()?;
+            self.send(relay_frame::store_announcements(&announcements));
+            self.send_packet(&Packet::Announcements(announcements), &self.others(), SHORT_LIFETIME, clock)?;
+        }
+        self.inbox.forget_stalled(clock);
+        self.open_waiting(clock)?;
+        self.settle(clock)?;
+        self.flush(clock)
+    }
+
+    /// When to call [`Self::tick`] at the latest, on the steady clock.
+    #[must_use]
+    pub fn next_time(&self, clock: Clock) -> u64 {
+        let renewal = clock.steady.saturating_add(next_renewal(clock.wall).saturating_sub(clock.wall));
+        let times = [self.outbox.next_time(clock), self.inbox.next_time(), self.renew_at];
+        times.into_iter().flatten().fold(renewal, u64::min)
+    }
+
+    /// The connection to the relay is closed.
+    pub fn disconnected(&mut self) {
+        self.session = None;
+        self.outbox.disconnected();
+        // Frames that were not sent make no sense on another connection.
+        self.output.retain(|output| matches!(output, Output::Event(_)));
+    }
+
+    /// Receives a frame of the relay.
+    ///
+    /// # Errors
+    /// If the relay does not respect the protocol, or if the storage fails: the connection must be closed.
+    pub fn receive(&mut self, frame: &[u8], clock: Clock) -> Result<()> {
+        let frame = FromRelay::decode(frame)?;
+        if let FromRelay::Challenge(challenge) = &frame {
+            let url = self.relay().ok_or(navette_core::Error::NotAllowed)?;
+            let answer = relay_frame::authenticate(&mut rng::system_rng()?, url, challenge, self.membership.keys());
+            self.output.push_back(Output::Send(answer));
+            return Ok(());
+        }
+        if let FromRelay::Welcome { sequence, generation } = frame {
+            return self.connected(sequence, generation, clock);
+        }
+        let Some(session) = &mut self.session else { return Err(navette_core::Error::NotAllowed.into()) };
+        match frame {
+            FromRelay::OrderAccepted(sequence) => {
+                if let OrderEnd::Done(device, is_allowed) = session.order_accepted(sequence) {
+                    self.orders.confirm(self.membership.storage(), device, is_allowed)?;
+                }
+                self.settle(clock)
+            }
+            FromRelay::OrderRefused { sequence, is_full } => {
+                if session.order_refused(sequence, is_full) == OrderEnd::Full {
+                    self.event(Event::RelayFull);
+                }
+                self.settle(clock)
+            }
+            FromRelay::EntriesStored(count) => {
+                if session.entries_stored(count) {
+                    self.event(Event::RelayFull);
+                }
+                Ok(())
+            }
+            FromRelay::Entries { entries, is_last } => match session.entries(entries, is_last) {
+                Some(all) => self.synchronised(&all, clock),
+                None => Ok(()),
+            },
+            FromRelay::Announcements(announcements) => self.membership.receive_announcements(announcements),
+            FromRelay::Part(part) => self.receive_part(&part, clock),
+            FromRelay::CaughtUp => {
+                session.caught_up = true;
+                self.place_candidate(clock)
+            }
+            FromRelay::Stored { packet_id, parts, .. } => {
+                let outcome = self.outbox.stored(packet_id, parts, clock);
+                self.sent(outcome, clock)
+            }
+            FromRelay::Refused { packet_id, reason } => {
+                let outcome = self.outbox.refused(packet_id, reason, clock);
+                self.sent(outcome, clock)
+            }
+            FromRelay::Challenge(_) | FromRelay::Welcome { .. } | FromRelay::Pairing(_) => {
+                Err(navette_core::Error::InvalidContent.into())
+            }
+        }
+    }
+
+    fn connected(&mut self, sequence: u64, generation: u64, clock: Clock) -> Result<()> {
+        self.membership.renew_receive_keys(clock.wall)?;
+        self.orders.check_generation(generation);
+        let mut session = Session::new(sequence);
+        let fetch = session.fetch();
+        self.session = Some(session);
+        let known = self.membership.book().state().recovery().map(|recovery| recovery.generation);
+        if known.is_some_and(|known| known != generation) {
+            self.event(Event::WrongGeneration);
+        }
+        // Its own keys first: the others may be waiting for them.
+        self.send(relay_frame::store_announcements(&self.membership.own_announcements()?));
+        self.send(relay_frame::fetch_announcements());
+        if let Some(fetch) = fetch {
+            self.send(fetch);
+        }
+        Ok(())
+    }
+
+    /// The stored book has been read entirely.
+    fn synchronised(&mut self, entries: &[(EntryId, Vec<u8>)], clock: Clock) -> Result<()> {
+        let Some(session) = &mut self.session else { return Ok(()) };
+        let has_changed = session::read_entries(&mut self.membership, session, entries)?;
+        let is_first = session.synchronisations == 1;
+        self.synchronisations = self.synchronisations.saturating_add(1);
+        let fetch = if session.takes_fetch_again() { session.fetch() } else { None };
+        if let Some(fetch) = fetch {
+            self.send(fetch);
+        }
+        if has_changed {
+            self.event(Event::BookChanged);
+        }
+        if is_first {
+            // Those that are connected already do not know the keys of this device, and the relay may hide entries.
+            let keys = Packet::Announcements(self.membership.own_announcements()?);
+            let heads = Packet::BookSync(self.membership.book().heads());
+            for packet in [keys, heads] {
+                self.send_packet(&packet, &self.others(), SHORT_LIFETIME, clock)?;
+            }
+            self.event(Event::Synchronised);
+        }
+        self.open_waiting(clock)?;
+        self.settle(clock)
+    }
+
+    /// Reads the stored book again.
+    fn fetch_book(&mut self) {
+        if let Some(fetch) = self.session.as_mut().and_then(Session::fetch) {
+            self.send(fetch);
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
+}

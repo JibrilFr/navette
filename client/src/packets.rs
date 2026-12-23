@@ -1,6 +1,7 @@
 //! Making the packet of an item, and opening one, through files: an item of any size never has to fit in memory.
 
 use crate::membership::Membership;
+use crate::storage::Storage;
 use crate::{Error, Result};
 use navette_core::ack::{Ack, Outcome};
 use navette_core::content::Description;
@@ -134,18 +135,20 @@ fn read_frame(file: &mut File) -> Result<(ItemFrame, SealedItem)> {
 }
 
 /// Verifies the item received in the file `packet`, and writes its content to `output`. The item is recorded as
-/// accepted.
+/// accepted, just after `keep`: once it is recorded, it cannot be received again, so `keep` must have stored whatever
+/// a crash must not lose.
 ///
 /// What is in `output` MUST be erased if this fails.
 ///
 /// # Errors
 /// If the item must be refused, or if a file cannot be read or written.
-pub fn open_item(
+pub fn open_item<W: Write>(
     membership: &mut Membership,
     packet: &Path,
-    output: &mut impl Write,
+    output: &mut W,
     max_padded_len: u64,
     now: u64,
+    keep: impl FnOnce(&Storage, &AcceptedItem, &mut W) -> Result<()>,
 ) -> Result<AcceptedItem> {
     let mut file = File::open(packet)?;
     let (frame, item) = read_frame(&mut file)?;
@@ -182,7 +185,11 @@ pub fn open_item(
     check_padding(&mut reader)?;
     debug_assert_eq!(position, used);
     output.flush()?;
-    membership.accept(|book, replays| Ok(receiver.finish(book, replays, now)?))
+    membership.accept(|book, replays, storage| {
+        let item = receiver.finish(book, replays, now)?;
+        keep(storage, &item, output)?;
+        Ok(item)
+    })
 }
 
 fn check_padding(reader: &mut impl Read) -> Result<()> {
@@ -248,10 +255,12 @@ mod tests {
             assert_eq!(read_item(&received).unwrap(), *packet.item());
 
             let mut output = Vec::new();
-            let item = open_item(&mut recipient, &received, &mut output, RELAY_MAX_PADDED_LEN, NOW).unwrap();
+            let item =
+                open_item(&mut recipient, &received, &mut output, RELAY_MAX_PADDED_LEN, NOW, |_, _, _| Ok(())).unwrap();
             assert!(output == bytes && *item.description() == description);
             acknowledge(&recipient, &item, Outcome::Kept, NOW).verify(sender.book(), packet.item()).unwrap();
-            let again = open_item(&mut recipient, &received, &mut Vec::new(), RELAY_MAX_PADDED_LEN, NOW);
+            let again =
+                open_item(&mut recipient, &received, &mut Vec::new(), RELAY_MAX_PADDED_LEN, NOW, |_, _, _| Ok(()));
             assert!(matches!(again, Err(Error::Core(navette_core::Error::Replayed))));
         }
     }
@@ -270,14 +279,20 @@ mod tests {
             let mut bad = good.clone();
             bad[at] ^= 1;
             std::fs::write(&received, &bad).unwrap();
-            let result = open_item(&mut recipient, &received, &mut Vec::new(), RELAY_MAX_PADDED_LEN, NOW);
+            let result =
+                open_item(&mut recipient, &received, &mut Vec::new(), RELAY_MAX_PADDED_LEN, NOW, |_, _, _| Ok(()));
             assert!(result.is_err(), "byte {at}");
         }
         for length in [0, 1, good.len() - 1] {
             std::fs::write(&received, &good[..length]).unwrap();
-            assert!(open_item(&mut recipient, &received, &mut Vec::new(), RELAY_MAX_PADDED_LEN, NOW).is_err());
+            assert!(
+                open_item(&mut recipient, &received, &mut Vec::new(), RELAY_MAX_PADDED_LEN, NOW, |_, _, _| Ok(()))
+                    .is_err()
+            );
         }
         std::fs::write(&received, &good).unwrap();
-        assert!(open_item(&mut recipient, &received, &mut Vec::new(), RELAY_MAX_PADDED_LEN, NOW).is_ok());
+        assert!(
+            open_item(&mut recipient, &received, &mut Vec::new(), RELAY_MAX_PADDED_LEN, NOW, |_, _, _| Ok(())).is_ok()
+        );
     }
 }

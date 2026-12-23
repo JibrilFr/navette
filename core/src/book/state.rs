@@ -101,6 +101,11 @@ impl State {
         self.removed.contains(&device)
     }
 
+    /// The devices that were removed.
+    pub fn removed(&self) -> impl ExactSizeIterator<Item = DeviceId> {
+        self.removed.iter().copied()
+    }
+
     /// The devices that lost their place although nobody removed them, because the device that had added them was
     /// removed: the person can add them again. The app must show them, since they may be honest.
     pub fn unrelated(&self) -> impl ExactSizeIterator<Item = &DeviceRecord> {
