@@ -20,6 +20,8 @@ pub(crate) enum Order {
     Background,
     /// Show the recent exchanges.
     History,
+    /// Show them in the small window near the mouse, or close it.
+    Quick,
     /// Send the clipboard.
     SendClipboard,
     /// Send these files.
@@ -35,6 +37,7 @@ impl Order {
             }
             Some((first, _)) if first == "--background" => Self::Background,
             Some((first, _)) if first == "--history" => Self::History,
+            Some((first, _)) if first == "--quick" => Self::Quick,
             Some((first, _)) if first == "--send-clipboard" => Self::SendClipboard,
             _ => Self::Open,
         }

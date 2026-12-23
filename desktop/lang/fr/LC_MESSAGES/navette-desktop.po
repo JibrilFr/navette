@@ -330,26 +330,6 @@ msgid "This phone is not there. Turn on its screen or open Navette on it, then t
 msgstr "Ce téléphone n’est pas là. Allume son écran ou ouvre Navette dessus, puis réessaie."
 
 msgctxt "ExchangeRow"
-msgid "Hidden text"
-msgstr "Texte masqué"
-
-msgctxt "ExchangeRow"
-msgid "Image"
-msgstr "Image"
-
-msgctxt "ExchangeRow"
-msgid "From {}"
-msgstr "De {}"
-
-msgctxt "ExchangeRow"
-msgid "To your devices"
-msgstr "Pour tes appareils"
-
-msgctxt "ExchangeRow"
-msgid "To {}"
-msgstr "Pour {}"
-
-msgctxt "ExchangeRow"
 msgid "Forget {}"
 msgstr "Oublier {}"
 
@@ -424,6 +404,18 @@ msgstr "« Envoyer avec Navette » dans le menu des fichiers et des dossiers"
 msgctxt "SettingsScreen"
 msgid "Right click on one, then “Show more options”"
 msgstr "Clic droit dessus, puis « Afficher d’autres options »"
+
+msgctxt "SettingsScreen"
+msgid "Recent exchanges near the mouse"
+msgstr "Échanges récents près de la souris"
+
+msgctxt "SettingsScreen"
+msgid "With a shortcut, from anywhere in Windows"
+msgstr "Avec un raccourci, partout dans Windows"
+
+msgctxt "SettingsScreen"
+msgid "Press {}, from anywhere in Windows"
+msgstr "Appuie sur {}, partout dans Windows"
 
 msgctxt "ChooseScreen"
 msgid "Send to which device?"
@@ -1306,3 +1298,55 @@ msgstr "Essaie : copie un mot ici, ou envoie un fichier. La navette décolle qua
 msgctxt "TryCard"
 msgid "Close"
 msgstr "Fermer"
+
+msgctxt "ShortcutChoice"
+msgid "Another program already uses this shortcut. Choose another one."
+msgstr "Un autre programme utilise déjà ce raccourci. Choisis-en un autre."
+
+msgctxt "Exchanges"
+msgid "Hidden text"
+msgstr "Texte masqué"
+
+msgctxt "Exchanges"
+msgid "Image"
+msgstr "Image"
+
+msgctxt "Exchanges"
+msgid "From {}"
+msgstr "De {}"
+
+msgctxt "Exchanges"
+msgid "To your devices"
+msgstr "Pour tes appareils"
+
+msgctxt "Exchanges"
+msgid "To {}"
+msgstr "Pour {}"
+
+msgctxt "QuickWindow"
+msgid "Recent exchanges"
+msgstr "Échanges récents"
+
+msgctxt "QuickWindow"
+msgid "Search"
+msgstr "Rechercher"
+
+msgctxt "QuickWindow"
+msgid "Nothing found"
+msgstr "Rien trouvé"
+
+msgctxt "QuickWindow"
+msgid "What you send and receive will appear here."
+msgstr "Ce que tu envoies et reçois apparaîtra ici."
+
+msgctxt "QuickWindow"
+msgid "Enter to copy, Esc to close"
+msgstr "Entrée pour copier, Échap pour fermer"
+
+msgctxt "QuickWindow"
+msgid "Esc to close"
+msgstr "Échap pour fermer"
+
+msgctxt "QuickWindow"
+msgid "Enter to show the file, Esc to close"
+msgstr "Entrée pour montrer le fichier, Échap pour fermer"

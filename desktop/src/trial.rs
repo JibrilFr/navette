@@ -3,7 +3,7 @@
 //! downloads and the rest are files of that directory instead. The final version has nothing of this.
 
 use navette_client::app::ExchangeContent;
-use slint::BackendSelector;
+use slint::winit_030::winit::window::WindowAttributes;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -57,11 +57,8 @@ pub(crate) fn is_phone() -> bool {
 }
 
 /// The window of a trial does not take the keyboard when it appears.
-pub(crate) fn keep_behind(selector: BackendSelector) -> BackendSelector {
-    if directory().is_none() {
-        return selector;
-    }
-    selector.with_winit_window_attributes_hook(|attributes| attributes.with_active(false))
+pub(crate) fn keep_behind(attributes: WindowAttributes) -> WindowAttributes {
+    if directory().is_none() { attributes } else { attributes.with_active(false) }
 }
 
 /// Whether notifications are really shown.

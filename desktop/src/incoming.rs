@@ -1,10 +1,11 @@
 //! What is copied here, what arrives, and what was exchanged.
 
 use crate::clipboard::{self, Clip, Privacy, TripleCopy};
+use crate::instance::Order;
 use crate::passages::Passages;
-use crate::session::{Session, lock};
+use crate::session::{Result, Session, lock};
 use crate::toast::{Button, Group, Toast};
-use crate::ui::{Problem, Texts};
+use crate::ui::{Model, Problem, Texts};
 use crate::{downloads, integration, notify, show};
 use navette_client::app::{App, ExchangeContent, ExchangeKind, IncomingFile, ReceivedCopy};
 use slint::ComponentHandle as _;
@@ -124,24 +125,37 @@ impl Session {
 
     /// Copies an exchange again, or shows its file.
     pub(crate) fn use_exchange(self: &Arc<Self>, id: String) {
-        self.run(move |session| {
-            let app = session.app()?;
-            let exchange = app.history().into_iter().find(|exchange| exchange.id == id).ok_or(Problem::NotFound)?;
-            let privacy = match exchange.kind {
-                ExchangeKind::File { location, .. } => {
-                    let path = PathBuf::from(location);
-                    if !path.is_file() {
-                        return Err(Problem::NotFound);
-                    }
-                    downloads::reveal(&path);
-                    return Ok(());
-                }
-                ExchangeKind::Text { preview } if preview.is_empty() => Privacy::Private,
-                ExchangeKind::Text { .. } | ExchangeKind::Image => Privacy::None,
-            };
-            clipboard::place(&app.exchange_content(&id)?, privacy).map_err(|_| Problem::Unexpected)?;
-            Ok(app.clipboard_changed()?)
+        self.run(move |session| session.take(&id));
+    }
+
+    /// The same, from the small window: the main one only appears to say what went wrong.
+    pub(crate) fn use_from_quick(self: &Arc<Self>, id: String) {
+        let this = Arc::clone(self);
+        thread::spawn(move || {
+            if let Err(problem) = this.take(&id) {
+                this.obey(Order::History);
+                this.on_window(move |window| window.global::<Model>().set_problem(problem));
+            }
         });
+    }
+
+    fn take(&self, id: &str) -> Result<()> {
+        let app = self.app()?;
+        let exchange = app.history().into_iter().find(|exchange| exchange.id == id).ok_or(Problem::NotFound)?;
+        let privacy = match exchange.kind {
+            ExchangeKind::File { location, .. } => {
+                let path = PathBuf::from(location);
+                if !path.is_file() {
+                    return Err(Problem::NotFound);
+                }
+                downloads::reveal(&path);
+                return Ok(());
+            }
+            ExchangeKind::Text { preview } if preview.is_empty() => Privacy::Private,
+            ExchangeKind::Text { .. } | ExchangeKind::Image => Privacy::None,
+        };
+        clipboard::place(&app.exchange_content(id)?, privacy).map_err(|_| Problem::Unexpected)?;
+        Ok(app.clipboard_changed()?)
     }
 
     /// Puts a picture on the clipboard. It was received: the other devices do not need it.
@@ -172,7 +186,7 @@ impl Session {
 }
 
 /// Puts something on the clipboard. What must not stay is erased later.
-fn place_for_a_while(content: &ExchangeContent, privacy: Privacy) -> Result<(), Problem> {
+fn place_for_a_while(content: &ExchangeContent, privacy: Privacy) -> Result<()> {
     let placed = clipboard::place(content, privacy).map_err(|_| Problem::Unexpected)?;
     if let Some(placed) = placed.filter(|_| privacy == Privacy::OneTime) {
         // Windows does not say when it is pasted.

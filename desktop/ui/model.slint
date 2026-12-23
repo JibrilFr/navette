@@ -155,6 +155,11 @@ export global Model {
     in property <bool> starts-with-windows;
     in property <bool> has-menu;
     in property <bool> notifies-copies;
+    // The keys that open the recent exchanges. It is empty when there are none.
+    in property <string> shortcut;
+    in property <[string]> shortcuts;
+    // Another program already uses them.
+    in property <bool> is-shortcut-taken;
 
     callback open-cloudflare();
     callback copy-text(string);
@@ -199,5 +204,6 @@ export global Model {
     callback set-starts-with-windows(bool);
     callback set-has-menu(bool);
     callback set-notifies-copies(bool);
+    callback set-shortcut(string);
     callback set-system-colors(bool);
 }

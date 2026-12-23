@@ -2,7 +2,7 @@
 
 use crate::passages::Passages;
 use crate::ui::{self, LinkStep, MainWindow, Model, PairingStep, Problem, Screen, Sharing, Texts, TryStep};
-use crate::{first_try, integration, names, sent, trial};
+use crate::{first_try, integration, names, sent, shortcut, trial};
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use navette_client::app::{self, Exchange, ExchangeKind, LinkState, Network, Pairing, State};
 use navette_core::device::DeviceKind;
@@ -306,6 +306,7 @@ pub(crate) fn settings(window: &MainWindow) {
     let model = window.global::<Model>();
     model.set_starts_with_windows(integration::starts_with_windows());
     model.set_has_menu(integration::has_menu());
+    model.set_shortcuts(ModelRc::new(VecModel::from(shortcut::OFFERED.map(SharedString::from).to_vec())));
     model.set_notifies_copies(integration::choice(integration::NOTIFIES_COPIES));
     window.global::<ui::Theme>().set_uses_system_colors(integration::choice(integration::SYSTEM_COLORS));
 }

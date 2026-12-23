@@ -1,8 +1,10 @@
 // The page of a device, the recent exchanges, the settings, and the choice of a device.
 import { Theme } from "theme.slint";
-import { Field, Frame, IconButton, Label, LinkRow, MainButton, Separator, SmallButton, Soft, SwitchRow } from "components.slint";
+import { Clickable, Field, Frame, IconButton, Label, LinkRow, MainButton, Separator, Silent, SmallButton, Soft, SwitchRow } from "components.slint";
 import { Confirmed, Notice } from "messages.slint";
+import { Opening } from "motion.slint";
 import { Page } from "page.slint";
+import { Exchanges } from "exchanges.slint";
 import { DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, PhotoStep } from "model.slint";
 import { Kinds } from "kinds.slint";
 import { Texts } from "texts.slint";
@@ -90,8 +92,7 @@ component ExchangeRow inherits Rectangle {
     property <bool> is-problem: step == DeliveryStep.missed || step == DeliveryStep.refused;
     // What is over is on the same line as the rest.
     property <bool> is-over: step == DeliveryStep.arrived || step == DeliveryStep.replaced || step == DeliveryStep.cancelled;
-    property <string> subject: exchange.kind == ExchangeKind.secret ? @tr("Hidden text")
-        : exchange.kind == ExchangeKind.image ? @tr("Image") : exchange.name-start;
+    property <string> subject: Exchanges.subject(exchange);
     // The last one that arrived lights up, once.
     property <float> faded: 0;
     animate faded { duration: 900ms; }
@@ -104,13 +105,11 @@ component ExchangeRow inherits Rectangle {
             is-boxed: true;
             text: root.subject;
             text-end: exchange.name-end;
-            detail: (!exchange.is-sent ? @tr("From {}", exchange.device)
-                : exchange.device == "" ? @tr("To your devices") : @tr("To {}", exchange.device)) + "  ·  " + exchange.time
+            detail: Exchanges.origin(exchange)
                 + (root.is-over ? "  ·  " + Texts.delivery(exchange.delivery) : "");
             state: root.is-over ? "" : Texts.delivery(exchange.delivery);
             state-color: root.is-problem ? Theme.problem : Theme.soft;
-            icon: exchange.kind == ExchangeKind.file ? @image-url("images/file.svg")
-                : exchange.kind == ExchangeKind.image ? @image-url("images/image.svg") : @image-url("images/copy.svg");
+            icon: Exchanges.icon(exchange.kind);
             is-enabled: exchange.kind != ExchangeKind.file || !exchange.is-sent;
             clicked => { Model.use-exchange(exchange.id); }
         }
@@ -156,6 +155,49 @@ export component HistoryScreen inherits Page {
     }
 }
 
+// Which keys open the recent exchanges.
+component ShortcutChoice inherits Opening {
+    comes-into-view: true;
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-bottom: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for keys in Model.shortcuts: Clickable {
+                property <bool> is-chosen: keys == Model.shortcut;
+                label: keys;
+                accessible-role: radio-button;
+                accessible-checkable: true;
+                accessible-checked: self.is-chosen;
+                height: 36px;
+                border-radius: 12px;
+                background: self.is-chosen ? Theme.hollow : transparent;
+                border-width: 1px;
+                border-color: self.is-chosen ? Theme.ink : Theme.line;
+                clicked => { Model.set-shortcut(keys); }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    Silent {
+                        text: keys;
+                        font-size: 13px;
+                        font-weight: 500;
+                        wrap: no-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        if Model.is-shortcut-taken: Label {
+            text: @tr("Another program already uses this shortcut. Choose another one.");
+            color: Theme.problem;
+            accessible-live-region: polite;
+        }
+    }
+}
 export component SettingsScreen inherits Page {
     title: @tr("Settings");
     problem: Model.problem;
@@ -180,6 +222,15 @@ export component SettingsScreen inherits Page {
             is-on: Model.notifies-copies;
             clicked => { Model.set-notifies-copies(!Model.notifies-copies); }
         }
+        Separator { }
+        SwitchRow {
+            text: @tr("Recent exchanges near the mouse");
+            detail: Model.shortcut == "" || Model.is-shortcut-taken ? @tr("With a shortcut, from anywhere in Windows")
+                : @tr("Press {}, from anywhere in Windows", Model.shortcut);
+            is-on: Model.shortcut != "";
+            clicked => { Model.set-shortcut(Model.shortcut == "" ? Model.shortcuts[0] : ""); }
+        }
+        if Model.shortcut != "": ShortcutChoice { }
         Separator { }
         SwitchRow {
             text: @tr("System colors");

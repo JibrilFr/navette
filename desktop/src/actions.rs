@@ -3,7 +3,7 @@
 use crate::instance::Order;
 use crate::session::Session;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
-use crate::{downloads, integration, notify, outgoing, show};
+use crate::{downloads, integration, notify, outgoing, quick, show};
 use navette_client::app::{App, Failure};
 use navette_client::sheet::Sheet;
 use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit::event::WindowEvent};
@@ -237,6 +237,12 @@ fn connect_settings(window: &MainWindow, model: &Model<'_>, program: &Path) {
         let Some(window) = weak.upgrade() else { return };
         let text = window.global::<Texts>().invoke_menu_entry();
         update(&weak, integration::set_has_menu(is_on, &path, &text));
+    });
+    let weak = window.as_weak();
+    model.on_set_shortcut(move |keys| {
+        if let Some(window) = weak.upgrade() {
+            update(&weak, quick::set_shortcut(&window, &keys));
+        }
     });
     let weak = window.as_weak();
     model.on_set_notifies_copies(move |is_on| {

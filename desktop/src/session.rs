@@ -292,7 +292,8 @@ impl Session {
             return;
         }
         match order {
-            Order::Background => {}
+            // The small window is not here.
+            Order::Background | Order::Quick => {}
             Order::Open => self.on_window(show::open),
             Order::History => self.on_window(|window| {
                 show::open(window);

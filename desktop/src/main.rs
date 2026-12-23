@@ -27,11 +27,13 @@ mod picture;
 mod preparing;
 mod print;
 mod problems;
+mod quick;
 mod received;
 mod secrets;
 mod sendings;
 mod sent;
 mod session;
+mod shortcut;
 mod show;
 mod size;
 mod toast;
@@ -86,7 +88,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
 
     if std::env::var_os(BACKEND_OVERRIDE).is_none() {
-        trial::keep_behind(slint::BackendSelector::new().backend_name("winit".into()).renderer_name("skia".into()))
+        slint::BackendSelector::new()
+            .backend_name("winit".into())
+            .renderer_name("skia".into())
+            .with_winit_window_attributes_hook(|attributes| trial::keep_behind(quick::attributes(attributes)))
             .select()?;
     }
     let program = std::env::current_exe()?;
@@ -106,6 +111,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     model.set_setup_code(session.setup_code().into());
     show::settings(&window);
     actions::connect(&window, &session, &program);
+    quick::connect(&window, &session)?;
     actions::connect_tray(&tray, &window, &session);
     let follower = follow(&window, &tray, &session);
     session.start(directory);
@@ -141,6 +147,8 @@ fn receive(window: &slint::Weak<MainWindow>, session: &Arc<Session>, order: Orde
                 GATHERER.set(Some(gatherer));
             }
         });
+    } else if order == Order::Quick {
+        let _ = slint::invoke_from_event_loop(quick::toggle);
     } else {
         session.obey(order);
     }
