@@ -73,6 +73,17 @@ internal fun access(
     else -> Access.CAN_ASK
 }
 
+/**
+ * Whether the person refused a right, after what they answered this time. One that was given starts again from nothing:
+ * Android takes it back after "Only this time", and can then ask again.
+ */
+internal fun isRefused(
+    wasRefused: Boolean,
+    isGranted: Boolean,
+    isInstant: Boolean,
+    wantsReason: Boolean,
+) = !isGranted && (wasRefused || isInstant || wantsReason)
+
 /** What the person answered to Android, which only tells a part of it. */
 class Answers(
     private val activity: Activity,
@@ -90,14 +101,19 @@ class Answers(
         right: Right,
         isInstant: Boolean,
     ) {
-        if (!right.isGranted(activity) && (isInstant || wantsReason(right))) kept.edit { putBoolean(right.name, true) }
+        val wasRefused = kept.getBoolean(right.name, false)
+        val isRefused = isRefused(wasRefused, right.isGranted(activity), isInstant, wantsReason(right))
+        if (isRefused != wasRefused) kept.edit { putBoolean(right.name, isRefused) }
     }
+
+    /** The settings of Android may have changed meanwhile. */
+    fun check() = Right.entries.forEach { answered(it, isInstant = false) }
 
     private fun wantsReason(right: Right) =
         right.permission != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, right.permission)
 
     companion object {
-        /** In milliseconds. Nobody reads and answers a question so fast. */
-        const val INSTANT = 300L
+        /** In milliseconds. Nobody reads and answers a question so fast, and Android answers before by itself. */
+        const val INSTANT = 500L
     }
 }

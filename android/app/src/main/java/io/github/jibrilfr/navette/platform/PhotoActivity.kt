@@ -26,19 +26,12 @@ class PhotoActivity : Activity() {
         super.onCreate(savedInstanceState)
         photo = savedInstanceState?.getString(PHOTO)?.let(::File)
         if (savedInstanceState != null) return
-        when (answers.access(Right.CAMERA)) {
-            Access.GRANTED -> {
-                take()
-            }
-
-            Access.CAN_ASK -> {
-                askedAt = SystemClock.elapsedRealtime()
-                requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA)
-            }
-
-            Access.BLOCKED -> {
-                openSettings()
-            }
+        if (Right.CAMERA.isGranted(this)) {
+            take()
+        } else {
+            // Android does not say when it can ask again: it always has to try.
+            askedAt = SystemClock.elapsedRealtime()
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA)
         }
     }
 
@@ -55,17 +48,13 @@ class PhotoActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val isInstant = SystemClock.elapsedRealtime() - askedAt < Answers.INSTANT
         answers.answered(Right.CAMERA, isInstant)
-        when {
-            Right.CAMERA.isGranted(this) -> take()
-            isInstant -> openSettings()
-            else -> end(R.string.photo_no_right)
+        if (Right.CAMERA.isGranted(this)) {
+            take()
+        } else {
+            // Android did not even ask.
+            if (isInstant) Right.CAMERA.openSettings(this)
+            end(R.string.photo_no_right)
         }
-    }
-
-    /** Android does not ask anymore. */
-    private fun openSettings() {
-        Right.CAMERA.openSettings(this)
-        end(R.string.photo_no_right)
     }
 
     private fun take() {

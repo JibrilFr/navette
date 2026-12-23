@@ -1,7 +1,6 @@
 package io.github.jibrilfr.navette.ui
 
 import android.app.Activity
-import android.os.SystemClock
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,7 +19,6 @@ import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.platform.Access
 import io.github.jibrilfr.navette.platform.Answers
 import io.github.jibrilfr.navette.platform.Right
-import kotlinx.coroutines.CompletableDeferred
 
 /** Asks the person for what Android protects. It never asks by itself: only after a tap that explains why. */
 @Stable
@@ -31,10 +29,7 @@ class Rights(
     private val answers = Answers(activity)
     private var checks by mutableIntStateOf(0)
     private var known = granted()
-    private var asked: Asked? = null
-
-    /** Android answered the last question by itself. */
-    private var wasInstant = false
+    private val question = Question()
     internal var launch: (String) -> Unit = {}
 
     fun access(right: Right): Access {
@@ -47,48 +42,39 @@ class Rights(
 
     /** Asks if Android can still ask. Returns whether it is allowed in the end. */
     suspend fun ask(right: Right): Boolean {
-        val permission = right.permission
-        if (permission == null || access(right) != Access.CAN_ASK) return isGranted(right)
-        val current = Asked(right, SystemClock.elapsedRealtime())
-        asked = current
-        launch(permission)
-        return current.answer.await()
+        if (access(right) == Access.CAN_ASK) askAndroid(right)
+        return isGranted(right)
     }
 
-    /** The person wants to allow it: Android asks, or its settings are opened. */
+    /**
+     * The person wants to allow it. Android does not say when it can ask again, so it always has to try. Its settings
+     * are only opened if it shows nothing.
+     */
     suspend fun allow(right: Right) {
-        val couldAsk = access(right) == Access.CAN_ASK
-        wasInstant = false
-        if (ask(right)) return
-        val sawQuestion = couldAsk && !wasInstant
-        if (!sawQuestion) right.openSettings(activity)
+        // A second tap, while the question appears.
+        if (question.isOpen || isGranted(right)) return
+        if (askAndroid(right) != Answerer.PERSON && !isGranted(right)) right.openSettings(activity)
     }
 
-    internal fun answered() {
-        val current = asked ?: return
-        asked = null
-        wasInstant = SystemClock.elapsedRealtime() - current.time < Answers.INSTANT
-        answers.answered(current.right, wasInstant)
-        check()
-        current.answer.complete(isGranted(current.right))
-    }
+    private suspend fun askAndroid(right: Right): Answerer? =
+        right.permission?.let { question.ask(right) { launch(it) } }
+
+    internal fun answered() =
+        question.answered { right, isInstant ->
+            answers.answered(right, isInstant)
+            check()
+        }
 
     /** The settings of Android may have changed meanwhile. */
     internal fun check() {
         checks++
+        answers.check()
         val now = granted()
         (now - known).forEach(onGranted)
         known = now
     }
 
     private fun granted() = Right.entries.filter { it.isGranted(activity) }.toSet()
-
-    private class Asked(
-        val right: Right,
-        val time: Long,
-    ) {
-        val answer = CompletableDeferred<Boolean>()
-    }
 }
 
 @Composable
