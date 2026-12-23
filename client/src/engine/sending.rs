@@ -56,13 +56,14 @@ impl Engine {
 
     /// Sends a message to these devices. It is forgotten after a minute: it only makes sense for a moment.
     ///
-    /// [`Event::Failed`] and [`Event::Expired`] only tell about an answer to a notification, which a person wrote.
+    /// [`Event::ReplyLost`] tells that an answer to a notification, which a person wrote, did not arrive. Nothing is
+    /// told about the others.
     ///
     /// # Errors
     /// If the storage fails, or if this device cannot send anything.
     pub fn send_message(&mut self, message: &Message, recipients: &[DeviceId], clock: Clock) -> Result<Sent> {
         let is_written = matches!(message, Message::Reply { .. });
-        let purpose = if is_written { Purpose::Direct } else { Purpose::Message };
+        let purpose = if is_written { Purpose::Reply } else { Purpose::Message };
         let sent = self.send_item(
             &Description::new(Kind::Message),
             Source::Bytes(&message.encode()),
@@ -70,11 +71,10 @@ impl Engine {
             purpose,
             clock,
         )?;
-        if !is_written {
-            self.messages.extend(&sent.items);
-            let excess = self.messages.len().saturating_sub(MAX_MESSAGES);
-            self.messages.drain(..excess);
-        }
+        let messages = if is_written { &mut self.replies } else { &mut self.messages };
+        messages.extend(&sent.items);
+        let excess = messages.len().saturating_sub(MAX_MESSAGES);
+        messages.drain(..excess);
         Ok(sent)
     }
 
@@ -149,7 +149,8 @@ impl Engine {
             recipients.iter().copied().filter(|device| !is_passing || self.links.contains_key(device)).collect();
         for recipients in recipients.chunks(MAX_RECIPIENTS) {
             let id = Outbox::new_id()?;
-            self.outbox.add(id, recipients.to_vec(), Content::Small(bytes.clone()), lifetime, clock);
+            let content = Content::Small { bytes: bytes.clone(), is_direct: false };
+            self.outbox.add(id, recipients.to_vec(), content, lifetime, clock);
         }
         Ok(())
     }
@@ -170,8 +171,9 @@ impl Engine {
                 Event::Failed(item)
             });
         }
-        for item in self.outbox.forget_removed(self.membership.book().state(), &self.links.keys().copied().collect()) {
-            self.event(Event::Failed(item));
+        let linked = self.links.keys().copied().collect();
+        for (item, device) in self.outbox.forget_removed(self.membership.book().state(), &linked) {
+            self.event(Event::Lost { item, device });
         }
         // Before that, the relay may not allow the recipients yet, and the book of this device may be old.
         if self.session.as_ref().is_none_or(|session| session.synchronisations == 0) {

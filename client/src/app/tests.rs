@@ -95,3 +95,24 @@ fn the_history_of_an_earlier_version_is_kept() {
     let list = History::load(&storage, 10).list(&[]);
     assert_eq!((list.len(), list[0].device.as_str(), &list[0].delivery), (1, "Phone", &Delivery::Unknown));
 }
+
+#[test]
+fn leaving_forgets_the_files_that_were_moving() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::open(Config {
+        directory: directory.path().to_owned(),
+        secrets: Arc::new(MemorySecrets::default()),
+        platform: Arc::new(Nothing),
+        keep_alive: Duration::from_mins(1),
+        local_network: false,
+        extra_certificates: Vec::new(),
+    })
+    .unwrap();
+    app.create_local("Laptop", navette_core::device::DeviceKind::Laptop).unwrap();
+    let (id, device, name) = ("a".to_owned(), "Phone".to_owned(), "secret.pdf".to_owned());
+    let stage = TransferStage::Moving;
+    let moving = Transfer { id, is_sent: false, device, name, stage, done: 1, length: 2, speed: 0 };
+    app.inner.shared().moving = vec![moving];
+    app.leave().unwrap();
+    assert_eq!(app.state().transfers, []);
+}

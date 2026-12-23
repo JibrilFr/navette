@@ -116,15 +116,20 @@ impl Host for AppHost {
             Event::Message { sender, created_at, message } => self.received_message(sender, created_at, message),
             Event::File(file) => self.later(move |inner, engine| inner.received_file(engine, &file)),
             Event::Failed(item) | Event::Expired(item) => {
-                let exchange = self.inner.followed(item, Step::Lost);
-                self.inner.config.platform.not_delivered(exchange);
+                // Otherwise the person erased it since, or it is too old to matter.
+                if let Some(exchange) = self.inner.followed(item, Step::Lost) {
+                    self.inner.config.platform.not_delivered(Some(exchange));
+                }
             }
+            Event::ReplyLost => self.inner.config.platform.not_delivered(None),
+            Event::Lost { item, device } => drop(self.inner.followed(item, Step::Gone(device))),
             Event::Missed(item) => drop(self.inner.followed(item, Step::Lost)),
             Event::Replaced(item) => drop(self.inner.followed(item, Step::Replaced)),
             Event::Stored(item) => drop(self.inner.followed(item, Step::Stored)),
             Event::Refused { item, device } => {
-                let exchange = self.inner.followed(item, Step::Refused(device));
-                self.inner.config.platform.not_delivered(exchange);
+                if let Some(exchange) = self.inner.followed(item, Step::Refused(device)) {
+                    self.inner.config.platform.not_delivered(Some(exchange));
+                }
             }
             Event::Delivered { item, device, .. } => drop(self.inner.followed(item, Step::Delivered(device))),
             Event::WrongGeneration => self.inner.add_problem(Problem::WrongRecoveryKey),
@@ -157,7 +162,9 @@ impl Host for AppHost {
                 };
                 network.problems.retain(|problem| !is_temporary(problem));
             }
-            if is_refused && !network.problems.contains(&Problem::Refused) {
+            // The other message says more.
+            let is_explained = network.problems.contains(&Problem::Removed);
+            if is_refused && !is_explained && !network.problems.contains(&Problem::Refused) {
                 network.problems.push(Problem::Refused);
             }
         });

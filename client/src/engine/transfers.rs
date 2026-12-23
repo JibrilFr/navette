@@ -36,7 +36,7 @@ impl std::fmt::Debug for Transfer {
 impl Engine {
     /// The large files that are on their way now.
     #[must_use]
-    pub fn transfers(&self) -> Vec<Transfer> {
+    pub fn transfers(&self, clock: Clock) -> Vec<Transfer> {
         let mut transfers = Vec::new();
         for (item, packet, length, at_relay) in self.outbox.leaving(SHOWN_FROM) {
             let sent = |device, done| Transfer { item, is_sent: true, device, name: None, done, length };
@@ -45,10 +45,17 @@ impl Engine {
                 transfers.extend(link.sent(packet, length).map(|done| sent(Some(*device), done)));
             }
         }
-        transfers.extend(self.inbox.coming().map(|(key, item, name, done, length)| Transfer {
+        // Without a connection to the relay, nothing moves. With one, it does not say that it has nothing more to send.
+        let does_relay_send = |key| self.session.is_some() && !self.inbox.is_still(key, clock);
+        let coming = self
+            .inbox
+            .coming()
+            .filter(|(key, _, _, done, length)| key.route == Route::Local || done == length || does_relay_send(*key));
+        transfers.extend(coming.map(|(_, item, name, done, length)| Transfer {
             item: item.item_id(),
             is_sent: false,
-            device: Some(key.sender),
+            // The relay could say something else.
+            device: Some(item.sender()),
             name: name.map(str::to_owned),
             done,
             length,
@@ -56,10 +63,11 @@ impl Engine {
         transfers
     }
 
-    /// Reads the name of a file that is coming, as soon as possible.
-    pub(super) fn describe(&mut self, key: Key, clock: Clock) {
+    /// Reads the name of a file that is coming, as soon as possible. Returns false if it does not have to come: it was
+    /// already received, or refused.
+    pub(super) fn describe(&mut self, key: Key, clock: Clock) -> bool {
         if !self.inbox.can_describe(key) {
-            return;
+            return true;
         }
         let max = if key.route == Route::Local { u64::MAX } else { RELAY_MAX_PADDED_LEN };
         let described = packets::describe(&self.membership, &self.inbox.path(key), max, clock.wall);
@@ -68,10 +76,16 @@ impl Engine {
                 Kind::File { name } => Described::File(Box::new(item), name),
                 Kind::Text | Kind::Image | Kind::Message => Described::Nothing,
             },
+            Err(Error::Core(navette_core::Error::Replayed)) => {
+                self.inbox.remove(key);
+                self.say_received(key);
+                return false;
+            }
             // Its sender may not be known yet: it is verified again at the end.
             Err(_) => Described::Nothing,
         };
         self.inbox.set_description(key, described);
+        true
     }
 
     /// The person does not want to send this anymore. A device that already has it keeps it.

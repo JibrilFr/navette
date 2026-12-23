@@ -1,6 +1,7 @@
 //! Opening what was received. A large item takes seconds, so it is opened apart from the engine.
 
 use super::inbox::Key;
+use super::preparing::Body;
 use super::{
     AcceptedItem, AckOutcome, Candidate, Clock, Engine, Event, Kind, MAX_SMALL_ITEM, Message, Output,
     RELAY_MAX_PADDED_LEN, ReceivedFile, Route, Zeroizing, packets,
@@ -11,7 +12,6 @@ use crate::{Error, Result};
 use navette_core::id::ItemId;
 use std::fs::{self, File};
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -21,7 +21,8 @@ const IN_MEMORY: u64 = 16 * 1024 * 1024;
 /// Where the content of an item is while it is verified.
 enum Opened {
     Memory(Zeroizing<Vec<u8>>),
-    File(PathBuf),
+    /// It is erased unless it is kept.
+    File(Body),
 }
 
 /// A large item to open: call [`Self::run`] on another thread, then [`Engine::opened`].
@@ -29,7 +30,7 @@ pub struct LargeItem {
     key: Key,
     item: ItemId,
     opening: Opening,
-    path: PathBuf,
+    content: Body,
     is_stopped: Arc<AtomicBool>,
     result: Result<()>,
 }
@@ -47,7 +48,7 @@ impl LargeItem {
     }
 
     fn open(&mut self) -> Result<()> {
-        let mut file = File::create(&self.path)?;
+        let mut file = File::create(self.content.path())?;
         self.opening.run(&mut file, &self.is_stopped)?;
         Ok(file.sync_all()?)
     }
@@ -62,19 +63,21 @@ impl Engine {
             return Err(navette_core::Error::Replayed.into());
         }
         if self.inbox.is_item_opening(item) {
-            // It came through both ways. The relay sends it again at the next connection.
-            self.inbox.remove(key);
-            self.postpone(key);
+            // It came through both ways: what happens to the first one says what to do with this one.
+            self.inbox.set_opening(key, item);
+            self.say_verifying(key, length);
             return Ok(false);
         }
         let max = if key.route == Route::Local { u64::MAX } else { RELAY_MAX_PADDED_LEN };
         let mut opening = Opening::start(&self.membership, &packet, max, clock.wall)?;
         if length > IN_MEMORY {
             self.inbox.set_opening(key, item);
-            let (path, is_stopped) = (self.inbox.file_path(item), Arc::clone(&self.is_stopped));
+            self.say_verifying(key, length);
+            let (content, is_stopped) = (Body(self.inbox.file_path(item)), Arc::clone(&self.is_stopped));
             // It is an error until it has run.
             let result = Err(Error::Damaged);
-            self.output.push_back(Output::Open(Box::new(LargeItem { key, item, opening, path, is_stopped, result })));
+            let large = LargeItem { key, item, opening, content, is_stopped, result };
+            self.output.push_back(Output::Open(Box::new(large)));
             return Ok(false);
         }
         let mut content = Zeroizing::new(Vec::with_capacity(usize::try_from(length).unwrap_or_default()));
@@ -88,21 +91,25 @@ impl Engine {
     /// # Errors
     /// If the storage fails.
     pub fn opened(&mut self, item: LargeItem, clock: Clock) -> Result<()> {
-        let LargeItem { key, item, opening, path, result, .. } = item;
+        let LargeItem { key, item, opening, content, result, .. } = item;
         if !self.inbox.is_item_opening(item) {
             // It was stopped.
-            let _ = fs::remove_file(path);
             return Ok(());
         }
+        let others = self.inbox.opened(key, item);
         let length = self.inbox.length(key);
         let result = match (result, length) {
-            (Ok(()), Ok(length)) => self.accept(key, item, opening, Opened::File(path), length, clock),
+            (Ok(()), Ok(length)) => self.accept(key, item, opening, Opened::File(content), length, clock),
             (Err(error), _) | (_, Err(error)) => {
-                let _ = fs::remove_file(path);
+                drop(content);
                 Err(error)
             }
         };
-        self.packet_used(key, result.map(|()| true), clock)
+        let mut result = self.packet_used(key, result.map(|()| true), clock);
+        for other in others {
+            result = result.and(self.open_packet(other, true, clock));
+        }
+        result
     }
 
     /// Stops what is being opened: it is received again later.
@@ -153,16 +160,15 @@ impl Engine {
             }
         };
         if let Some(file) = file {
+            if let Opened::File(content) = output {
+                content.keep();
+            }
             self.event(Event::File(file));
             return self.acknowledge(&accepted, AckOutcome::Kept, clock);
         }
         let content = match output {
             Opened::Memory(content) => content,
-            Opened::File(path) => {
-                let content = Zeroizing::new(fs::read(&path)?);
-                fs::remove_file(&path)?;
-                content
-            }
+            Opened::File(file) => Zeroizing::new(fs::read(file.path())?),
         };
         self.use_content(key, accepted, content, clock)
     }
