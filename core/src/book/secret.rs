@@ -131,8 +131,12 @@ impl GroupSecrets {
     /// Encrypts an entry of the book with the current group secret, to send it or to store it on the relay.
     ///
     /// # Errors
-    /// If this device does not know the current secret.
+    /// If this device does not know the current secret, or if it must be replaced first
+    /// ([`State::needs_new_group_secret`]).
     pub fn seal_entry(&self, rng: &mut impl CryptoRng, book: &Book, entry: &Entry) -> Result<Vec<u8>> {
+        if book.state().needs_new_group_secret() {
+            return Err(Error::StaleGroupSecret);
+        }
         let (id, secret) = self.current(book.state()).ok_or(Error::NoReceiveKey)?;
         let key = secret.derive("book-key", book.network_id(), id)?;
         let nonce: [u8; 24] = rng::random(rng);

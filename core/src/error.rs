@@ -45,6 +45,9 @@ pub enum Error {
     /// The receive key of the envelope is unknown, destroyed or expired.
     #[error("no usable receive key for this item")]
     NoReceiveKey,
+    /// A device that is not active knows the group secret: it must be replaced before it protects anything else.
+    #[error("the group secret must be replaced first")]
+    StaleGroupSecret,
     /// Decryption failed: the data was modified, or is not meant for this key.
     #[error("decryption failed")]
     Decryption,
