@@ -12,14 +12,14 @@ pub(crate) use wire::{read_message, write_message};
 use crate::engine::{Clock, Engine};
 use discovery::Discovery;
 use link::Handle;
-use navette_core::id::DeviceId;
-use navette_core::lan::{Frame, Hello};
-use std::collections::BTreeMap;
+use navette_core::id::{BookHead, DeviceId};
+use navette_core::lan::{Frame, Hello, NAME_LIFETIME_MS};
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -27,6 +27,11 @@ use tokio::time::Instant;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 /// Strangers can open connections: only a few at a time.
 const MAX_HANDSHAKES: usize = 16;
+const MAX_HANDSHAKES_PER_ADDRESS: usize = 4;
+/// Anyone can announce services too.
+const MAX_SERVICES: usize = 64;
+/// A connection that lasted this long worked: the next failure is a new one.
+const STABLE_AFTER: Duration = Duration::from_mins(1);
 const FIRST_RETRY: Duration = Duration::from_secs(3);
 const LAST_RETRY: Duration = Duration::from_mins(5);
 /// One of the two devices waits a little, so that they do not call each other at the same moment.
@@ -35,7 +40,7 @@ const POLITENESS: Duration = Duration::from_millis(1_500);
 const CROSSING: Duration = Duration::from_secs(10);
 
 /// Something that only the engine can answer.
-pub(crate) type Question = Box<dyn FnOnce(&Engine) + Send>;
+pub(crate) type Question = Box<dyn FnOnce(&Engine, Clock) + Send>;
 
 /// What happens on the local network.
 pub(crate) enum LanEvent {
@@ -63,6 +68,38 @@ struct Service {
     has_waited: bool,
 }
 
+/// The names that the other devices can have now. Making them costs too much to do it at each event.
+#[derive(Default)]
+struct Names {
+    made_for: Option<(BookHead, u64)>,
+    /// One for each secret: two devices that replaced it apart only share an older one.
+    own: Vec<String>,
+    /// The position of the secret, and the device.
+    others: BTreeMap<String, (usize, DeviceId)>,
+}
+
+impl Names {
+    fn follow(&mut self, engine: &Engine, clock: Clock) {
+        let book = engine.membership().book();
+        let made_for = Some((book.head(), clock.wall / NAME_LIFETIME_MS));
+        if self.made_for == made_for {
+            return;
+        }
+        let Ok(secrets) = engine.lan_secrets(clock) else { return };
+        let own = engine.membership().keys().device_id();
+        self.made_for = made_for;
+        self.own = secrets.iter().map(|secret| secret.name(own, clock.wall)).collect();
+        self.others.clear();
+        for (position, secret) in secrets.iter().enumerate() {
+            for device in book.state().active().map(|device| device.device_id()).filter(|device| *device != own) {
+                for name in secret.names_around(device, clock.wall) {
+                    self.others.entry(name).or_insert((position, device));
+                }
+            }
+        }
+    }
+}
+
 /// The local network, while it is used.
 pub(crate) struct Lan {
     events: mpsc::Receiver<LanEvent>,
@@ -71,6 +108,7 @@ pub(crate) struct Lan {
     port: Option<u16>,
     discovery: Option<Discovery>,
     services: BTreeMap<String, Service>,
+    names: Names,
     links: BTreeMap<DeviceId, Handle>,
     keep_alive: Duration,
     next_link: u64,
@@ -88,7 +126,18 @@ impl Lan {
         }
         let discovery = Discovery::start(&sender);
         let (services, links) = (BTreeMap::new(), BTreeMap::new());
-        Self { events, sender, tasks, port, discovery, services, links, keep_alive, next_link: 1 << 32 }
+        Self {
+            events,
+            sender,
+            tasks,
+            port,
+            discovery,
+            services,
+            names: Names::default(),
+            links,
+            keep_alive,
+            next_link: 1 << 32,
+        }
     }
 
     /// The port to call this device.
@@ -107,7 +156,7 @@ impl Lan {
         tokio::select! {
             Some(event) = self.events.recv() => event,
             // Only wakes the loop, which then calls `follow`.
-            () = call => LanEvent::Ask(Box::new(|_| {})),
+            () = call => LanEvent::Ask(Box::new(|_, _| {})),
         }
     }
 
@@ -122,21 +171,23 @@ impl Lan {
     /// Announces the right name, and calls the devices that are around. To be called after anything happened.
     pub(crate) fn follow(&mut self, engine: &Engine, clock: Clock) {
         while self.tasks.try_join_next().is_some() {}
-        let Ok(secrets) = engine.lan_secrets() else { return };
+        self.names.follow(engine, clock);
         let own = engine.membership().keys().device_id();
-        if let (Some(discovery), Some(port), Some(secret)) = (&mut self.discovery, self.port, secrets.first()) {
-            discovery.announce(&secret.name(own, clock.wall), port);
+        if let (Some(discovery), Some(port)) = (&mut self.discovery, self.port) {
+            discovery.announce(&self.names.own, port);
         }
-        let state = engine.membership().book().state();
+        // A device can have several names.
+        let is_called = self.services.iter().filter(|(_, service)| service.is_calling);
+        let mut called: BTreeSet<_> =
+            is_called.filter_map(|(name, _)| Some(self.names.others.get(&name.to_ascii_lowercase())?.1)).collect();
         for (name, service) in &mut self.services {
             if service.is_calling {
                 continue;
             }
-            let device = secrets.iter().enumerate().find_map(|(position, secret)| {
-                let mut devices = state.active().map(|device| device.device_id()).filter(|device| *device != own);
-                Some((position, devices.find(|device| secret.is_name_of(name, *device, clock.wall))?))
-            });
-            let Some((position, device)) = device.filter(|(_, device)| !self.links.contains_key(device)) else {
+            let device = self.names.others.get(&name.to_ascii_lowercase()).copied();
+            let Some((position, device)) =
+                device.filter(|(_, device)| !self.links.contains_key(device) && !called.contains(device))
+            else {
                 // A stranger, or a device that is connected: to be looked at again after a change, or soon.
                 service.call_at = Instant::now() + Duration::from_secs(30);
                 continue;
@@ -149,6 +200,7 @@ impl Lan {
                 continue;
             }
             service.is_calling = true;
+            called.insert(device);
             let growing = FIRST_RETRY.saturating_mul(2_u32.saturating_pow(service.failures)).min(LAST_RETRY);
             service.failures = service.failures.saturating_add(1);
             service.call_at = Instant::now() + growing;
@@ -174,6 +226,13 @@ impl Lan {
     }
 
     pub(crate) fn found(&mut self, name: String, addresses: Vec<SocketAddr>) {
+        if !self.services.contains_key(&name) && self.services.len() >= MAX_SERVICES {
+            // Those that are not devices of the network leave first.
+            let names = &self.names.others;
+            let stranger = self.services.keys().find(|name| !names.contains_key(&name.to_ascii_lowercase())).cloned();
+            let Some(stranger) = stranger else { return };
+            self.services.remove(&stranger);
+        }
         let now = Instant::now();
         let service = self.services.entry(name).or_insert_with(|| Service {
             addresses: Vec::new(),
@@ -184,9 +243,8 @@ impl Lan {
         });
         if service.addresses != addresses {
             service.addresses = addresses;
-            service.failures = 0;
-            service.has_waited = false;
-            service.call_at = now;
+            // Not at once: someone could change them all the time.
+            service.call_at = service.call_at.min(now + FIRST_RETRY);
         }
     }
 
@@ -212,9 +270,6 @@ impl Lan {
     }
 
     pub(crate) fn opened(&mut self, handle: Handle) {
-        for service in self.services.values_mut() {
-            service.failures = 0;
-        }
         self.links.insert(handle.device, handle);
     }
 
@@ -224,7 +279,12 @@ impl Lan {
 
     /// Closes the connection to this device.
     pub(crate) fn close(&mut self, device: DeviceId) {
-        self.links.remove(&device);
+        let handle = self.links.remove(&device);
+        if handle.is_some_and(|handle| handle.opened.elapsed() >= STABLE_AFTER) {
+            for service in self.services.values_mut() {
+                service.failures = 0;
+            }
+        }
     }
 
     /// The connections, to give them frames.
@@ -233,19 +293,56 @@ impl Lan {
     }
 }
 
+/// How many handshakes each address has now.
+type Counts = Arc<Mutex<BTreeMap<IpAddr, usize>>>;
+
+/// Lets one handshake happen.
+struct Permit {
+    _any: OwnedSemaphorePermit,
+    address: IpAddr,
+    counts: Counts,
+}
+
+impl Permit {
+    fn new(any: OwnedSemaphorePermit, address: IpAddr, counts: &Counts) -> Option<Self> {
+        let mut all = counts.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = all.entry(address).or_default();
+        if *count >= MAX_HANDSHAKES_PER_ADDRESS {
+            return None;
+        }
+        *count += 1;
+        drop(all);
+        Some(Self { _any: any, address, counts: Arc::clone(counts) })
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        let mut all = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = all.get_mut(&self.address) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                all.remove(&self.address);
+            }
+        }
+    }
+}
+
 /// Answers the devices that call.
 async fn listen(listener: TcpListener, events: mpsc::Sender<LanEvent>, keep_alive: Duration) {
     let handshakes = Arc::new(Semaphore::new(MAX_HANDSHAKES));
     let mut tasks = JoinSet::new();
+    let counts = Counts::default();
     let mut id = 0;
     loop {
         while tasks.try_join_next().is_some() {}
         let Ok(permit) = Arc::clone(&handshakes).acquire_owned().await else { return };
-        let Ok((stream, _)) = listener.accept().await else {
+        let Ok((stream, address)) = listener.accept().await else {
             // Too many open files, for example.
             tokio::time::sleep(Duration::from_secs(1)).await;
             continue;
         };
+        let Some(permit) = Permit::new(permit, address.ip(), &counts) else { continue };
         id += 1;
         let answer = link::answer(stream, id, events.clone(), keep_alive, permit);
         tasks.spawn(async move {

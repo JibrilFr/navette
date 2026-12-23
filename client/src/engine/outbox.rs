@@ -277,12 +277,14 @@ impl Outbox {
     }
 
     /// Forgets the devices that were removed. Returns the items that nobody receives anymore.
-    pub(super) fn forget_removed(&mut self, state: &State) -> Vec<ItemId> {
+    /// Those in `linked` still learn what this device knows of the book.
+    pub(super) fn forget_removed(&mut self, state: &State, linked: &BTreeSet<DeviceId>) -> Vec<ItemId> {
         let mut failed = Vec::new();
         let mut position = 0;
         while let Some(packet) = self.packets.get_mut(position) {
             let before = packet.pending.len();
-            packet.pending.retain(|device| !state.is_removed(*device));
+            let is_item = packet.item().is_some();
+            packet.pending.retain(|device| !state.is_removed(*device) || (!is_item && linked.contains(device)));
             // What is in flight ends with the answer of the relay.
             if packet.pending.len() == before || !packet.pending.is_empty() || packet.progress == Progress::InFlight {
                 position += 1;
@@ -326,6 +328,8 @@ impl Outbox {
             if is_ready && in_flight < MAX_IN_FLIGHT {
                 packet.asked = packet.pending.iter().copied().filter(|device| !linked.contains(device)).collect();
                 if packet.asked.is_empty() || packet.length() > RELAY_MAX_PADDED_LEN {
+                    // Nothing for the relay: no time to wait for.
+                    packet.progress = Progress::Waiting;
                     position += 1;
                     continue;
                 }

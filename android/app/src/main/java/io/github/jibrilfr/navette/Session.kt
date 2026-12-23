@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -85,6 +86,19 @@ class Session(
         scope.launch(Dispatchers.IO) {
             val core = core.await()
             for (change in changes) refresh(core)
+        }
+        scope.launch {
+            LocalNetwork
+                .listenWhile(
+                    app,
+                    shown.map {
+                        it.state
+                            ?.network
+                            ?.devices
+                            .orEmpty()
+                            .any { device -> !device.isConnected && !device.isThis }
+                    },
+                )
         }
         watchNetwork()
     }

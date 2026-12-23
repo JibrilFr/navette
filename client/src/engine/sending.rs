@@ -167,7 +167,7 @@ impl Engine {
             }
             self.event(if was_stored { Event::Expired(item) } else { Event::Failed(item) });
         }
-        for item in self.outbox.forget_removed(self.membership.book().state()) {
+        for item in self.outbox.forget_removed(self.membership.book().state(), &self.links.keys().copied().collect()) {
             self.event(Event::Failed(item));
         }
         // Before that, the relay may not allow the recipients yet, and the book of this device may be old.

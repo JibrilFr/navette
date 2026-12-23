@@ -117,6 +117,8 @@ pub enum Event {
     WrongGeneration,
     /// The relay has no more room for the book, or for more devices.
     RelayFull,
+    /// The disk has no room for something that another device sends.
+    NoSpace,
 }
 
 impl std::fmt::Debug for Output {
@@ -143,6 +145,7 @@ impl std::fmt::Debug for Event {
             Self::Expired(item) => write!(f, "Expired({item:?})"),
             Self::WrongGeneration => f.write_str("WrongGeneration"),
             Self::RelayFull => f.write_str("RelayFull"),
+            Self::NoSpace => f.write_str("NoSpace"),
         }
     }
 }
@@ -167,6 +170,7 @@ pub struct Sent {
 
 /// A copy received while the older ones may still arrive.
 struct Candidate {
+    received_at: u64,
     copied_at: i128,
     item: AcceptedItem,
     content: Zeroizing<Vec<u8>>,
@@ -315,7 +319,8 @@ impl Engine {
     pub fn next_time(&self, clock: Clock) -> u64 {
         let renewal = clock.steady.saturating_add(next_renewal(clock.wall).saturating_sub(clock.wall));
         let times = [self.outbox.next_time(clock), self.inbox.next_time(), self.renew_at, self.next_link_time(clock)];
-        times.into_iter().flatten().fold(renewal, u64::min)
+        let times = times.into_iter().chain([self.candidate_time(clock)]);
+        times.flatten().fold(renewal, u64::min)
     }
 
     /// The connection to the relay is closed.

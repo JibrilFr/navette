@@ -1,6 +1,9 @@
 //! Direct connections, without a relay and together with one.
 
 use super::*;
+use navette_core::lan::Frame;
+
+const CATCH_UP: u64 = 10_000;
 
 /// A network without a relay, whose devices all met once.
 fn local_world(count: usize) -> World {
@@ -106,9 +109,12 @@ fn a_removed_device_is_disconnected() {
     change(&mut world, 0, Operation::Remove(removed));
     world.wait(RENEWAL_DELAY);
     assert!(!world.is_linked(0, 2) && !world.is_linked(1, 2) && world.is_linked(0, 1));
-    assert!(!world.link(0, 2) && !world.link(2, 0));
+    // The others still know its old secret, but they only listen to what it says of the book.
+    assert!(world.link(0, 2));
     copy(&mut world, 0, "secret");
     world.run();
+    world.wait(15_000);
+    assert!(!world.is_linked(0, 2));
     assert_eq!((world.pasted(1), world.pasted(2)), (vec!["secret".to_owned()], vec![]));
 }
 
@@ -158,6 +164,124 @@ fn a_large_file_only_goes_directly() {
     assert_eq!(world.engine(1).files().len(), 1);
     world.unlink(1);
     assert!(world.engine(0).send_to(&description, source(), &to, clock).is_err());
+}
+
+/// The way back is always open for a while: the one that was away learns the new secrets.
+#[test]
+fn a_device_that_missed_many_changes_comes_back() {
+    let mut world = local_world(5);
+    world.unlink(1);
+    for number in [3, 4] {
+        let removed = world.devices[number].id;
+        change(&mut world, 0, Operation::Remove(removed));
+        world.wait(RENEWAL_DELAY);
+    }
+    assert!(world.link(0, 1));
+    world.run();
+    copy(&mut world, 0, "welcome back");
+    world.run();
+    assert_eq!(world.pasted(1), ["welcome back"]);
+}
+
+#[test]
+fn devices_that_removed_each_other_are_in_conflict_whatever_the_order() {
+    for order in [[0, 1], [1, 0]] {
+        let mut world = local_world(3);
+        world.unlink(0);
+        world.unlink(1);
+        let ids = [world.devices[0].id, world.devices[1].id];
+        change(&mut world, 0, Operation::Remove(ids[1]));
+        change(&mut world, 1, Operation::Remove(ids[0]));
+        for number in order {
+            assert!(world.link(2, number));
+            world.run();
+        }
+        let state = world.engine(2).membership().book().state().clone();
+        assert_eq!((state.conflicts().len(), state.paused().len()), (2, 2), "{order:?}");
+    }
+}
+
+#[test]
+fn a_copy_is_placed_even_if_the_link_is_lost_just_after() {
+    for cut in 0..25 {
+        let mut world = local_world(2);
+        world.unlink(1);
+        copy(&mut world, 0, "hello");
+        assert!(world.link(0, 1));
+        world.cut_links_after = Some(cut);
+        world.run();
+        world.cut_links_after = None;
+        world.wait(CATCH_UP);
+        let first = world.pasted(1);
+        link_all(&mut world);
+        world.wait(CATCH_UP);
+        assert_eq!([first, world.pasted(1)].concat(), ["hello"], "cut after {cut}");
+    }
+}
+
+#[test]
+fn a_removed_device_cannot_fill_the_inbox() {
+    let mut world = local_world(3);
+    let removed = world.devices[2].id;
+    change(&mut world, 0, Operation::Remove(removed));
+    world.wait(RENEWAL_DELAY);
+    assert!(world.link(2, 0));
+    let (clock, good) = (world.clock(), world.devices[1].id);
+    let start = |number| Frame::Start { packet: [number; 16], age: 0, length: 1_000 };
+    let mut postponed = 0;
+    for number in 0..100 {
+        world.engine(0).link_received(removed, start(number), clock).unwrap();
+    }
+    while let Some(frame) = world.engine(0).link_next(removed, clock).unwrap() {
+        postponed += usize::from(matches!(Frame::decode(&frame), Ok(Some(Frame::Postponed(_)))));
+    }
+    assert_eq!(postponed, 84);
+    world.engine(0).link_received(good, start(200), clock).unwrap();
+    world.run();
+    let from_good = world.engine(0).link_next(good, clock).unwrap();
+    assert_eq!(from_good, None, "it is taken");
+}
+
+#[test]
+fn a_postponed_file_comes_later() {
+    let mut world = local_world(2);
+    let item = send_file(&mut world, 0, &[1], b"file");
+    let (clock, other) = (world.clock(), world.devices[1].id);
+    let mut packet = None;
+    while let Some(frame) = world.engine(0).link_next(other, clock).unwrap() {
+        if let Some(Frame::Start { packet: id, .. }) = Frame::decode(&frame).unwrap() {
+            packet = Some(id);
+        }
+    }
+    world.engine(0).link_received(other, Frame::Postponed(packet.unwrap()), clock).unwrap();
+    world.wait(30_000);
+    assert_eq!(world.engine(1).files(), []);
+    let now = world.clock();
+    let next = world.engine(0).next_time(now);
+    assert_eq!(next, clock.steady + 60_000);
+    world.wait(30_000);
+    assert_eq!(world.engine(1).files()[0].item, item);
+}
+
+#[test]
+fn a_full_relay_does_not_keep_a_linked_device_awake() {
+    let mut world = world(2);
+    world.is_full = true;
+    send_file(&mut world, 0, &[1], &vec![1; 3_000_000]);
+    world.run();
+    let other = world.devices[1].id;
+    assert!(world.link(0, 1));
+    for step in 0..70 {
+        world.time += 1_000;
+        let clock = world.clock();
+        // A slow transfer that goes on.
+        if step % 2 == 0 {
+            let _ = world.engine(0).link_next(other, clock).unwrap();
+        }
+        world.engine(0).link_received(other, Frame::Pong, clock).unwrap();
+        world.engine(0).tick(clock).unwrap();
+        assert!(world.engine(0).next_time(clock) > clock.steady, "after {step} seconds");
+    }
 }
 
 #[test]

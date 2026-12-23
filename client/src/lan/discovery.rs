@@ -2,7 +2,7 @@
 
 use super::LanEvent;
 use mdns_sd::{IfKind, ServiceDaemon, ServiceEvent, ServiceInfo, instance_name_unescaped};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -12,8 +12,8 @@ const SERVICE: &str = "_navette._tcp.local.";
 /// Listens and announces until it is dropped.
 pub(super) struct Discovery {
     daemon: ServiceDaemon,
-    /// The full name announced now, and its short form.
-    announced: Option<(String, String)>,
+    /// The names announced now, with their full form.
+    announced: BTreeMap<String, String>,
     listening: JoinHandle<()>,
 }
 
@@ -53,24 +53,34 @@ impl Discovery {
                 }
             }
         });
-        Some(Self { daemon, announced: None, listening })
+        Some(Self { daemon, announced: BTreeMap::new(), listening })
     }
 
-    /// Announces this name instead of the previous one.
-    pub(super) fn announce(&mut self, name: &str, port: u16) {
-        if self.announced.as_ref().is_some_and(|(_, announced)| announced == name) {
-            return;
+    /// Announces these names instead of the previous ones.
+    pub(super) fn announce(&mut self, names: &[String], port: u16) {
+        let daemon = &self.daemon;
+        self.announced.retain(|name, full_name| {
+            let is_kept = names.contains(name);
+            if !is_kept {
+                let _ = daemon.unregister(full_name);
+            }
+            is_kept
+        });
+        for name in names {
+            if !self.announced.contains_key(name) {
+                self.announce_one(name, port);
+            }
         }
-        if let Some((previous, _)) = self.announced.take() {
-            let _ = self.daemon.unregister(&previous);
-        }
+    }
+
+    fn announce_one(&mut self, name: &str, port: u16) {
         // The name of the host says nothing more. The addresses are those of every interface.
         let service =
             ServiceInfo::new(SERVICE, name, &format!("{name}.local."), "", port, None::<HashMap<String, String>>);
         if let Ok(service) = service.map(ServiceInfo::enable_addr_auto) {
             let full_name = service.get_fullname().to_owned();
             if self.daemon.register(service).is_ok() {
-                self.announced = Some((full_name, name.to_owned()));
+                self.announced.insert(name.to_owned(), full_name);
             }
         }
     }

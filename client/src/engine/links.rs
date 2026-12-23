@@ -1,24 +1,26 @@
 //! The direct connections to other devices on the local network (`docs/protocol.md` §10.3 and §10.4): the app opens
 //! them and carries the frames.
 
-use super::inbox::{Key, Route};
+use super::inbox::{Key, MAX_FROM_STRANGER, MAX_INCOMING, Route, Start};
 use super::outbox::{PacketId, Rank};
 use super::{
-    Clock, DeviceId, Engine, Event, MAX_LOCAL_LEN, MAX_SMALL, Output, Packet, RELAY_MAX_PADDED_LEN, Result,
+    Clock, DeviceId, Engine, Error, Event, MAX_LOCAL_LEN, MAX_SMALL, Output, Packet, RELAY_MAX_PADDED_LEN, Result,
     SHORT_LIFETIME, to_u64,
 };
 use navette_core::lan::{Frame, Hello, LanSecret, PIECE_LEN};
 use navette_core::padding::padded_len;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// A device that says nothing for this long, while it should, may have left: the relay is used too.
 const SILENCE: u64 = 4_000;
 /// How long a device that the book does not know has to prove that it was added.
 const STRANGER_TIME: u64 = 15_000;
 /// How long the clipboard waits for the copies that another device has kept.
-const CATCH_UP_TIME: u64 = 5_000;
-/// How many packets can wait for a device to be known.
-const MAX_HELD: usize = 64;
+pub(super) const CATCH_UP_TIME: u64 = 5_000;
+/// How many devices that the book does not know can be connected.
+const MAX_STRANGERS: usize = 2;
+/// How long before sending again a packet that the other device had no room for.
+const POSTPONED_FOR: u64 = 60_000;
 
 /// A packet that is leaving.
 #[derive(Debug)]
@@ -41,6 +43,8 @@ pub(super) struct Link {
     leaving: Vec<Leaving>,
     /// Sent, but not confirmed.
     awaiting: BTreeSet<PacketId>,
+    /// The other device had no room for them, until this time.
+    postponed: BTreeMap<PacketId, u64>,
     said_caught_up: bool,
     has_caught_up: bool,
     /// Packets that came before it was known.
@@ -69,7 +73,8 @@ impl Link {
         let stranger = (!self.is_active).then(|| self.opened.saturating_add(STRANGER_TIME));
         let catch_up = self.is_catching_up(clock).then(|| self.opened.saturating_add(CATCH_UP_TIME));
         let silent = self.silent_at().filter(|time| *time > clock.steady);
-        [stranger, catch_up, silent].into_iter().flatten().min()
+        let postponed = self.postponed.values().copied().filter(|time| *time > clock.steady).min();
+        [stranger, catch_up, silent, postponed].into_iter().flatten().min()
     }
 }
 
@@ -78,8 +83,20 @@ impl Engine {
     ///
     /// # Errors
     /// Never in practice.
-    pub fn lan_secrets(&self) -> Result<Vec<LanSecret>> {
-        Ok(LanSecret::of(self.membership.book(), self.membership.secrets())?)
+    pub fn lan_secrets(&self, clock: Clock) -> Result<Vec<LanSecret>> {
+        Ok(LanSecret::of(self.membership.book(), self.membership.secrets(), clock.wall)?)
+    }
+
+    /// Whether to use a direct connection with this device.
+    #[must_use]
+    pub fn can_link(&self, hello: &Hello) -> bool {
+        let is_stranger = match hello.verify(self.membership.book()) {
+            Ok(is_active) => !is_active,
+            Err(_) => return false,
+        };
+        // Someone who was removed can still come with many names.
+        let strangers = self.links.iter().filter(|(device, link)| !link.is_active && **device != hello.device());
+        hello.device() != self.own_id() && !(is_stranger && strangers.count() >= MAX_STRANGERS)
     }
 
     /// The devices that are connected directly.
@@ -103,10 +120,9 @@ impl Engine {
     /// If it is not one of the devices of the network, or if the storage fails: the connection must be closed.
     pub fn link_opened(&mut self, hello: Hello, clock: Clock) -> Result<()> {
         let device = hello.device();
-        if device == self.own_id() {
+        if !self.can_link(&hello) {
             return Err(navette_core::Error::WrongDevice.into());
         }
-        hello.verify(self.membership.book())?;
         self.link_closed(device, clock)?;
         self.membership.renew_receive_keys(clock.wall)?;
         let link = Link {
@@ -118,6 +134,7 @@ impl Engine {
             control: VecDeque::new(),
             leaving: Vec::new(),
             awaiting: BTreeSet::new(),
+            postponed: BTreeMap::new(),
             said_caught_up: false,
             has_caught_up: false,
             held: Vec::new(),
@@ -194,7 +211,9 @@ impl Engine {
             let leaving = link.leaving.iter().find(|leaving| leaving.packet == packet);
             leaving.map_or(0, |leaving| leaving.position)
         };
-        let next = self.outbox.next_for(device, |packet| !link.awaiting.contains(&packet), position);
+        link.postponed.retain(|_, time| clock.steady < *time);
+        let is_wanted = |packet| !link.awaiting.contains(&packet) && !link.postponed.contains_key(&packet);
+        let next = self.outbox.next_for(device, is_wanted, position);
         if link.is_active && !link.said_caught_up && next.is_none_or(|(_, rank)| rank == Rank::File) {
             link.said_caught_up = true;
             return Ok(Some(Frame::CaughtUp.encode()));
@@ -239,17 +258,28 @@ impl Engine {
                 if length == 0 || length > max {
                     return Err(navette_core::Error::TooLarge.into());
                 }
-                self.inbox.start(Key { sender: device, packet, route: Route::Local }, age, length, clock)
+                let max_count = if link.is_active { MAX_INCOMING } else { MAX_FROM_STRANGER };
+                let key = Key { sender: device, packet, route: Route::Local };
+                match self.inbox.start(key, age, length, max_count, clock)? {
+                    Start::Done => {}
+                    Start::TooMany => link.control.push_back(Frame::Postponed(packet)),
+                    Start::NoSpace => self.no_space(device, packet),
+                }
+                Ok(())
             }
             Frame::Piece { packet, bytes } => {
                 let key = Key { sender: device, packet, route: Route::Local };
-                if !self.inbox.piece(key, &bytes, clock)? {
-                    return Ok(());
+                match self.inbox.piece(key, &bytes, clock) {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(()),
+                    Err(Error::Io(_)) => {
+                        self.inbox.remove(key);
+                        self.no_space(device, packet);
+                        return Ok(());
+                    }
+                    Err(error) => return Err(error),
                 }
                 if !link.is_active && !self.inbox.is_about_book(key)? {
-                    if link.held.len() >= MAX_HELD {
-                        return Err(navette_core::Error::TooLarge.into());
-                    }
                     link.held.push(key);
                     return Ok(());
                 }
@@ -260,6 +290,12 @@ impl Engine {
                 link.leaving.retain(|leaving| leaving.packet != packet);
                 let outcome = self.outbox.taken(packet, device);
                 self.sent(outcome, clock)
+            }
+            Frame::Postponed(packet) => {
+                link.awaiting.remove(&packet);
+                link.leaving.retain(|leaving| leaving.packet != packet);
+                link.postponed.insert(packet, clock.steady.saturating_add(POSTPONED_FOR));
+                Ok(())
             }
             Frame::Cancelled(packet) => {
                 self.inbox.remove(Key { sender: device, packet, route: Route::Local });
@@ -272,6 +308,14 @@ impl Engine {
             // They are for the connection itself.
             Frame::Ping | Frame::Pong => Ok(()),
         }
+    }
+
+    /// The disk has no room for this packet.
+    pub(super) fn no_space(&mut self, device: DeviceId, packet: PacketId) {
+        if let Some(link) = self.links.get_mut(&device) {
+            link.control.push_back(Frame::Postponed(packet));
+        }
+        self.event(Event::NoSpace);
     }
 
     /// Confirms to this device that its packet does not have to come again.

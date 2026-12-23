@@ -9,7 +9,7 @@
 //! | [`Channel::hello`], [`Hello::verify`] | ↔ | [`Channel::hello`], [`Hello::verify`] |
 //! | [`Frame`] | ↔ | [`Frame`] |
 
-use crate::book::{Book, GroupSecrets};
+use crate::book::{Book, Entry, GroupSecrets};
 use crate::cbor::{DecodeError, Reader, Writer};
 use crate::device::DeviceKeys;
 use crate::hash::label;
@@ -20,6 +20,7 @@ use crate::{Error, Result};
 use hkdf::Hkdf;
 use sha2::Sha256;
 use snow::{HandshakeState, TransportState};
+use std::collections::BTreeSet;
 use zeroize::Zeroizing;
 
 /// How long a name is announced: another one follows.
@@ -28,6 +29,11 @@ pub const NAME_LIFETIME_MS: u64 = 3_600_000;
 pub const MAX_MESSAGE_LEN: usize = 65_535;
 /// How many bytes of a packet go in one frame.
 pub const PIECE_LEN: usize = 60 * 1024;
+
+/// How long a secret still opens connections once it was replaced: a device may have been away.
+const OLD_SECRET_LIFETIME_MS: u64 = 60 * 24 * NAME_LIFETIME_MS;
+/// How many secrets are tried at most.
+const MAX_SECRETS: usize = 8;
 
 const PATTERN: &str = "Noise_XXpsk0_25519_ChaChaPoly_SHA256";
 const TAG_LEN: usize = 16;
@@ -45,16 +51,27 @@ impl std::fmt::Debug for LanSecret {
 }
 
 impl LanSecret {
-    /// The secret made from the current group secret, then the one from the previous group secret, if they are known.
+    /// The secret made from the current group secret, then those of the group secrets replaced in the last 60 days, the
+    /// latest first. The others may have been away when they were replaced.
     ///
     /// # Errors
     /// Never in practice: the derivations have a valid length.
-    pub fn of(book: &Book, secrets: &GroupSecrets) -> Result<Vec<Self>> {
+    pub fn of(book: &Book, secrets: &GroupSecrets, now: u64) -> Result<Vec<Self>> {
         let current = secrets.current(book.state()).map(|(entry, _)| entry);
-        let is_known = |entry: &EntryId| secrets.iter().any(|(known, _)| known == *entry);
-        let previous =
-            book.entries().map(crate::book::Entry::id).filter(|id| Some(*id) != current && is_known(id)).last();
-        current.into_iter().chain(previous).map(|entry| Self::new(book.network_id(), secrets, entry)).collect()
+        let known: BTreeSet<EntryId> = secrets.iter().map(|(entry, _)| entry).collect();
+        let mut entries: Vec<_> = current.into_iter().collect();
+        // When the secret that comes after was made.
+        let mut replaced_at = current.and_then(|entry| book.entry(entry)).map_or(now, Entry::created_at);
+        let previous: Vec<_> =
+            book.entries().filter(|entry| Some(entry.id()) != current && known.contains(&entry.id())).collect();
+        for entry in previous.into_iter().rev().take(MAX_SECRETS - 1) {
+            if now > replaced_at.saturating_add(OLD_SECRET_LIFETIME_MS) {
+                break;
+            }
+            entries.push(entry.id());
+            replaced_at = entry.created_at();
+        }
+        entries.into_iter().map(|entry| Self::new(book.network_id(), secrets, entry)).collect()
     }
 
     fn new(network_id: NetworkId, secrets: &GroupSecrets, entry: EntryId) -> Result<Self> {
@@ -75,10 +92,14 @@ impl LanSecret {
     /// Tells whether a device can announce this name around this time: the clocks may differ.
     #[must_use]
     pub fn is_name_of(&self, name: &str, device: DeviceId, now: u64) -> bool {
+        self.names_around(device, now).iter().any(|known| known.eq_ignore_ascii_case(name))
+    }
+
+    /// The names that a device can announce around this time.
+    #[must_use]
+    pub fn names_around(&self, device: DeviceId, now: u64) -> [String; 3] {
         let hour = now / NAME_LIFETIME_MS;
-        [hour.saturating_sub(1), hour, hour.saturating_add(1)]
-            .into_iter()
-            .any(|hour| self.name_of_hour(device, hour).eq_ignore_ascii_case(name))
+        [hour.saturating_sub(1), hour, hour.saturating_add(1)].map(|hour| self.name_of_hour(device, hour))
     }
 
     fn name_of_hour(&self, device: DeviceId, hour: u64) -> String {
@@ -289,18 +310,14 @@ impl Hello {
         self.head
     }
 
-    /// Checks that it is an active device. Returns `false` if the book does not know it: the two books must then be
-    /// synchronised, and nothing else may be exchanged before this returns `true`.
+    /// Checks that it is an active device. Returns `false` if it is not one in the book: the two books must then be
+    /// synchronised, and nothing else may be exchanged before this returns `true`. That is also true of a device that
+    /// was removed: it may bring a change that this one does not know, such as a conflict.
     ///
     /// # Errors
-    /// If it is not what it claims to be, or if it was removed: the connection must be closed.
+    /// If it is not what it claims to be: the connection must be closed.
     pub fn verify(&self, book: &Book) -> Result<bool> {
-        let state = book.state();
-        let Some(device) = state.active_device(self.device) else {
-            let is_known =
-                state.is_removed(self.device) || state.paused().any(|other| other.device_id() == self.device);
-            return if is_known { Err(Error::NotActive) } else { Ok(false) };
-        };
+        let Some(device) = book.state().active_device(self.device) else { return Ok(false) };
         if *device.local() != self.remote {
             return Err(Error::WrongDevice);
         }
@@ -338,6 +355,8 @@ pub enum Frame {
     Ping,
     /// Answers a ping.
     Pong,
+    /// There is no room for the packet now: it can be sent again later.
+    Postponed([u8; 16]),
 }
 
 impl std::fmt::Debug for Frame {
@@ -350,6 +369,7 @@ impl std::fmt::Debug for Frame {
             Self::CaughtUp => f.write_str("CaughtUp"),
             Self::Ping => f.write_str("Ping"),
             Self::Pong => f.write_str("Pong"),
+            Self::Postponed(_) => f.write_str("Postponed"),
         }
     }
 }
@@ -375,6 +395,7 @@ impl Frame {
             Self::CaughtUp => frame(5, 0, |_| {}),
             Self::Ping => frame(6, 0, |_| {}),
             Self::Pong => frame(7, 0, |_| {}),
+            Self::Postponed(packet) => only(8, packet),
         }
     }
 
@@ -389,12 +410,12 @@ impl Frame {
         if kind == 0 {
             return Err(DecodeError::OutOfRange.into());
         }
-        if kind > 7 {
+        if kind > 8 {
             return Ok(None);
         }
         let mut map = reader.map()?;
         let mut packet = [0; 16];
-        if kind <= 4 {
+        if kind <= 4 || kind == 8 {
             reader.key(&mut map, 1)?;
             packet = reader.fixed()?;
         }
@@ -413,7 +434,8 @@ impl Frame {
             4 => Self::Cancelled(packet),
             5 => Self::CaughtUp,
             6 => Self::Ping,
-            _ => Self::Pong,
+            7 => Self::Pong,
+            _ => Self::Postponed(packet),
         };
         reader.end(&map)?;
         reader.finish()?;
@@ -459,7 +481,7 @@ mod tests {
     #[test]
     fn a_name_is_only_known_by_the_network_and_changes() {
         let (keys, book, secrets) = with_secrets();
-        let secret = &LanSecret::of(&book, &secrets).unwrap()[0];
+        let secret = &LanSecret::of(&book, &secrets, 0).unwrap()[0];
         let (device, now) = (keys.device_id(), 1_000 * NAME_LIFETIME_MS);
         let name = secret.name(device, now);
         assert_eq!(name.len(), 16);
@@ -468,7 +490,7 @@ mod tests {
         assert!(!secret.is_name_of(&name, device, now + 2 * NAME_LIFETIME_MS));
         assert!(!secret.is_name_of(&name, DeviceId([1; 16]), now));
         let (_, other, others) = with_secrets();
-        assert!(!LanSecret::of(&other, &others).unwrap()[0].is_name_of(&name, device, now));
+        assert!(!LanSecret::of(&other, &others, 0).unwrap()[0].is_name_of(&name, device, now));
     }
 
     #[test]
@@ -479,7 +501,7 @@ mod tests {
         let old_book = book.clone();
         let record = other.record(DeviceKind::Phone, "Phone").unwrap();
         book.append(Signer::Device(&keys), Operation::Add(record), 1).unwrap();
-        let lan = LanSecret::of(&book, &secrets).unwrap();
+        let lan = LanSecret::of(&book, &secrets, 0).unwrap();
         let (mut one, mut two) = connect((&lan, &lan), (&keys, &other)).unwrap();
         let hello = greet(&mut one, &mut two, &keys, &book);
         assert!(hello.verify(&book).unwrap());
@@ -496,11 +518,23 @@ mod tests {
         book.append(Signer::Device(&keys), Operation::Remove(other.device_id()), 2).unwrap();
         let old = lan;
         book.renew_group_secret(&mut rng, &mut secrets, Signer::Device(&keys), 3).unwrap();
-        let lan = LanSecret::of(&book, &secrets).unwrap();
+        let lan = LanSecret::of(&book, &secrets, 0).unwrap();
         assert_eq!(lan.len(), 2);
         let (mut one, mut two) = connect((&old, &lan), (&other, &keys)).unwrap();
-        assert!(greet(&mut one, &mut two, &other, &book).verify(&book).is_err());
+        assert!(!greet(&mut one, &mut two, &other, &book).verify(&book).unwrap());
         assert!(connect((&lan, &old), (&keys, &other)).is_err(), "it does not know the new secret");
+    }
+
+    #[test]
+    fn old_secrets_are_kept_for_a_while() {
+        let (keys, mut book, mut secrets) = with_secrets();
+        let mut rng = system_rng().unwrap();
+        for day in 1..=10 {
+            let time = day * 24 * NAME_LIFETIME_MS;
+            book.renew_group_secret(&mut rng, &mut secrets, Signer::Device(&keys), time).unwrap();
+        }
+        let count = |day: u64| LanSecret::of(&book, &secrets, day * 24 * NAME_LIFETIME_MS).unwrap().len();
+        assert_eq!((count(10), count(67), count(70), count(71)), (MAX_SECRETS, 5, 2, 1));
     }
 
     #[test]
@@ -512,7 +546,7 @@ mod tests {
             let record = device.record(DeviceKind::Phone, name).unwrap();
             book.append(Signer::Device(&keys), Operation::Add(record), 1).unwrap();
         }
-        let lan = LanSecret::of(&book, &secrets).unwrap();
+        let lan = LanSecret::of(&book, &secrets, 0).unwrap();
         let (mut one, mut two) = connect((&lan, &lan), (&thief, &keys)).unwrap();
         // The keys of the channel are not those of the device it claims to be.
         assert!(greet(&mut one, &mut two, &other, &book).verify(&book).is_err());
@@ -532,6 +566,7 @@ mod tests {
             Frame::CaughtUp,
             Frame::Ping,
             Frame::Pong,
+            Frame::Postponed(packet),
         ];
         for frame in frames {
             let bytes = frame.encode();

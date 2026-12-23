@@ -1,7 +1,7 @@
 //! One direct connection: the handshake, then encrypted frames in both directions.
 
-use super::{LanEvent, connect, read_message, write_message};
-use crate::engine::Engine;
+use super::{LanEvent, Permit, connect, read_message, write_message};
+use crate::engine::{Clock, Engine};
 use crate::{Error, Result};
 use navette_core::Error as CoreError;
 use navette_core::id::DeviceId;
@@ -10,11 +10,12 @@ use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt as _, BufReader};
 use tokio::net::TcpStream;
-use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const FIRST_WORD: Duration = Duration::from_secs(3);
 /// How long to wait for a sign of life after having sent something.
 const ASK_AFTER: Duration = Duration::from_secs(2);
 const DEAD_AFTER: Duration = Duration::from_secs(20);
@@ -36,11 +37,11 @@ type Events = mpsc::Sender<LanEvent>;
 /// Asks something to the engine.
 async fn ask<T: Send + 'static>(
     events: &Events,
-    question: impl FnOnce(&Engine) -> Result<T> + Send + 'static,
+    question: impl FnOnce(&Engine, Clock) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let (sender, answer) = oneshot::channel();
-    let question = LanEvent::Ask(Box::new(move |engine| {
-        let _ = sender.send(question(engine));
+    let question = LanEvent::Ask(Box::new(move |engine, clock| {
+        let _ = sender.send(question(engine, clock));
     }));
     events.send(question).await.map_err(|_| CoreError::Handshake)?;
     answer.await.map_err(|_| CoreError::Handshake)?
@@ -56,8 +57,8 @@ pub(super) async fn call(
 ) -> Result<()> {
     let mut stream = connect(&addresses).await.ok_or(CoreError::Handshake)?;
     let handshake = async {
-        let (initiator, first) = ask(&events, move |engine| {
-            let secrets = engine.lan_secrets()?;
+        let (initiator, first) = ask(&events, move |engine, clock| {
+            let secrets = engine.lan_secrets(clock)?;
             let secret = secrets.get(secret).ok_or(CoreError::Handshake)?;
             Ok(Initiator::new(secret, engine.membership().keys())?)
         })
@@ -77,13 +78,14 @@ pub(super) async fn answer(
     id: u64,
     events: Events,
     keep_alive: Duration,
-    permit: OwnedSemaphorePermit,
+    permit: Permit,
 ) -> Result<()> {
     let _ = stream.set_nodelay(true);
     let handshake = async {
-        let first = read_message(&mut stream).await?;
-        let (responder, answer) = ask(&events, move |engine| {
-            Ok(Responder::answer(&engine.lan_secrets()?, engine.membership().keys(), &first)?)
+        // The other device has it ready.
+        let first = timeout(FIRST_WORD, read_message(&mut stream)).await.map_err(|_| CoreError::Handshake)??;
+        let (responder, answer) = ask(&events, move |engine, clock| {
+            Ok(Responder::answer(&engine.lan_secrets(clock)?, engine.membership().keys(), &first)?)
         })
         .await?;
         write_message(&mut stream, &answer).await?;
@@ -97,7 +99,7 @@ pub(super) async fn answer(
 
 /// Each device says who it is.
 async fn greet(stream: &mut TcpStream, channel: Channel, events: &Events) -> Result<(Channel, Hello)> {
-    let (mut channel, message, network) = ask(events, move |engine| {
+    let (mut channel, message, network) = ask(events, move |engine, _| {
         let mut channel = channel;
         let book = engine.membership().book();
         let hello = channel.hello(engine.membership().keys(), book);

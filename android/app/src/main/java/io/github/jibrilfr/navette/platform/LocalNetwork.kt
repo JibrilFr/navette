@@ -7,6 +7,10 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /** What Android asks for before the devices around can be found. */
@@ -41,5 +45,23 @@ object LocalNetwork {
         }
     }
 
+    /**
+     * Listens again from time to time while a device is missing: it may have come back on the same network, which says
+     * nothing to this one.
+     */
+    suspend fun listenWhile(
+        context: Context,
+        isDeviceMissing: Flow<Boolean>,
+    ) = isDeviceMissing.distinctUntilChanged().collectLatest { isMissing ->
+        var pause = FIRST_PAUSE
+        while (isMissing) {
+            listen(context)
+            delay(pause)
+            pause = minOf(pause * 2, LAST_PAUSE)
+        }
+    }
+
     private val LISTENING = 30.seconds
+    private val FIRST_PAUSE = 2.minutes
+    private val LAST_PAUSE = 30.minutes
 }

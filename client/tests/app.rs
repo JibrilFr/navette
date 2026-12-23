@@ -240,12 +240,13 @@ fn three_apps_live_without_a_relay() {
     }
     // Nothing happens: they must not use the battery.
     let turns = |device: &Phone| device.screen.turns.load(Ordering::Relaxed);
-    std::thread::sleep(Duration::from_millis(500));
+    // The names are announced a few times first.
+    std::thread::sleep(Duration::from_secs(4));
     let before = [&laptop, &phone, &tablet].map(turns);
     std::thread::sleep(Duration::from_secs(2));
     for (device, before) in [&laptop, &phone, &tablet].into_iter().zip(before) {
         let turns = turns(device) - before;
-        assert!(turns < 50, "{turns} turns while idle");
+        assert!(turns < 30, "{turns} turns while idle");
     }
 
     laptop.app().copied(text("from the laptop"), false).unwrap();

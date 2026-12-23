@@ -341,7 +341,7 @@ impl<H: Host> Synchronisation<H> {
         let clock = self.host.clock();
         let Some(lan) = &mut self.lan else { return };
         match event {
-            LanEvent::Ask(question) => question(&self.engine),
+            LanEvent::Ask(question) => question(&self.engine, clock),
             LanEvent::Frame(link, frame) => {
                 let Some(device) = lan.device(link) else { return };
                 if let Err(error) = self.engine.link_received(device, frame, clock) {
@@ -354,7 +354,8 @@ impl<H: Host> Synchronisation<H> {
             LanEvent::Room => return,
             LanEvent::Opened(link, hello) => {
                 let device = link.device;
-                if lan.accepts(&link, self.engine.membership().keys().device_id()) {
+                // A connection that is not used must not close the one that works.
+                if self.engine.can_link(&hello) && lan.accepts(&link, self.engine.membership().keys().device_id()) {
                     match self.engine.link_opened(hello, clock) {
                         Ok(()) => lan.opened(link),
                         Err(error) => self.link_failed(device, error),

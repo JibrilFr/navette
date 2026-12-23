@@ -450,8 +450,9 @@ Every item (§5) and every local connection (§10.3) carries the sender's `book_
 exchange `book_sync` messages (§8.5) when they connect, along with their receive key announcements: a device that was
 connected before them would not know their new keys otherwise.
 
-- When a device sees a head it does not have, it MUST synchronise before **sending** anything to that peer, waiting at
-  most 10 seconds; it sends anyway after that, and shows a warning if the heads still differ after 10 minutes.
+- Through the relay, when a device sees a head it does not have, it MUST synchronise before **sending** anything to that
+  peer, waiting at most 10 seconds; on a direct connection it may send at once, since the recipient waits for the book
+  (§5.5). It sends anyway after that, and shows a warning if the heads still differ after 10 minutes.
 - A device that has been online without hearing from **any** other device of its network for 24 hours warns the
   person: a relay can hide devices from each other, and only the person can notice it.
 - To synchronise with another device: `book_sync = {1: [* entry_ids of its heads]}`; the other side answers with every
@@ -868,7 +869,8 @@ allowed yet), and the frames travel as `[40, {1: rendezvous_id, 2: bytes}]` with
 identifier, accepts **only two** sockets per identifier, closes them after 120 seconds or 16 MiB, and limits connections per IP
 address. The inviter connects first and sends a frame with empty bytes, which opens the meeting point; the relay keeps
 no message for a side that is not there. When one side leaves, the relay closes the other. Directly, they travel over
-TCP, each frame prefixed with its length as `uint16_be`.
+TCP, each frame prefixed with its length as `uint16_be`. The new device first sends the `rendezvous_id` in a frame of its
+own: the inviter ignores the connections that do not start with it, and they do not end the invitation.
 
 Let `h` be the Noise handshake hash at the end of the handshake. The three handshake messages carry no payload.
 
@@ -923,8 +925,12 @@ name = base32(HMAC-SHA256(discovery_key, L("discovery") ‖ uint64_be(hour) ‖ 
 ```
 
 The name changes every hour and only devices of the same network can recognise it. A device also accepts the names of
-the previous and the next hour, and those derived from the **previous** group secret, so that two devices that have not
-yet both seen a new group secret still find each other. Where multicast is blocked, an app can also be
+the previous and the next hour.
+
+A device uses the current group secret, and those that were replaced in the last **60 days**, at most 8 in all: it announces
+one name for each and accepts those of each. Two devices that have not both seen the last group secrets, or that made new
+ones apart, still find each other. The price is that a device that was removed can still recognise these names during
+that time, and call. Where multicast is blocked, an app can also be
 given an address by hand.
 
 Only IPv4 addresses are announced and used. A device calls the devices that it finds, unless they are already connected.
@@ -935,16 +941,17 @@ opened.
 ### 10.3 Connection
 
 Devices connect over TCP and run **Noise_XXpsk0_25519_ChaChaPoly_SHA256** with their `LK` keys, the prologue
-`L("lan")`, and the psk `HKDF(discovery_key, empty, L("lan-psk"), 32)`, from the current or the previous group secret
+`L("lan")`, and the psk `HKDF(discovery_key, empty, L("lan-psk"), 32)`, from one of the group secrets of §10.2
 (the initiator uses the one matching the name it found). Only devices that hold one of them can complete the
 handshake, so a stranger on the Wi-Fi never learns a device's static key.
 
 Each side sends `[network_id, device_id, book_head, Sign(IK, "lan-hello", h ‖ device_id)]`, where `h` is the
 handshake hash. If the other side's static key is not yet the `LK` of a device of its book (it was added through
 another device, and this one has not seen the entry yet), it first synchronises the book over this channel (§4.7):
-only devices that hold the group secret can get this far. Then each side MUST check that the other's static key is
+only devices that hold a group secret can get this far. The same goes for a device that was removed or
+paused: without a relay, this may be the only way to learn that two devices removed each other (§4.5). Then each side MUST check that the other's static key is
 the `LK` of an **active** device of its book, and the signature with that device's `IK`; otherwise it closes the
-connection.
+connection. At most 2 devices that are not active may be connected at the same time.
 
 ### 10.4 Exchange
 
@@ -961,13 +968,17 @@ each message is one Noise transport message, at most 65 535 bytes long. After th
 | 5 | `caught_up` | empty | Every copy that was waiting has been sent; files may follow |
 | 6 | `ping` | empty | Asks for a `pong` |
 | 7 | `pong` | empty | Answers |
+| 8 | `postponed` | `1: packet_id` | There is no room for the packet now. It can be sent again after a minute |
 
 `packet_id` is 16 random bytes that the sender chooses. Pieces of several packets may alternate, so that a copy does not
 wait behind a file. A packet that was not `taken` before the connection closed is sent again from its beginning on the next
 one. Packets are the same sealed items as through the relay: the same `(sender, item_id)` received through both paths is
 accepted once (§7). A file sent directly may be up to 4 GiB long, since no relay has to store it.
 
-While the book does not know the other device (§10.3), only packets about the book are opened. The connection is closed if
+A receiver takes at most 64 packets at the same time on a connection, 16 from a device that is not active, and answers
+`postponed` to the others, and to what its disk has no room for.
+
+While the other device is not active in the book (§10.3), only packets about the book are opened. The connection is closed if
 this lasts more than 15 seconds.
 
 A device that sent something and heard nothing for 2 seconds sends a `ping`, and closes the connection if nothing comes

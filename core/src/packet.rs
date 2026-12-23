@@ -166,7 +166,8 @@ impl ItemFrame {
             return Err(Error::InvalidContent);
         }
         let item = SealedItem::read(&mut reader)?;
-        if reader.array()? != usize::try_from(item.chunk_count()).map_err(|_| Error::TooLarge)? {
+        // The chunks are not here: there can be more of them than bytes.
+        if reader.array_head()? != u64::from(item.chunk_count()) {
             return Err(Error::InvalidLength);
         }
         let prefix_len = start.len().saturating_sub(reader.rest().len());
@@ -205,6 +206,13 @@ impl ItemFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_item_can_have_more_chunks_than_the_bytes_that_were_read() {
+        let mut writer = Writer::new();
+        writer.array(100_000);
+        assert_eq!(Reader::new(&writer.into_bytes()).array_head().unwrap(), 100_000);
+    }
     use crate::testing::sealed;
 
     fn sealed_value() -> Vec<u8> {

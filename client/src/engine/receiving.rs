@@ -1,6 +1,7 @@
 //! What the engine does with the packets of other devices.
 
 use super::inbox::Waiting;
+use super::links::CATCH_UP_TIME;
 use super::{
     AcceptedItem, AckOutcome, BOOK_WAIT, Candidate, Clock, Engine, Event, HOUR, Key, Kind, Output, ReceivedFile, Route,
     SHORT_LIFETIME, Zeroizing, inbox, packets, relay_frame,
@@ -68,6 +69,11 @@ impl Engine {
         match result {
             Ok(false) => return Ok(()),
             Ok(true) | Err(Error::Core(_)) => {}
+            Err(Error::Io(_)) if key.route == Route::Local => {
+                self.inbox.remove(key);
+                self.no_space(key.sender, key.packet);
+                return Ok(());
+            }
             // The disk or the protected storage failed: the relay keeps the packet for the next connection.
             Err(error) => {
                 self.inbox.remove(key);
@@ -182,7 +188,8 @@ impl Engine {
                 content
             }
         };
-        let candidate = Candidate { copied_at: self.inbox.copied_at(key), item: accepted, content };
+        let candidate =
+            Candidate { received_at: clock.steady, copied_at: self.inbox.copied_at(key), item: accepted, content };
         // If two copies have the same time, the last one received wins.
         let is_later = self.candidate.as_ref().is_none_or(|other| candidate.copied_at >= other.copied_at);
         let superseded = if is_later { self.candidate.replace(candidate) } else { Some(candidate) };
@@ -192,12 +199,24 @@ impl Engine {
         self.place_candidate(clock)
     }
 
+    fn has_connection(&self) -> bool {
+        self.session.is_some() || !self.links.is_empty()
+    }
+
+    /// When to stop waiting for something later than the last copy received, if no connection comes back.
+    pub(super) fn candidate_time(&self, clock: Clock) -> Option<u64> {
+        let time = self.candidate.as_ref()?.received_at.saturating_add(CATCH_UP_TIME);
+        (!self.has_connection() && time > clock.steady).then_some(time)
+    }
+
     /// Puts the latest copy on the clipboard, once nothing later can be on its way.
     pub(super) fn place_candidate(&mut self, clock: Clock) -> Result<()> {
-        let has_connection = self.session.is_some() || !self.links.is_empty();
+        let has_connection = self.has_connection();
+        // The connection may come back soon, with something later.
+        let is_alone_for_long = !has_connection && self.candidate_time(clock).is_none();
         let is_catching_up = self.session.as_ref().is_some_and(|session| !session.caught_up)
             || self.links.values().any(|link| link.is_catching_up(clock));
-        if !has_connection || is_catching_up || self.inbox.is_waiting() {
+        if !(has_connection || is_alone_for_long) || is_catching_up || self.inbox.is_waiting() {
             return Ok(());
         }
         let Some(candidate) = self.candidate.take() else { return Ok(()) };
@@ -224,8 +243,10 @@ impl Engine {
     }
 
     fn receive_packet(&mut self, sender: DeviceId, packet: Packet, clock: Clock) -> Result<()> {
-        // The relay should refuse it, but it may not know yet.
-        if self.membership.book().state().is_removed(sender) {
+        let is_about_book = matches!(packet, Packet::BookSync(_) | Packet::ClearEntries(_) | Packet::SealedEntries(_));
+        // The relay should refuse it, but it may not know yet. On a direct connection, a device that was removed can
+        // still tell what it knows of the book: two devices may have removed each other.
+        if self.membership.book().state().is_removed(sender) && !(is_about_book && self.links.contains_key(&sender)) {
             return Ok(());
         }
         match packet {

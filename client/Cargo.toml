@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 chacha20poly1305.workspace = true
+fs4 = "1.1"
 if-addrs = "0.16"
 mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }

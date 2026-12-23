@@ -17,8 +17,13 @@ use std::path::PathBuf;
 const RECEIVED: &str = "received";
 /// The largest packet has this many parts (`docs/protocol.md` §8.5).
 const MAX_PARTS: u64 = 128;
-/// The relay has at most 8 packets waiting for a confirmation: more only come from a hostile one.
-const MAX_INCOMING: usize = 64;
+/// The relay has at most 8 packets waiting for a confirmation: more only come from a hostile one. This is also the limit
+/// of each direct connection.
+pub(super) const MAX_INCOMING: usize = 64;
+/// The limit of a device that the book does not know.
+pub(super) const MAX_FROM_STRANGER: usize = 16;
+/// What must stay free on the disk.
+const FREE_SPACE: u64 = 64 * 1024 * 1024;
 /// A packet whose parts stop coming is forgotten after this time.
 const STALLED_AFTER: u64 = 3_600_000;
 
@@ -82,6 +87,16 @@ struct Incoming {
     last_part: u64,
     /// It is complete, but the book has to be synchronised first.
     waiting: Option<Waiting>,
+}
+
+/// What happened to a packet that starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Start {
+    Done,
+    /// This device already sends too many of them.
+    TooMany,
+    /// The disk is almost full.
+    NoSpace,
 }
 
 /// What to do after a part.
@@ -198,7 +213,7 @@ impl Inbox {
                 // After a cut, it goes on from where it was.
                 return Ok(if known.waiting.is_some() { Next::Wait } else { Next::Request(known.received) });
             }
-            if self.packets.len() >= MAX_INCOMING {
+            if self.packets.keys().filter(|key| key.route == Route::Relay).count() >= MAX_INCOMING {
                 return Ok(Next::Wait);
             }
         }
@@ -228,9 +243,18 @@ impl Inbox {
     }
 
     /// A packet starts on a direct connection.
-    pub(super) fn start(&mut self, key: Key, age: u64, length: u64, clock: Clock) -> Result<()> {
-        if self.packets.contains_key(&key) || self.packets.len() >= 2 * MAX_INCOMING {
+    pub(super) fn start(&mut self, key: Key, age: u64, length: u64, max_count: usize, clock: Clock) -> Result<Start> {
+        if self.packets.contains_key(&key) {
             return Err(navette_core::Error::InvalidContent.into());
+        }
+        let is_same_link = |other: &&Key| other.route == Route::Local && other.sender == key.sender;
+        if self.packets.keys().filter(is_same_link).count() >= max_count {
+            return Ok(Start::TooMany);
+        }
+        // Its content is written next to it once it is verified.
+        let needed = length.saturating_mul(2).saturating_add(FREE_SPACE);
+        if fs4::available_space(&self.incoming).is_ok_and(|available| available < needed) {
+            return Ok(Start::NoSpace);
         }
         let packet = Incoming {
             count: length,
@@ -241,7 +265,7 @@ impl Inbox {
             waiting: None,
         };
         self.packets.insert(key, packet);
-        Ok(())
+        Ok(Start::Done)
     }
 
     /// Stores a piece of it. Returns whether it is complete.

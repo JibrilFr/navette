@@ -48,6 +48,7 @@ impl Host for AppHost {
             Event::Failed(_) | Event::Expired(_) => self.inner.config.platform.not_delivered(),
             Event::WrongGeneration => self.inner.add_problem(Problem::WrongRecoveryKey),
             Event::RelayFull => self.inner.add_problem(Problem::RelayFull),
+            Event::NoSpace => self.inner.add_problem(Problem::Storage),
             Event::Stored(_) | Event::Delivered { .. } => {}
         }
     }

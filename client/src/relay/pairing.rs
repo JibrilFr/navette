@@ -12,10 +12,13 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinSet;
 
 /// The relay closes a pairing after this time.
 const LIFETIME: Duration = Duration::from_secs(120);
 const FIRST_WORD: Duration = Duration::from_secs(3);
+/// How many of those that call are listened to at the same time.
+const MAX_CALLERS: usize = 16;
 
 /// The messages exchanged between the two devices.
 enum Meeting {
@@ -115,12 +118,19 @@ impl Place {
             }
             Self::Local(listener) => {
                 is_open();
+                let meeting_point = invitation.rendezvous_id();
                 let wait = async {
+                    let mut callers = JoinSet::new();
                     loop {
-                        let (mut stream, _) = listener.accept().await?;
-                        // Something that only looks for open ports does not end the invitation.
-                        if let Ok(Ok(message)) = tokio::time::timeout(FIRST_WORD, read_message(&mut stream)).await {
-                            return Ok((Meeting::Local(stream), message));
+                        tokio::select! {
+                            caller = listener.accept(), if callers.len() < MAX_CALLERS => {
+                                let (stream, _) = caller?;
+                                callers.spawn(tokio::time::timeout(FIRST_WORD, first_word(stream, meeting_point)));
+                            }
+                            // Only who scanned the code knows the meeting point: the others do not end the invitation.
+                            Some(caller) = callers.join_next() => if let Ok(Ok(Some((stream, message)))) = caller {
+                                return Ok((Meeting::Local(stream), message));
+                            },
                         }
                     }
                 };
@@ -128,6 +138,15 @@ impl Place {
             }
         }
     }
+}
+
+/// Reads the first message of a device that knows the meeting point.
+async fn first_word(mut stream: TcpStream, meeting_point: [u8; 16]) -> Option<(TcpStream, Vec<u8>)> {
+    if read_message(&mut stream).await.ok()? != meeting_point {
+        return None;
+    }
+    let message = read_message(&mut stream).await.ok()?;
+    Some((stream, message))
 }
 
 /// A new device that scanned the QR code of this one: the person compares the words.
@@ -225,7 +244,9 @@ pub async fn join(
         Rendezvous::Local { addresses, port } => {
             let addresses: Vec<_> =
                 addresses.iter().filter_map(|address| Some(SocketAddr::new(address.parse().ok()?, *port))).collect();
-            Meeting::Local(connect(&addresses).await.ok_or(RelayError::Unreachable)?)
+            let mut meeting = Meeting::Local(connect(&addresses).await.ok_or(RelayError::Unreachable)?);
+            meeting.send(&invitation.rendezvous_id()).await?;
+            meeting
         }
     };
     let (joiner, first) = Joiner::new(invitation, keys)?;
@@ -253,5 +274,36 @@ impl Joining {
         while !self.ready.receive(&self.meeting.receive().await?)? {}
         self.meeting.close().await;
         Ok(self.ready.finish()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use navette_core::device::DeviceKind;
+    use navette_core::rng::system_rng;
+    use navette_core::words::Language;
+
+    #[tokio::test]
+    async fn a_stranger_does_not_end_the_invitation() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut rng = system_rng().unwrap();
+        let (inviter, joiner) = (DeviceKeys::generate(&mut rng), DeviceKeys::generate(&mut rng));
+        let place = Rendezvous::Local { addresses: vec!["127.0.0.1".into()], port };
+        let invitation = Invitation::new(&mut rng, inviter.device_id(), place, Language::English, 1_000);
+        let mut strangers = Vec::new();
+        for bytes in [&[][..], &[0, 0], &[0, 16, 1, 2, 3], &[0, 1, 5, 0, 0]] {
+            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            stream.write_all(bytes).await.unwrap();
+            strangers.push(stream);
+        }
+        let connector = Connector::new([]).unwrap();
+        let record = joiner.record(DeviceKind::Phone, "Phone").unwrap();
+        let (welcomed, joining) = tokio::join!(
+            invite(&connector, Place::Local(listener), Inviter::new(invitation.clone()), &inviter, || 1_000, || ()),
+            join(&connector, invitation, &joiner, &record),
+        );
+        assert_eq!(welcomed.unwrap().ready.words(), joining.unwrap().words());
     }
 }

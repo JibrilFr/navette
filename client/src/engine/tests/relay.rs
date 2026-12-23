@@ -245,13 +245,16 @@ impl World {
     pub(super) fn link(&mut self, one: usize, two: usize) -> bool {
         self.unlink_pair(one, two);
         let clock = self.clock();
-        let secrets = [one, two].map(|number| self.engine(number).lan_secrets().unwrap());
+        let secrets = [one, two].map(|number| self.engine(number).lan_secrets(clock).unwrap());
         let keys = |this: &Self, number: usize| {
             device_keys(this.devices[number].engine.as_ref().unwrap().membership().storage()).unwrap()
         };
         let keys = [keys(self, one), keys(self, two)];
-        let (initiator, first) = Initiator::new(&secrets[0][0], &keys[0]).unwrap();
-        let Ok((responder, answer)) = Responder::answer(&secrets[1], &keys[1], &first) else { return false };
+        let met = secrets[0].iter().find_map(|secret| {
+            let (initiator, first) = Initiator::new(secret, &keys[0]).unwrap();
+            Some((initiator, Responder::answer(&secrets[1], &keys[1], &first).ok()?))
+        });
+        let Some((initiator, (responder, answer))) = met else { return false };
         let (channel_one, last) = initiator.finish(&answer).unwrap();
         let channel_two = responder.finish(&last).unwrap();
         let hello = |channel: &Channel, keys: &DeviceKeys, book: &Book| channel.hello(keys, book);
