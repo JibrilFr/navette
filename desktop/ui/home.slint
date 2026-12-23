@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
-import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Notice, Separator, Soft } from "components.slint";
-import { Device, DeviceKind, LinkStep, Model, Problem, Screen } from "model.slint";
+import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Separator, Silent, Soft } from "components.slint";
+import { Notice, NotSentCard, OutCard, SendingRow } from "messages.slint";
+import { Device, DeviceKind, LinkStep, Model, Problem, Screen, Sharing } from "model.slint";
 import { Texts } from "texts.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -18,8 +19,11 @@ export global Kinds {
     public pure function state(device: Device) -> string {
         if (device.is-this) { return @tr("This device"); }
         if (device.is-connected) {
-            return device.receives-copies && device.sends-copies ? @tr("Connected") : @tr("Connected, clipboard partly shared");
+            return device.receives-copies && device.sends-copies ? @tr("Connected")
+                : device.receives-copies || device.sends-copies ? @tr("Connected, clipboard partly shared")
+                : @tr("Connected, clipboard not shared");
         }
+        if (!device.receives-copies && !device.sends-copies) { return @tr("Clipboard not shared"); }
         if (!device.receives-copies || !device.sends-copies) { return @tr("Clipboard partly shared"); }
         return device.seen == "" ? @tr("Not connected") : @tr("Last seen: {}", device.seen);
     }
@@ -43,7 +47,7 @@ component SmallLink inherits Clickable {
                 height: 19px;
             }
         }
-        Label {
+        Silent {
             text: root.text;
             font-weight: 500;
             wrap: no-wrap;
@@ -53,6 +57,9 @@ component SmallLink inherits Clickable {
 }
 
 export component HomeScreen inherits Rectangle {
+    property <bool> is-removed: Model.out == Problem.removed;
+    property <bool> can-send: Model.devices.length > 1 && !root.is-removed;
+
     VerticalLayout {
         padding: 32px;
         padding-top: 24px;
@@ -80,6 +87,7 @@ export component HomeScreen inherits Rectangle {
             VerticalLayout {
                 alignment: start;
                 spacing: 14px;
+                if Model.out != Problem.none: OutCard { }
                 for problem in Model.problems: Rectangle {
                     Notice { text: Texts.problem(problem); }
                     if problem == Problem.conflict: Clickable {
@@ -88,7 +96,7 @@ export component HomeScreen inherits Rectangle {
                         clicked => { Model.screen = Screen.recover; }
                     }
                 }
-                Frame {
+                if !root.is-removed: Frame {
                     for device in Model.devices: VerticalLayout {
                         LinkRow {
                             text: Kinds.name(device);
@@ -111,31 +119,34 @@ export component HomeScreen inherits Rectangle {
                         clicked => { Model.invite(false); }
                     }
                 }
-                HorizontalLayout {
+                if !root.is-removed: HorizontalLayout {
                     spacing: 12px;
                     MainButton {
                         text: @tr("Send a file");
                         icon: @image-url("images/file.svg");
                         horizontal-stretch: 1;
-                        is-enabled: Model.devices.length > 1 && !Model.is-busy;
+                        is-enabled: root.can-send;
                         clicked => { Model.pick-files(""); }
                     }
                     MainButton {
-                        text: Model.was-sent ? @tr("Sent") : @tr("Send my last copy");
-                        icon: Model.was-sent ? @image-url("images/check.svg") : @image-url("images/copy.svg");
+                        text: @tr("Send my last copy");
+                        icon: @image-url("images/copy.svg");
                         horizontal-stretch: 1;
                         is-main: false;
-                        is-enabled: Model.devices.length > 1 && !Model.is-busy;
+                        is-enabled: root.can-send && Model.sharing != Sharing.nothing && Model.sharing != Sharing.arriving;
                         clicked => { Model.send-clipboard(); }
                     }
                 }
                 if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
-                if Model.files-sent-to != "": Notice {
-                    text: Texts.sent-to(Model.files-sent-to);
-                    is-problem: false;
+                if Model.not-sent.length > 0: NotSentCard { }
+                for sending in Model.sendings: SendingRow { sending: sending; }
+                if root.can-send: Soft {
+                    text: Model.sharing == Sharing.nothing ? @tr("The clipboard is not shared. You can turn it on in the page of each device.")
+                        : Model.sharing == Sharing.arriving ? @tr("What you copy here stays here. What you copy on your other devices arrives by itself.")
+                        : @tr("What you copy here goes to your devices by itself.");
                 }
-                if Model.devices.length > 1 && Model.problem == Problem.none: Soft {
-                    text: @tr("What you copy here goes to your devices by itself. To send files, drop them on this window.");
+                if root.can-send: Soft {
+                    text: @tr("To send files, drop them on this window, or press Ctrl+C three times in a row on them.");
                 }
             }
         }

@@ -1,46 +1,10 @@
 // The page of a device, the recent exchanges, the settings, and the choice of a device.
 import { Theme } from "theme.slint";
-import { Field, Frame, Icon, IconButton, Label, LinkRow, MainButton, Notice, Page, Separator, Soft, SwitchRow } from "components.slint";
-import { Device, DeviceKind, Exchange, ExchangeKind, Model, Problem } from "model.slint";
+import { Field, Frame, IconButton, Label, LinkRow, MainButton, Page, Separator, SmallButton, Soft, SwitchRow } from "components.slint";
+import { Confirmed, Notice } from "messages.slint";
+import { DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, Problem } from "model.slint";
 import { Kinds } from "home.slint";
 import { Texts } from "texts.slint";
-
-// Asks again before something that cannot be undone.
-component Confirmed inherits VerticalLayout {
-    in property <string> text;
-    in property <string> question;
-    in property <string> answer;
-    property <bool> is-asking;
-    callback confirmed();
-    spacing: 12px;
-    if !root.is-asking: MainButton {
-        text: root.text;
-        icon: @image-url("images/delete.svg");
-        is-main: false;
-        clicked => { root.is-asking = true; }
-    }
-    if root.is-asking: Notice {
-        text: root.question;
-        is-problem: false;
-    }
-    if root.is-asking: HorizontalLayout {
-        spacing: 12px;
-        MainButton {
-            text: @tr("Cancel");
-            is-main: false;
-            horizontal-stretch: 1;
-            clicked => { root.is-asking = false; }
-        }
-        MainButton {
-            text: root.answer;
-            horizontal-stretch: 1;
-            clicked => {
-                root.is-asking = false;
-                root.confirmed();
-            }
-        }
-    }
-}
 
 export component DeviceScreen inherits Page {
     property <Device> device: Model.device;
@@ -108,24 +72,42 @@ export component DeviceScreen inherits Page {
 
 component ExchangeRow inherits HorizontalLayout {
     in property <Exchange> exchange;
+    property <DeliveryStep> step: exchange.delivery.step;
+    property <bool> is-problem: step == DeliveryStep.missed || step == DeliveryStep.refused;
+    // What is over is on the same line as the rest.
+    property <bool> is-over: step == DeliveryStep.arrived || step == DeliveryStep.replaced || step == DeliveryStep.cancelled;
+    property <string> subject: exchange.kind == ExchangeKind.secret ? @tr("Hidden text")
+        : exchange.kind == ExchangeKind.image ? @tr("Image") : exchange.name-start;
     LinkRow {
         horizontal-stretch: 1;
         has-arrow: false;
         is-boxed: true;
-        text: exchange.kind == ExchangeKind.secret ? @tr("Hidden text")
-            : exchange.kind == ExchangeKind.image ? @tr("Image") : exchange.text;
+        text: root.subject;
+        text-end: exchange.name-end;
         detail: (!exchange.is-sent ? @tr("From {}", exchange.device)
-            : exchange.device == "" ? @tr("Sent to your devices") : @tr("Sent to {}", exchange.device)) + "  ·  " + exchange.time;
+            : exchange.device == "" ? @tr("To your devices") : @tr("To {}", exchange.device)) + "  ·  " + exchange.time
+            + (root.is-over ? "  ·  " + Texts.delivery(exchange.delivery) : "");
+        state: root.is-over ? "" : Texts.delivery(exchange.delivery);
+        state-color: root.is-problem ? Theme.problem : Theme.soft;
         icon: exchange.kind == ExchangeKind.file ? @image-url("images/file.svg")
             : exchange.kind == ExchangeKind.image ? @image-url("images/image.svg") : @image-url("images/copy.svg");
         is-enabled: exchange.kind != ExchangeKind.file || !exchange.is-sent;
         clicked => { Model.use-exchange(exchange.id); }
     }
+    if exchange.delivery.can-resend: VerticalLayout {
+        alignment: center;
+        padding-right: 4px;
+        SmallButton {
+            text: Texts.resend();
+            label: Texts.resend() + ", " + root.subject + exchange.name-end;
+            clicked => { Model.resend(exchange.id); }
+        }
+    }
     VerticalLayout {
         alignment: center;
         padding-right: 12px;
         IconButton {
-            label: @tr("Forget");
+            label: @tr("Forget {}", root.subject + exchange.name-end);
             icon: @image-url("images/close.svg");
             clicked => { Model.forget(exchange.id); }
         }
@@ -136,7 +118,7 @@ export component HistoryScreen inherits Page {
     title: @tr("Recent exchanges");
     if Model.exchanges.length == 0: Soft { text: @tr("What you send and receive will appear here."); }
     if Model.exchanges.length > 0: Soft {
-        text: @tr("Kept 7 days, encrypted on this device. Click to copy again, or to show a file.");
+        text: @tr("Kept 7 days, encrypted on this device. Click to copy again, or to show a file. A code of 6 digits is not kept here, and it leaves the clipboard after 2 minutes.");
     }
     if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
     if Model.exchanges.length > 0: Frame {

@@ -5,6 +5,11 @@ export enum PairingStep { none, opening, showing, showing-code, comparing, finis
 export enum LinkStep { local, connecting, connected, waiting }
 export enum ExchangeKind { text, secret, image, file }
 
+// How far something that was sent went.
+export enum DeliveryStep { unknown, sending, waiting, stored, arrived, replaced, missed, refused, cancelled }
+// Whether what is copied here leaves by itself, and whether what is copied elsewhere arrives.
+export enum Sharing { nothing, leaving, arriving, both }
+
 // Why something did not work. The texts are in texts.slint.
 export enum Problem {
     none, unreachable, no-local-network, not-a-relay, invalid-address, no-setup-code, not-set-up, refused, removed, busy,
@@ -27,14 +32,42 @@ export struct Device {
     is-kept: bool,
 }
 
+export struct Delivery {
+    step: DeliveryStep,
+    // The devices it is about, as a person says them.
+    devices: string,
+    are-several: bool,
+    can-resend: bool,
+}
+
+// The start of a name can be cut, but not its end.
 export struct Exchange {
     id: string,
     kind: ExchangeKind,
-    text: string,
+    name-start: string,
+    name-end: string,
     // Empty for a copy sent to every device.
     device: string,
     is-sent: bool,
     time: string,
+    delivery: Delivery,
+}
+
+// Something that the person just sent.
+export struct Sending {
+    ids: string,
+    // The number of files, or 0 for the clipboard.
+    count: int,
+    name: string,
+    name-start: string,
+    name-end: string,
+    delivery: Delivery,
+}
+
+// A file that did not leave.
+export struct NotSent {
+    title: string,
+    reason: string,
 }
 
 export global Model {
@@ -51,6 +84,9 @@ export global Model {
     // The devices to choose from, the last one chosen first.
     in property <[Device]> choices;
     in property <[Problem]> problems;
+    // The network does not want this device anymore: removed, relay-refused, or none.
+    in property <Problem> out: none;
+    in property <Sharing> sharing;
     in property <[Exchange]> exchanges;
     in-out property <Device> device;
     // The phone that rings to be found, and the one that may not ring.
@@ -67,9 +103,8 @@ export global Model {
     // The answer to the last thing asked.
     in property <bool> is-busy;
     in-out property <Problem> problem: none;
-    in-out property <bool> was-sent;
-    // The device that just received files.
-    in property <string> files-sent-to;
+    in property <[Sending]> sendings;
+    in property <[NotSent]> not-sent;
 
     in property <string> setup-code;
     in property <[string]> recovery-words;
@@ -113,6 +148,11 @@ export global Model {
     callback forget(string);
     callback forget-all();
     callback leave();
+    // Leaves this network, then opens the screen to join one.
+    callback join-again();
+    callback resend(string);
+    callback dismiss(string);
+    callback forget-not-sent();
     callback set-starts-with-windows(bool);
     callback set-has-menu(bool);
     callback set-notifies-copies(bool);

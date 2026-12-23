@@ -2,9 +2,8 @@
 
 use crate::instance::Order;
 use crate::session::Session;
-use crate::show;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
-use crate::{downloads, integration};
+use crate::{downloads, integration, outgoing, show};
 use navette_client::app::{App, Failure};
 use navette_client::sheet::Sheet;
 use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit::event::WindowEvent};
@@ -207,7 +206,16 @@ fn connect_exchanges(model: &Model<'_>, session: &Arc<Session>) {
             Ok(())
         });
     });
+    on!(model, session, on_resend, |session, ids| session.resend(split(&ids)));
+    on!(model, session, on_dismiss, |session, ids| session.dismiss(&split(&ids)));
+    on!(model, session, on_forget_not_sent, |session| session.on_window(outgoing::forget_not_sent));
     on!(model, session, on_leave, |session| session.leave());
+    on!(model, session, on_join_again, |session| session.join_again());
+}
+
+/// The exchanges of a line.
+fn split(ids: &str) -> Vec<String> {
+    ids.split(' ').map(str::to_owned).collect()
 }
 
 /// The settings that belong to Windows. They are read again after each change: Windows may refuse one.

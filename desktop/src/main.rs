@@ -7,15 +7,23 @@ mod actions;
 mod calls;
 mod clipboard;
 mod downloads;
+mod incoming;
 mod instance;
 mod integration;
+mod names;
+mod network;
 mod notify;
+mod outgoing;
 mod phone;
 mod picture;
 mod print;
+mod problems;
 mod secrets;
+mod sendings;
+mod sent;
 mod session;
 mod show;
+mod toast;
 #[cfg(test)]
 mod translations;
 mod trial;
@@ -104,7 +112,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     slint::run_event_loop_until_quit()?;
     drop(follower);
     clipboard::erase_one_time();
-    phone::clean();
+    toast::clean();
     Ok(())
 }
 

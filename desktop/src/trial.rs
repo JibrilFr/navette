@@ -16,6 +16,8 @@ const DIRECTORY: &str = "NAVETTE_DIRECTORY";
 const LANGUAGE: &str = "NAVETTE_LANGUAGE";
 /// `dark` or `light`, instead of the choice made in Windows.
 const COLORS: &str = "NAVETTE_COLORS";
+/// Really shows the notifications, which are only written in a file otherwise.
+const TOASTS: &str = "NAVETTE_TOASTS";
 
 const CLIPBOARD: &str = "clipboard.txt";
 const PICTURE: &str = "clipboard.png";
@@ -45,6 +47,11 @@ pub(crate) fn language() -> Option<String> {
 
 pub(crate) fn is_dark() -> Option<bool> {
     option(COLORS).map(|colors| colors == "dark")
+}
+
+/// Whether notifications are really shown.
+pub(crate) fn shows_toasts() -> bool {
+    directory().is_none() || option(TOASTS).is_some()
 }
 
 /// Writes a line about something that the real one would do outside.

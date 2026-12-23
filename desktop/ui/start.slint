@@ -1,6 +1,7 @@
 // What is shown until this device has a network.
 import { Theme } from "theme.slint";
-import { CheckRow, Clickable, Field, Frame, Label, LinkRow, MainButton, Notice, Page, Separator, SmallButton, Soft } from "components.slint";
+import { CheckRow, Clickable, Field, Frame, Label, LinkRow, MainButton, Page, Separator, Silent, SmallButton, Soft } from "components.slint";
+import { Notice } from "messages.slint";
 import { Model, Problem, Screen } from "model.slint";
 import { Kinds } from "home.slint";
 import { Texts } from "texts.slint";
@@ -109,7 +110,7 @@ component MenuRow inherits Clickable {
     in property <string> text;
     label: text;
     height: 42px;
-    Label {
+    Silent {
         x: 16px;
         text: root.text;
         vertical-alignment: center;

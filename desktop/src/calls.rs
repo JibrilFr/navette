@@ -130,13 +130,14 @@ mod tests {
     }
 
     const MINUTE: Duration = Duration::from_mins(1);
+    const NOTHING: [&str; 0] = [];
 
     #[test]
     fn music_plays_again_once_every_call_is_over() {
         let start = Instant::now();
         let mut state = calling(start);
         state.start("other".to_owned(), start + MINUTE, || unreachable!("it is already paused"));
-        assert!(state.end("phone", start + 2 * MINUTE).is_empty());
+        assert_eq!(state.end("phone", start + 2 * MINUTE), NOTHING);
         assert_eq!(state.end("other", start + 3 * MINUTE), ["music"]);
         assert!(state.end("other", start + 3 * MINUTE).is_empty(), "only once");
     }
@@ -161,10 +162,10 @@ mod tests {
         assert!(state.phones.is_empty() && state.paused.is_empty() && state.away.is_empty());
         // It comes back after its call: nothing starts by surprise.
         state.follow(&BTreeSet::from(["phone"]), start + 9 * MINUTE);
-        assert!(state.end("phone", start + 9 * MINUTE).is_empty());
+        assert_eq!(state.end("phone", start + 9 * MINUTE), NOTHING);
         // Nothing plays during the next call.
         state.start("phone".to_owned(), start + 10 * MINUTE, Vec::new);
-        assert!(state.end("phone", start + 11 * MINUTE).is_empty());
+        assert_eq!(state.end("phone", start + 11 * MINUTE), NOTHING);
     }
 
     #[test]
@@ -181,6 +182,6 @@ mod tests {
     #[test]
     fn music_does_not_start_again_after_a_very_long_call() {
         let start = Instant::now();
-        assert!(calling(start).end("phone", start + LONGEST_PAUSE).is_empty());
+        assert_eq!(calling(start).end("phone", start + LONGEST_PAUSE), NOTHING);
     }
 }

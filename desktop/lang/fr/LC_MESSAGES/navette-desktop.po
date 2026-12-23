@@ -265,10 +265,6 @@ msgctxt "Page"
 msgid "Back"
 msgstr "Retour"
 
-msgctxt "Confirmed"
-msgid "Cancel"
-msgstr "Annuler"
-
 msgctxt "DeviceScreen"
 msgid "Name of this device"
 msgstr "Nom de l’appareil"
@@ -334,16 +330,16 @@ msgid "From {}"
 msgstr "De {}"
 
 msgctxt "ExchangeRow"
-msgid "Sent to your devices"
-msgstr "Envoyé à tes appareils"
+msgid "To your devices"
+msgstr "Pour tes appareils"
 
 msgctxt "ExchangeRow"
-msgid "Sent to {}"
-msgstr "Envoyé à {}"
+msgid "To {}"
+msgstr "Pour {}"
 
 msgctxt "ExchangeRow"
-msgid "Forget"
-msgstr "Oublier"
+msgid "Forget {}"
+msgstr "Oublier {}"
 
 msgctxt "HistoryScreen"
 msgid "Recent exchanges"
@@ -354,16 +350,16 @@ msgid "What you send and receive will appear here."
 msgstr "Ce que tu envoies et reçois apparaîtra ici."
 
 msgctxt "HistoryScreen"
-msgid "Kept 7 days, encrypted on this device. Click to copy again, or to show a file."
-msgstr "Gardés 7 jours, chiffrés sur cet appareil. Clique pour recopier, ou pour montrer un fichier."
-
-msgctxt "HistoryScreen"
 msgid "Clear all"
 msgstr "Tout effacer"
 
 msgctxt "HistoryScreen"
 msgid "Clear the recent exchanges? The files that were saved stay in your downloads."
 msgstr "Effacer les échanges récents ? Les fichiers enregistrés restent dans tes téléchargements."
+
+msgctxt "HistoryScreen"
+msgid "Kept 7 days, encrypted on this device. Click to copy again, or to show a file. A code of 6 digits is not kept here, and it leaves the clipboard after 2 minutes."
+msgstr "Gardés 7 jours, chiffrés sur cet appareil. Clique pour recopier, ou pour montrer un fichier. Un code à 6 chiffres n’est pas gardé ici, et s’efface du presse-papier après 2 minutes."
 
 msgctxt "SettingsScreen"
 msgid "Settings"
@@ -453,6 +449,14 @@ msgctxt "Kinds"
 msgid "Last seen: {}"
 msgstr "Vu : {}"
 
+msgctxt "Kinds"
+msgid "Connected, clipboard not shared"
+msgstr "Connecté, presse-papier non partagé"
+
+msgctxt "Kinds"
+msgid "Clipboard not shared"
+msgstr "Presse-papier non partagé"
+
 msgctxt "HomeScreen"
 msgid "Your devices"
 msgstr "Tes appareils"
@@ -474,16 +478,8 @@ msgid "Send a file"
 msgstr "Envoyer un fichier"
 
 msgctxt "HomeScreen"
-msgid "Sent"
-msgstr "Envoyé"
-
-msgctxt "HomeScreen"
 msgid "Send my last copy"
 msgstr "Envoyer ma dernière copie"
-
-msgctxt "HomeScreen"
-msgid "What you copy here goes to your devices by itself. To send files, drop them on this window."
-msgstr "Ce que tu copies ici part tout seul vers tes appareils. Pour envoyer des fichiers, dépose-les sur cette fenêtre."
 
 msgctxt "HomeScreen"
 msgid "Recent exchanges"
@@ -492,6 +488,22 @@ msgstr "Échanges récents"
 msgctxt "HomeScreen"
 msgid "Settings"
 msgstr "Réglages"
+
+msgctxt "HomeScreen"
+msgid "The clipboard is not shared. You can turn it on in the page of each device."
+msgstr "Le presse-papier n’est pas partagé. Tu peux l’activer sur la page de chaque appareil."
+
+msgctxt "HomeScreen"
+msgid "What you copy here stays here. What you copy on your other devices arrives by itself."
+msgstr "Ce que tu copies ici reste ici. Ce que tu copies sur tes autres appareils arrive tout seul."
+
+msgctxt "HomeScreen"
+msgid "What you copy here goes to your devices by itself."
+msgstr "Ce que tu copies ici part tout seul vers tes appareils."
+
+msgctxt "HomeScreen"
+msgid "To send files, drop them on this window, or press Ctrl+C three times in a row on them."
+msgstr "Pour envoyer des fichiers, dépose-les sur cette fenêtre, ou appuie trois fois de suite sur Ctrl+C dessus."
 
 msgctxt "MainWindow"
 msgid "Your copies, on all your devices"
@@ -526,6 +538,10 @@ msgstr "Tes appareils sont absents"
 msgctxt "MainWindow"
 msgid "Drop to send"
 msgstr "Dépose pour envoyer"
+
+msgctxt "MainWindow"
+msgid "Out of the network"
+msgstr "Hors du réseau"
 
 msgctxt "Tray"
 msgid "Open Navette"
@@ -860,10 +876,6 @@ msgid "The relay refused. Check the setup code, and that the relay is not alread
 msgstr "Le relais a refusé. Vérifie le code de mise en service, et que le relais ne sert pas déjà."
 
 msgctxt "Texts"
-msgid "This device was removed from the network. Leave the network in the settings, then join it again."
-msgstr "Cet appareil a été retiré du réseau. Quitte le réseau dans les réglages, puis rejoins-le."
-
-msgctxt "Texts"
 msgid "The relay is not available for now. Try again later."
 msgstr "Le relais n’est pas disponible pour le moment. Réessaie plus tard."
 
@@ -932,10 +944,6 @@ msgid "Two devices removed each other. Click to settle it with your recovery wor
 msgstr "Deux appareils se sont retirés l’un l’autre. Clique pour régler ça avec tes mots de secours."
 
 msgctxt "Texts"
-msgid "Your relay does not accept this device anymore. It may have been removed from the network."
-msgstr "Ton relais n’accepte plus cet appareil. Il a peut-être été retiré du réseau."
-
-msgctxt "Texts"
 msgid "The relay was taken over with other recovery words."
 msgstr "Le relais a été repris avec d’autres mots de secours."
 
@@ -952,10 +960,6 @@ msgid "There is nothing to send."
 msgstr "Il n’y a rien à envoyer."
 
 msgctxt "Texts"
-msgid "A file could not be read. Folders cannot be sent."
-msgstr "Un fichier n’a pas pu être lu. Les dossiers ne peuvent pas être envoyés."
-
-msgctxt "Texts"
 msgid "Something unexpected happened."
 msgstr "Un problème inattendu s’est produit."
 
@@ -970,10 +974,6 @@ msgstr "Copié depuis {}"
 msgctxt "Texts"
 msgid "A file could not be saved"
 msgstr "Un fichier n’a pas pu être enregistré"
-
-msgctxt "Texts"
-msgid "Something could not reach all your devices"
-msgstr "Un envoi n’est pas arrivé sur tous tes appareils"
 
 msgctxt "Texts"
 msgid "Send with Navette"
@@ -1004,10 +1004,6 @@ msgid "If you lose all your devices, these 12 words and the address of your rela
 msgstr "Si tu perds tous tes appareils, ces 12 mots et l’adresse de ton relais te permettent de retrouver ton réseau : dans Navette, choisis « J’ai perdu mes appareils ». Toute personne qui les a peut faire pareil : garde cette feuille en lieu sûr, et ne l’envoie jamais."
 
 msgctxt "Texts"
-msgid "Sent to {}"
-msgstr "Envoyé à {}"
-
-msgctxt "Texts"
 msgid "Reply"
 msgstr "Répondre"
 
@@ -1028,9 +1024,127 @@ msgid "The phone could not be reached"
 msgstr "Le téléphone n’a pas pu être joint"
 
 msgctxt "Texts"
-msgid "Your copy was sent"
-msgstr "Ta copie est partie"
-
-msgctxt "Texts"
 msgid "A copy that arrived could not be put on the clipboard"
 msgstr "Une copie reçue n’a pas pu être mise dans le presse-papier"
+
+msgctxt "Texts"
+msgid "This device was removed from the network."
+msgstr "Cet appareil a été retiré du réseau."
+
+msgctxt "Texts"
+msgid "Your relay does not accept this device anymore. It may have been removed from the network, or the relay may have been set up again."
+msgstr "Ton relais n’accepte plus cet appareil. Il a peut-être été retiré du réseau, ou le relais a été remis en service."
+
+msgctxt "Texts"
+msgid "On its way to {}"
+msgstr "En route vers {}"
+
+msgctxt "Texts"
+msgid "Will leave when {} are there"
+msgstr "Partira quand {} seront là"
+
+msgctxt "Texts"
+msgid "Will leave when {} is there"
+msgstr "Partira quand {} sera là"
+
+msgctxt "Texts"
+msgid "Will arrive when {} are there"
+msgstr "Arrivera quand {} seront là"
+
+msgctxt "Texts"
+msgid "Will arrive when {} is there"
+msgstr "Arrivera quand {} sera là"
+
+msgctxt "Texts"
+msgid "Arrived"
+msgstr "Arrivé"
+
+msgctxt "Texts"
+msgid "Replaced by a later copy"
+msgstr "Remplacé par une copie plus récente"
+
+msgctxt "Texts"
+msgid "{} did not get it"
+msgstr "{} ne l’a pas reçu"
+
+msgctxt "Texts"
+msgid "{} did not want it"
+msgstr "Refusé par {}"
+
+msgctxt "Texts"
+msgid "Cancelled"
+msgstr "Annulé"
+
+msgctxt "Texts"
+msgid "{0} and {1}"
+msgstr "{0} et {1}"
+
+msgctxt "Texts"
+msgid "Unnamed device"
+msgstr "Appareil sans nom"
+
+msgctxt "Texts"
+msgid "Your copy"
+msgstr "Ta copie"
+
+msgctxt "Texts"
+msgid "Send again"
+msgstr "Renvoyer"
+
+msgctxt "Texts"
+msgid "{n} file"
+msgid_plural "{n} files"
+msgstr[0] "{n} fichier"
+msgstr[1] "{n} fichiers"
+
+msgctxt "Texts"
+msgid "{} was not sent"
+msgstr "{} n’est pas parti"
+
+msgctxt "Texts"
+msgid "{0} was not sent to {1}"
+msgstr "{0} n’est pas parti vers {1}"
+
+msgctxt "Texts"
+msgid "It could not be read."
+msgstr "Navette n’a pas pu le lire."
+
+msgctxt "Question"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "OutCard"
+msgid "Join again"
+msgstr "Rejoindre de nouveau"
+
+msgctxt "OutCard"
+msgid "Leave"
+msgstr "Quitter"
+
+msgctxt "OutCard"
+msgid "Navette forgets this network and its exchanges on this device, then you link it again from another one."
+msgstr "Navette oublie ce réseau et ses échanges sur cet appareil, puis tu le relies de nouveau depuis un autre."
+
+msgctxt "OutCard"
+msgid "Navette forgets this network and its exchanges on this device. Your files stay in your downloads."
+msgstr "Navette oublie ce réseau et ses échanges sur cet appareil. Tes fichiers restent dans tes téléchargements."
+
+msgctxt "OutCard"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "SendingRow"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "NotSentCard"
+msgid "And {} others."
+msgstr "Et {} autres."
+
+msgctxt "NotSentCard"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "Several"
+msgid "{} did not get it"
+msgstr "{} ne l’ont pas reçu"

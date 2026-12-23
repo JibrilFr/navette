@@ -1,0 +1,229 @@
+//! What the person sends: the clipboard, and files.
+
+use crate::clipboard::{self, Clip};
+use crate::sendings::Sendings;
+use crate::session::{Result, Session, lock};
+use crate::ui::{MainWindow, Model, Problem};
+use crate::{integration, sent, show};
+use navette_client::app::{Exchange, OutgoingFile};
+use slint::ComponentHandle as _;
+use std::fs::{File, Metadata};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Instant;
+
+/// What waits here.
+#[derive(Default)]
+pub(crate) struct Outgoing {
+    /// The files that wait for the choice of a device.
+    waiting: Mutex<Vec<PathBuf>>,
+    pub(crate) sendings: Mutex<Sendings>,
+}
+
+/// A file that did not leave, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NotSent {
+    pub(crate) name: String,
+    pub(crate) problem: Problem,
+}
+
+impl NotSent {
+    fn new(path: &Path, problem: Problem) -> Self {
+        Self { name: name_of(path), problem }
+    }
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
+}
+
+/// Puts apart the files that can never be sent.
+fn check(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<NotSent>) {
+    let is_readable =
+        |path: &PathBuf| File::open(path).and_then(|file| file.metadata()).is_ok_and(|file: Metadata| file.is_file());
+    let (ready, others): (Vec<_>, Vec<_>) = files.into_iter().partition(is_readable);
+    (ready, others.iter().map(|path| NotSent::new(path, Problem::FileNotRead)).collect())
+}
+
+impl Session {
+    /// Sends the clipboard because the person asked.
+    pub(crate) fn send_clipboard(self: &Arc<Self>) {
+        self.run(|session| {
+            let result = session.send_clipboard_now();
+            if let Err(problem) = result {
+                sent::tell_problem(session, problem);
+            }
+            result
+        });
+    }
+
+    fn send_clipboard_now(self: &Arc<Self>) -> Result<()> {
+        let Ok(Some(Clip::Content { content, is_private, .. })) = clipboard::read() else {
+            return Err(Problem::NothingToSend);
+        };
+        let id = self.app()?.send_clipboard(content, is_private, false)?;
+        lock(&self.outgoing.sendings).clear();
+        self.follow_sending(id);
+        Ok(())
+    }
+
+    /// Shows how far something goes, from now on.
+    fn follow_sending(self: &Arc<Self>, id: String) {
+        lock(&self.outgoing.sendings).add(id.clone());
+        self.show_sendings();
+        sent::announce(self, id);
+    }
+
+    /// Shows how far everything that the person sent went.
+    pub(crate) fn show_sendings(self: &Arc<Self>) {
+        let Ok(app) = self.app() else { return };
+        // A large file has its own place, with its progress.
+        let moving: Vec<_> = app.state().transfers.into_iter().map(|transfer| transfer.id).collect();
+        let find = |id: &str| app.exchange(id);
+        let (mut lines, next) = lock(&self.outgoing.sendings).lines(Instant::now(), find);
+        lines.retain(|line| !line.ids.iter().all(|id| moving.contains(id)));
+        self.on_window(move |window| sent::show(window, &lines));
+        if let Some(next) = next {
+            let session = Arc::downgrade(self);
+            thread::spawn(move || {
+                thread::sleep(next);
+                if let Some(session) = session.upgrade() {
+                    session.show_sendings();
+                }
+            });
+        }
+    }
+
+    /// The person saw it.
+    pub(crate) fn dismiss(self: &Arc<Self>, ids: &[String]) {
+        lock(&self.outgoing.sendings).forget(ids);
+        self.show_sendings();
+    }
+
+    /// Sends again to the devices that did not get it.
+    pub(crate) fn resend(self: &Arc<Self>, ids: Vec<String>) {
+        self.run(move |session| {
+            for id in ids {
+                let new = session.app()?.resend(&id).inspect_err(|failure| {
+                    sent::tell_problem(session, (*failure).into());
+                })?;
+                lock(&session.outgoing.sendings).replace(&id, &new);
+                session.show_sendings();
+                sent::announce(session, new);
+            }
+            Ok(())
+        });
+    }
+
+    /// Something will not arrive.
+    pub(crate) fn not_delivered(self: &Arc<Self>, exchange: Option<Exchange>) {
+        sent::tell_not_delivered(self, exchange);
+    }
+
+    /// Lets the person choose files, then sends them.
+    pub(crate) fn pick_files(self: &Arc<Self>, device: Option<String>) {
+        let this = Arc::clone(self);
+        thread::spawn(move || {
+            if let Some(files) = rfd::FileDialog::new().pick_files() {
+                this.send_files(files, device);
+            }
+        });
+    }
+
+    /// Sends files to a device. Without one, asks which one if there are several.
+    pub(crate) fn send_files(self: &Arc<Self>, files: Vec<PathBuf>, device: Option<String>) {
+        // The core may be busy with the disk.
+        let this = Arc::clone(self);
+        thread::spawn(move || {
+            this.on_window(|window| window.global::<Model>().set_problem(Problem::None));
+            let (files, failed) = check(files);
+            // The previous ones do not matter anymore.
+            sent::show_not_sent(&this, "", failed, true);
+            if !files.is_empty() {
+                this.choose_device(files, device);
+            }
+        });
+    }
+
+    fn choose_device(self: &Arc<Self>, files: Vec<PathBuf>, device: Option<String>) {
+        let network = self.app().ok().and_then(|app| app.state().network);
+        let mut others: Vec<_> =
+            network.into_iter().flat_map(|network| network.devices).filter(|device| !device.is_this).collect();
+        let target = match (device, others.as_slice()) {
+            (Some(id), _) => others.iter().find(|device| device.id == id),
+            (None, [only]) => Some(only),
+            (None, _) => None,
+        };
+        if let Some(target) = target {
+            self.send_to(files, &target.id, &target.name);
+        } else if others.is_empty() {
+            self.on_window(|window| {
+                show::open(window);
+                window.global::<Model>().set_problem(Problem::NoRecipient);
+            });
+        } else {
+            let last = integration::text(integration::LAST_DEVICE).unwrap_or_default();
+            others.sort_by_key(|device| device.id != last);
+            let names: Vec<_> = files.iter().map(|file| name_of(file)).collect();
+            *lock(&self.outgoing.waiting) = files;
+            self.on_window(move |window| show::choose(window, &others, &names.join(", ")));
+        }
+    }
+
+    /// Sends files one by one: each one is shown as soon as it leaves, and one that fails does not stop the others.
+    fn send_to(self: &Arc<Self>, files: Vec<PathBuf>, device: &str, device_name: &str) {
+        self.on_window(show::leave_choice);
+        lock(&self.outgoing.sendings).clear();
+        for path in files {
+            if let Err(problem) = self.send_file(&path, device) {
+                sent::show_not_sent(self, device_name, vec![NotSent::new(&path, problem)], false);
+            }
+        }
+        // Only the order of the next choice depends on it.
+        let _ = integration::set_text(integration::LAST_DEVICE, device);
+    }
+
+    fn send_file(self: &Arc<Self>, path: &Path, device: &str) -> Result<()> {
+        let (app, devices) = (self.app()?, [device.to_owned()]);
+        let length = path.metadata().map_err(|_| Problem::FileNotRead)?.len();
+        // Encrypting it for nothing would take long.
+        if length > app.max_file_len(&devices)? {
+            return Err(Problem::TooLarge);
+        }
+        let file = OutgoingFile { path: path.to_owned(), name: name_of(path), mime_type: None };
+        let sent = app.send_files(vec![file], &devices)?;
+        sent.exchanges.into_iter().for_each(|id| self.follow_sending(id));
+        sent.failed.first().map_or(Ok(()), |failed| Err(failed.failure.into()))
+    }
+
+    /// The person chose the device for the files that wait.
+    pub(crate) fn send_waiting(self: &Arc<Self>, device: String) {
+        let files = std::mem::take(&mut *lock(&self.outgoing.waiting));
+        self.send_files(files, Some(device));
+    }
+
+    pub(crate) fn forget_waiting(&self) {
+        lock(&self.outgoing.waiting).clear();
+    }
+}
+
+/// The person closed what could not be sent.
+pub(crate) fn forget_not_sent(window: &MainWindow) {
+    window.global::<Model>().set_not_sent([].into());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_bad_file_does_not_stop_the_others() {
+        let directory = tempfile::tempdir().unwrap();
+        let (good, missing) = (directory.path().join("good.txt"), directory.path().join("missing.txt"));
+        std::fs::write(&good, "content").unwrap();
+        let (ready, failed) = check(vec![missing, good.clone()]);
+        assert_eq!(ready, [good]);
+        assert_eq!(failed, [NotSent { name: "missing.txt".to_owned(), problem: Problem::FileNotRead }]);
+    }
+}

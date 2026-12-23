@@ -1,0 +1,229 @@
+// What Navette says to the person: a problem, a question, how far something went.
+import { Theme } from "theme.slint";
+import { Icon, IconButton, Label, MainButton, Name, Silent, SilentSoft, SmallButton, Soft } from "components.slint";
+import { DeliveryStep, Model, NotSent, Problem, Sending } from "model.slint";
+import { Texts } from "texts.slint";
+
+// A message that stands out.
+export component Notice inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-problem: true;
+    border-radius: 16px;
+    background: Theme.hollow;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+    accessible-live-region: is-problem ? assertive : polite;
+    VerticalLayout {
+        padding: 14px;
+        Silent {
+            text: root.text;
+            color: root.is-problem ? Theme.problem : Theme.ink;
+        }
+    }
+}
+
+// Asks before something that cannot be undone. `is-asking` shows the question.
+export component Question inherits VerticalLayout {
+    in property <string> question;
+    in property <string> answer;
+    callback confirmed();
+    callback cancelled();
+    spacing: 12px;
+    Notice {
+        text: root.question;
+        is-problem: false;
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        MainButton {
+            text: @tr("Cancel");
+            is-main: false;
+            horizontal-stretch: 1;
+            clicked => { root.cancelled(); }
+        }
+        MainButton {
+            text: root.answer;
+            horizontal-stretch: 1;
+            clicked => { root.confirmed(); }
+        }
+    }
+}
+
+// A button that asks a question.
+export component Confirmed inherits VerticalLayout {
+    in property <string> text;
+    in property <string> question;
+    in property <string> answer;
+    property <bool> is-asking;
+    callback confirmed();
+    if !root.is-asking: MainButton {
+        text: root.text;
+        icon: @image-url("images/delete.svg");
+        is-main: false;
+        clicked => { root.is-asking = true; }
+    }
+    if root.is-asking: Question {
+        question: root.question;
+        answer: root.answer;
+        cancelled => { root.is-asking = false; }
+        confirmed => {
+            root.is-asking = false;
+            root.confirmed();
+        }
+    }
+}
+
+// The network does not want this device anymore.
+export component OutCard inherits Rectangle {
+    property <bool> is-joining;
+    property <bool> is-leaving;
+    border-radius: 22px;
+    background: Theme.hollow;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+        Label {
+            text: Texts.problem(Model.out);
+            font-weight: 500;
+            accessible-live-region: assertive;
+        }
+        if !root.is-joining && !root.is-leaving: HorizontalLayout {
+            spacing: 12px;
+            MainButton {
+                text: @tr("Join again");
+                horizontal-stretch: 1;
+                clicked => { root.is-joining = true; }
+            }
+            MainButton {
+                text: @tr("Leave");
+                is-main: false;
+                is-on-hollow: true;
+                horizontal-stretch: 1;
+                clicked => { root.is-leaving = true; }
+            }
+        }
+        if root.is-joining || root.is-leaving: Soft {
+            text: root.is-joining
+                ? @tr("Navette forgets this network and its exchanges on this device, then you link it again from another one.")
+                : @tr("Navette forgets this network and its exchanges on this device. Your files stay in your downloads.");
+        }
+        if root.is-joining || root.is-leaving: HorizontalLayout {
+            spacing: 12px;
+            MainButton {
+                text: @tr("Cancel");
+                is-main: false;
+                is-on-hollow: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.is-joining = false;
+                    root.is-leaving = false;
+                }
+            }
+            MainButton {
+                text: root.is-joining ? @tr("Join again") : @tr("Leave");
+                horizontal-stretch: 1;
+                is-enabled: !Model.is-busy;
+                clicked => { if (root.is-joining) { Model.join-again(); } else { Model.leave(); } }
+            }
+        }
+    }
+}
+
+// How far something that was just sent went.
+export component SendingRow inherits Rectangle {
+    in property <Sending> sending;
+    property <DeliveryStep> step: sending.delivery.step;
+    property <bool> is-problem: step == DeliveryStep.missed || step == DeliveryStep.refused;
+    property <string> title: sending.count == 0 ? Texts.your-copy() : sending.count == 1 ? sending.name : Texts.files(sending.count);
+    property <string> state: Texts.delivery(sending.delivery);
+    border-radius: 16px;
+    background: Theme.hollow;
+    accessible-role: AccessibleRole.text;
+    accessible-label: title + ", " + state;
+    accessible-live-region: polite;
+
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.step == DeliveryStep.arrived ? @image-url("images/check.svg")
+                    : root.is-problem ? @image-url("images/close.svg")
+                    : root.step == DeliveryStep.sending ? @image-url("images/send.svg") : @image-url("images/recent.svg");
+                width: 20px;
+                height: 20px;
+                colorize: root.step == DeliveryStep.arrived ? Theme.connected : root.is-problem ? Theme.problem : Theme.soft;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Name {
+                start: root.sending.count == 1 ? root.sending.name-start : root.title;
+                end: root.sending.name-end;
+            }
+            SilentSoft {
+                text: root.state;
+                color: root.step == DeliveryStep.arrived ? Theme.connected : root.is-problem ? Theme.problem : Theme.soft;
+            }
+        }
+        if root.sending.delivery.can-resend: VerticalLayout {
+            alignment: center;
+            SmallButton {
+                text: Texts.resend();
+                label: Texts.resend() + ", " + root.title;
+                clicked => { Model.resend(root.sending.ids); }
+            }
+        }
+        if root.step != DeliveryStep.sending: VerticalLayout {
+            alignment: center;
+            IconButton {
+                label: @tr("Close");
+                icon: @image-url("images/close.svg");
+                width: 34px;
+                height: 34px;
+                clicked => { Model.dismiss(root.sending.ids); }
+            }
+        }
+    }
+}
+
+// The files that did not leave.
+export component NotSentCard inherits Rectangle {
+    border-radius: 16px;
+    background: Theme.hollow;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 8px;
+            for file[index] in Model.not-sent: VerticalLayout {
+                if index < 4: Label {
+                    text: file.title;
+                    color: Theme.problem;
+                    font-weight: 500;
+                    accessible-live-region: assertive;
+                }
+                if index < 4: Soft { text: file.reason; }
+            }
+            if Model.not-sent.length > 4: Soft { text: @tr("And {} others.", Model.not-sent.length - 4); }
+        }
+        VerticalLayout {
+            alignment: start;
+            IconButton {
+                label: @tr("Close");
+                icon: @image-url("images/close.svg");
+                width: 34px;
+                height: 34px;
+                clicked => { Model.forget-not-sent(); }
+            }
+        }
+    }
+}

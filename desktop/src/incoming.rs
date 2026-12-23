@@ -1,0 +1,134 @@
+//! What is copied here, what arrives, and what was exchanged.
+
+use crate::clipboard::{self, Clip, Privacy, TripleCopy};
+use crate::session::Session;
+use crate::ui::Problem;
+use crate::{downloads, integration, notify};
+use navette_client::app::{ExchangeContent, ExchangeKind, IncomingFile, ReceivedCopy};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+/// How long a one-time copy stays on the clipboard.
+const ONE_TIME_LIFE: Duration = Duration::from_secs(120);
+
+impl Session {
+    /// Puts a copy that arrived on the clipboard.
+    pub(crate) fn place(self: &Arc<Self>, copy: ReceivedCopy) {
+        let ReceivedCopy { device, content, one_time, sensitive } = copy;
+        let privacy = match (one_time, sensitive) {
+            (true, _) => Privacy::OneTime,
+            (false, true) => Privacy::Private,
+            (false, false) => Privacy::None,
+        };
+        if place_for_a_while(&content, privacy).is_err() {
+            notify::tell(self, |texts| (texts.invoke_not_copied(), None));
+        } else if integration::choice(integration::NOTIFIES_COPIES) {
+            let device = device.into();
+            notify::tell(self, move |texts| (texts.invoke_copy_from(device), None));
+        }
+    }
+
+    pub(crate) fn save(self: &Arc<Self>, file: &IncomingFile) {
+        let saved =
+            downloads::folder().and_then(|folder| downloads::save(&file.path, &folder, &file.name, &file.id).ok());
+        let name = file.name.clone();
+        let Some(path) = saved else {
+            // It stays in the core, and is given again at the next start.
+            notify::tell(self, move |texts| (texts.invoke_file_not_saved(), Some(name)));
+            return;
+        };
+        if let Ok(app) = self.app() {
+            // If this fails, the file is given again: it is better there twice than lost.
+            let _ = app.file_saved(&file.id, &path.to_string_lossy());
+        }
+        notify::file(self, file.device.clone(), name, path);
+    }
+
+    /// Sends what is copied, as long as Navette runs.
+    pub(crate) fn watch_clipboard(self: &Arc<Self>) {
+        loop {
+            if let Ok(watcher) = clipboard::Watcher::new() {
+                self.follow_clipboard(watcher);
+            }
+            // Windows refused: this is tried again as long as Navette runs.
+            thread::sleep(Duration::from_secs(5));
+        }
+    }
+
+    fn follow_clipboard(self: &Arc<Self>, mut watcher: clipboard::Watcher) {
+        let mut copies = TripleCopy::default();
+        while let Some(times) = watcher.wait() {
+            let Ok(app) = self.app() else { continue };
+            if app.state().network.is_none() {
+                continue;
+            }
+            match clipboard::read() {
+                Ok(Some(Clip::Files(files))) => {
+                    let _ = app.clipboard_changed();
+                    let is_third = times.into_iter().any(|time| copies.copied(&files, time));
+                    if is_third {
+                        self.send_files(files, None);
+                    }
+                }
+                Ok(Some(Clip::Content { content, is_private: false, is_own: false })) => {
+                    // The state of the connection already tells what does not work.
+                    let _ = app.copied(content, false);
+                }
+                Ok(Some(Clip::Content { is_private: true, is_own: false, .. })) => {
+                    let _ = app.clipboard_changed();
+                }
+                Ok(_) | Err(_) => {}
+            }
+        }
+    }
+
+    /// Copies an exchange again, or shows its file.
+    pub(crate) fn use_exchange(self: &Arc<Self>, id: String) {
+        self.run(move |session| {
+            let app = session.app()?;
+            let exchange = app.history().into_iter().find(|exchange| exchange.id == id).ok_or(Problem::NotFound)?;
+            let privacy = match exchange.kind {
+                ExchangeKind::File { location, .. } => {
+                    let path = PathBuf::from(location);
+                    if !path.is_file() {
+                        return Err(Problem::NotFound);
+                    }
+                    downloads::reveal(&path);
+                    return Ok(());
+                }
+                ExchangeKind::Text { preview } if preview.is_empty() => Privacy::Private,
+                ExchangeKind::Text { .. } | ExchangeKind::Image => Privacy::None,
+            };
+            clipboard::place(&app.exchange_content(&id)?, privacy).map_err(|_| Problem::Unexpected)?;
+            Ok(app.clipboard_changed()?)
+        });
+    }
+
+    /// Copies a secret of Navette itself: it stays on this computer.
+    pub(crate) fn copy_secret(self: &Arc<Self>, text: String) {
+        self.run(|session| {
+            clipboard::place(&ExchangeContent::Text(text), Privacy::Private).map_err(|_| Problem::Unexpected)?;
+            // Before the first network, there is nothing to tell.
+            let _ = session.app()?.clipboard_changed();
+            Ok(())
+        });
+    }
+}
+
+/// Puts something on the clipboard. What must not stay is erased later.
+fn place_for_a_while(content: &ExchangeContent, privacy: Privacy) -> Result<(), Problem> {
+    let placed = clipboard::place(content, privacy).map_err(|_| Problem::Unexpected)?;
+    if let Some(placed) = placed.filter(|_| privacy == Privacy::OneTime) {
+        // Windows does not say when it is pasted.
+        thread::spawn(move || {
+            thread::sleep(ONE_TIME_LIFE);
+            // Another app may be using the clipboard.
+            while clipboard::erase(placed).is_err() {
+                thread::sleep(Duration::from_secs(1));
+            }
+        });
+    }
+    Ok(())
+}

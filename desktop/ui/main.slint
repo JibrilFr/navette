@@ -1,6 +1,7 @@
 // The window and the icon near the clock.
 import { Theme } from "theme.slint";
-import { Notice, Page } from "components.slint";
+import { Page } from "components.slint";
+import { Notice } from "messages.slint";
 import { Exchange, LinkStep, Model, PairingStep, Problem, Screen } from "model.slint";
 import { Sky } from "sky.slint";
 import { HomeScreen } from "home.slint";
@@ -25,6 +26,7 @@ export component MainWindow inherits Window {
 
     in property <bool> is-dropping;
     out property <string> headline: !Model.has-network ? @tr("Your copies, on all your devices")
+        : Model.out == Problem.removed ? @tr("Out of the network")
         : Model.connected-count == 1 && Model.connected-name != "" ? @tr("Connected to {}", Model.connected-name)
         : Model.connected-count > 0 ? @tr("Connected to {n} device" | "Connected to {n} devices" % Model.connected-count)
         : Model.link == LinkStep.connecting ? @tr("Connecting…")

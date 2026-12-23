@@ -13,10 +13,48 @@ export component Soft inherits Label {
     font-size: 14px;
 }
 
+// The text of something that already says it to the screen readers.
+export component Silent inherits Text {
+    accessible-role: none;
+    color: Theme.ink;
+    font-size: 15px;
+    wrap: word-wrap;
+}
+
+export component SilentSoft inherits Text {
+    accessible-role: none;
+    color: Theme.soft;
+    font-size: 14px;
+    wrap: word-wrap;
+}
+
 export component Icon inherits Image {
+    accessible-role: none;
     width: 24px;
     height: 24px;
     colorize: Theme.ink;
+}
+
+// A long name is cut before its end.
+export component Name inherits HorizontalLayout {
+    in property <string> start;
+    in property <string> end;
+    in property <length> size: 15px;
+    alignment: LayoutAlignment.start;
+    Silent {
+        text: root.start;
+        font-size: root.size;
+        font-weight: 500;
+        wrap: no-wrap;
+        overflow: elide;
+        min-width: 20px;
+    }
+    if root.end != "": Silent {
+        text: root.end;
+        font-size: root.size;
+        font-weight: 500;
+        wrap: no-wrap;
+    }
 }
 
 // Something to click, that also works with the keyboard and with a screen reader.
@@ -72,12 +110,14 @@ export component MainButton inherits Clickable {
     in property <string> text;
     in property <image> icon;
     in property <bool> is-main: true;
+    // It is in a card that already has the color of secondary buttons.
+    in property <bool> is-on-hollow: false;
 
     label: text;
     height: 48px;
     min-width: 120px;
     border-radius: 16px;
-    background: !root.is-enabled ? Theme.hollow : root.is-main ? Theme.action : Theme.hollow;
+    background: root.is-main && root.is-enabled ? Theme.action : root.is-on-hollow ? Theme.surface : Theme.hollow;
 
     HorizontalLayout {
         alignment: center;
@@ -94,8 +134,9 @@ export component MainButton inherits Clickable {
                 opacity: root.is-enabled ? 1 : 0.5;
             }
         }
-        Text {
+        Silent {
             text: root.text;
+            wrap: no-wrap;
             font-size: 16px;
             font-weight: 500;
             vertical-alignment: center;
@@ -117,7 +158,7 @@ export component SmallButton inherits Clickable {
         padding-left: 10px;
         padding-right: 12px;
         spacing: 7px;
-        VerticalLayout {
+        if root.icon.width > 0: VerticalLayout {
             alignment: center;
             Icon {
                 source: root.icon;
@@ -125,7 +166,7 @@ export component SmallButton inherits Clickable {
                 height: 17px;
             }
         }
-        Label {
+        Silent {
             text: root.text;
             font-size: 13px;
             font-weight: 500;
@@ -156,13 +197,18 @@ export component Separator inherits Rectangle {
 // A row with an icon, that opens something.
 export component LinkRow inherits Clickable {
     in property <string> text;
+    // The end of a long name, that is never cut.
+    in property <string> text-end;
     in property <string> detail;
+    // A second line, that stands out.
+    in property <string> state;
+    in property <color> state-color: Theme.soft;
     in property <image> icon;
     in property <bool> is-boxed: false;
     in property <bool> is-connected: false;
     in property <bool> has-arrow: true;
 
-    label: detail == "" ? text : text + ", " + detail;
+    label: text + text-end + (detail == "" ? "" : ", " + detail) + (state == "" ? "" : ", " + state);
     min-height: 60px;
 
     HorizontalLayout {
@@ -184,12 +230,10 @@ export component LinkRow inherits Clickable {
             alignment: center;
             horizontal-stretch: 1;
             spacing: 1px;
-            Label {
-                text: root.text;
-                font-size: 16px;
-                font-weight: 500;
-                wrap: no-wrap;
-                overflow: elide;
+            Name {
+                start: root.text;
+                end: root.text-end;
+                size: 16px;
             }
             if root.detail != "": HorizontalLayout {
                 spacing: 7px;
@@ -202,11 +246,15 @@ export component LinkRow inherits Clickable {
                         background: Theme.connected;
                     }
                 }
-                Soft {
+                SilentSoft {
                     text: root.detail;
                     horizontal-stretch: 1;
                     color: root.is-connected ? Theme.connected : Theme.soft;
                 }
+            }
+            if root.state != "": SilentSoft {
+                text: root.state;
+                color: root.state-color;
             }
         }
         if root.has-arrow: VerticalLayout {
@@ -253,11 +301,11 @@ export component SwitchRow inherits Clickable {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Label {
+            Silent {
                 text: root.text;
                 font-weight: 500;
             }
-            if root.detail != "": Soft { text: root.detail; }
+            if root.detail != "": SilentSoft { text: root.detail; }
         }
         VerticalLayout {
             alignment: center;
@@ -317,8 +365,8 @@ export component CheckRow inherits Clickable {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Label { text: root.text; }
-            if root.detail != "": Soft { text: root.detail; }
+            Silent { text: root.text; }
+            if root.detail != "": SilentSoft { text: root.detail; }
         }
     }
 }
@@ -356,23 +404,6 @@ export component Field inherits VerticalLayout {
             selection-foreground-color: Theme.background;
             accessible-label: root.label;
             accepted => { root.accepted(); }
-        }
-    }
-}
-
-// A message that stands out, which can sometimes be clicked.
-export component Notice inherits Rectangle {
-    in property <string> text;
-    in property <bool> is-problem: true;
-    border-radius: 16px;
-    background: Theme.hollow;
-    accessible-role: AccessibleRole.text;
-    accessible-label: text;
-    VerticalLayout {
-        padding: 14px;
-        Label {
-            text: root.text;
-            color: root.is-problem ? Theme.problem : Theme.ink;
         }
     }
 }

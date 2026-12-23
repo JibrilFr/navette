@@ -37,7 +37,6 @@ zeroize.workspace = true
 
 # Windows only. All of them have a safe interface: this crate has no `unsafe` of its own.
 clipboard-win = { version = "5.5", features = ["monitor", "std"] }
-tauri-winrt-notification = "0.8"
 windows = { version = "0.62", features = [
   "Data_Pdf",
   "Data_Xml_Dom",
