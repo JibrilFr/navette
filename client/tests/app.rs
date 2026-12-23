@@ -116,7 +116,11 @@ impl Phone {
 }
 
 fn wait<T>(what: &str, find: impl Fn() -> Option<T>) -> T {
-    let end = Instant::now() + Duration::from_secs(20);
+    wait_for(Duration::from_secs(20), what, find)
+}
+
+fn wait_for<T>(time: Duration, what: &str, find: impl Fn() -> Option<T>) -> T {
+    let end = Instant::now() + time;
     loop {
         if let Some(found) = find() {
             return found;
@@ -147,6 +151,44 @@ fn pair(inviter: &Phone, new: &Phone, name: &str) {
     for phone in [inviter, new] {
         phone.wait("paired", |state| (state.pairing == Pairing::Done).then_some(()));
     }
+}
+
+/// Bytes that are different in each part, so that a part at the wrong place is seen.
+fn bytes(length: usize) -> Vec<u8> {
+    (0_u32..).flat_map(|word| word.wrapping_mul(0x9E37_79B1).to_le_bytes()).take(length).collect()
+}
+
+/// Around the limits of the parts, the largest one, and one too many.
+fn files_of_every_size(laptop: &mut Phone, phone: &Phone) {
+    const PART: usize = 1024 * 1024;
+    let limit = usize::try_from(navette_client::engine::MAX_CONTENT_LEN).unwrap();
+    let to = [laptop.id_of("My phone")];
+    let prepare = |laptop: &Phone, length: usize| {
+        let (path, name) = (laptop.directory.path().join("file"), format!("{length} bytes.bin"));
+        std::fs::write(&path, bytes(length)).unwrap();
+        OutgoingFile { path, name, mime_type: None }
+    };
+    let receive = |length: usize| {
+        let name = format!("{length} bytes.bin");
+        let file = wait_for(Duration::from_secs(180), &name, || {
+            phone.screen.files.lock().unwrap().iter().find(|file| file.name == name).cloned()
+        });
+        assert!(std::fs::read(&file.path).unwrap() == bytes(length), "{name} is different");
+        phone.app().file_saved(&file.id, &name).unwrap();
+    };
+    let lengths = [0, 1, PART - 1, PART, PART + 1, 5 * PART];
+    for length in lengths {
+        laptop.app().send_files(vec![prepare(laptop, length)], &to).unwrap();
+    }
+    lengths.into_iter().for_each(receive);
+
+    assert_eq!(laptop.app().send_files(vec![prepare(laptop, limit + 1)], &to), Err(Failure::TooLarge));
+    // The sender is closed while it sends the largest one: it goes on by itself when it starts again.
+    laptop.app().send_files(vec![prepare(laptop, limit)], &to).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(phone.screen.files.lock().unwrap().iter().all(|file| file.name != format!("{limit} bytes.bin")));
+    laptop.start();
+    receive(limit);
 }
 
 #[test]
@@ -196,6 +238,7 @@ fn two_apps_live_with_a_real_relay() {
     assert_eq!(laptop.app().history().len(), 2);
     phone.app().copied(text("after a restart"), false).unwrap();
     laptop.wait_copy("after a restart");
+    files_of_every_size(&mut laptop, &phone);
 
     // Everything is lost: the words bring the network back, on a new device.
     phone.app().leave().unwrap();
