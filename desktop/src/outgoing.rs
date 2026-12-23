@@ -104,7 +104,7 @@ impl Session {
         }
     }
 
-    fn show_sendings_after(self: &Arc<Self>, delay: Duration) {
+    pub(crate) fn show_sendings_after(self: &Arc<Self>, delay: Duration) {
         let now = Instant::now();
         let mut alarm = lock(&self.outgoing.alarm);
         if alarm.is_some_and(|alarm| alarm > now && alarm <= now + delay) {

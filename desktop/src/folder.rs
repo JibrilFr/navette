@@ -55,8 +55,8 @@ pub(crate) fn name(folder: &Path) -> String {
     if name.is_empty() { "Navette".to_owned() } else { name }
 }
 
-/// Looks at everything that a folder has.
-pub(crate) fn list(folder: &Path) -> Content {
+/// Looks at everything that a folder has. `goes_on` answers whether to go on: it can take long too.
+pub(crate) fn list(folder: &Path, mut goes_on: impl FnMut() -> bool) -> Result<Content, PackError> {
     let mut content = Content::default();
     // Not one call inside another: a folder can be very deep.
     let mut waiting = vec![(folder.to_owned(), name(folder))];
@@ -67,12 +67,14 @@ pub(crate) fn list(folder: &Path) -> Content {
         };
         content.entries.push(Entry { path, name: name.clone(), is_folder: true, length: 0 });
         for child in children {
+            if !goes_on() {
+                return Err(PackError::Stopped);
+            }
             // On Windows, this also recognises the folders that lead to another one.
-            let Some((child, kind)) = child.ok().and_then(|child| Some((child.file_type().ok()?, child))) else {
+            let Some((kind, child)) = child.ok().and_then(|child| Some((child.file_type().ok()?, child))) else {
                 content.skipped += 1;
                 continue;
             };
-            let (child, kind) = (kind, child);
             let name = format!("{name}/{}", child.file_name().to_string_lossy());
             if kind.is_dir() {
                 waiting.push((child.path(), name));
@@ -85,7 +87,7 @@ pub(crate) fn list(folder: &Path) -> Content {
             }
         }
     }
-    content
+    Ok(content)
 }
 
 /// Writes everything in one file. `follow` is told how many bytes were read, and answers whether to go on.
@@ -98,6 +100,10 @@ pub(crate) fn pack(
     let mut zip = ZipWriter::new(Limited { file: to, longest });
     let (mut done, mut files) = (0, 0_usize);
     for entry in &content.entries {
+        // An empty file has nothing to copy, and there can be many.
+        if !follow(done) {
+            return Err(PackError::Stopped);
+        }
         if entry.is_folder {
             zip.add_directory(entry.name.as_str(), dated(SimpleFileOptions::default(), &entry.path))
                 .map_err(failure)?;
@@ -209,7 +215,7 @@ mod tests {
 
     fn packed(folder: &Path, longest: u64) -> (Result<(), PackError>, Content, File) {
         let file = tempfile::tempfile().unwrap();
-        let mut content = list(folder);
+        let mut content = list(folder, || true).unwrap();
         let result = pack(&mut content, file.try_clone().unwrap(), longest, |_| true);
         (result, content, file)
     }
@@ -287,12 +293,31 @@ mod tests {
         assert_eq!(packed(&folder, 500).0, Err(PackError::TooLarge));
         assert_eq!(packed(&folder.join("plage").join("vide"), u64::MAX).0, Err(PackError::Empty));
         assert_eq!(packed(&folder.join("missing"), u64::MAX).0, Err(PackError::Empty));
-        let mut read = Vec::new();
-        let result = pack(&mut list(&folder), tempfile::tempfile().unwrap(), u64::MAX, |done| {
-            read.push(done);
-            false
-        });
-        assert_eq!((result, read.len()), (Err(PackError::Stopped), 1));
+    }
+
+    #[test]
+    fn the_person_can_stop_it_at_any_time() {
+        let place = tempfile::tempdir().unwrap();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            // Nothing is ever read from them.
+            fs::write(place.path().join(name), "").unwrap();
+        }
+        // The first times, it goes on.
+        let until = |last: usize| {
+            let mut count = 0;
+            move || {
+                count += 1;
+                count < last
+            }
+        };
+        assert_eq!(list(place.path(), until(3)).unwrap_err(), PackError::Stopped);
+        let mut content = list(place.path(), until(4)).unwrap();
+        let mut stopped = |last| {
+            let mut goes_on = until(last);
+            pack(&mut content, tempfile::tempfile().unwrap(), u64::MAX, |_| goes_on())
+        };
+        assert_eq!((stopped(1), stopped(4)), (Err(PackError::Stopped), Err(PackError::Stopped)));
+        assert_eq!(stopped(5), Ok(()));
     }
 
     #[test]

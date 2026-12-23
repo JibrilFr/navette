@@ -94,9 +94,9 @@ fn one(texts: &Texts<'_>, transfer: &Transfer) -> ui::Transfer {
     }
 }
 
-/// How much was done, from 0 to 1.
+/// How much was done, from 0 to 1. The length of a folder is not known at first.
 fn share(done: u64, length: u64) -> f32 {
-    let thousandths = done.min(length).saturating_mul(1000).checked_div(length).unwrap_or(1000);
+    let thousandths = done.min(length).saturating_mul(1000).checked_div(length).unwrap_or(0);
     f32::from(u16::try_from(thousandths).unwrap_or(1000)) / 1000.0
 }
 
@@ -177,6 +177,6 @@ mod tests {
         assert!((share(0, 40) - 0.0).abs() < f32::EPSILON);
         assert!((share(10, 40) - 0.25).abs() < f32::EPSILON);
         assert!((share(50, 40) - 1.0).abs() < f32::EPSILON);
-        assert!((share(0, 0) - 1.0).abs() < f32::EPSILON);
+        assert!((share(0, 0) - 0.0).abs() < f32::EPSILON);
     }
 }

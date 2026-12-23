@@ -28,6 +28,7 @@ mod preparing;
 mod print;
 mod problems;
 mod quick;
+mod random;
 mod received;
 mod secrets;
 mod sendings;
@@ -131,6 +132,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     drop(follower);
     clipboard::erase_one_time();
     toast::clean();
+    session.stop_preparing();
     Ok(())
 }
 
