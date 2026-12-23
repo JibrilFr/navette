@@ -1,16 +1,130 @@
-// Main window (step 0 skeleton). Every displayed text goes through @tr() so that it can be translated.
-import { Palette } from "std-widgets.slint";
+// The window and the icon near the clock.
+import { Theme } from "theme.slint";
+import { Notice, Page } from "components.slint";
+import { Exchange, LinkStep, Model, PairingStep, Problem, Screen } from "model.slint";
+import { Sky } from "sky.slint";
+import { HomeScreen } from "home.slint";
+import { CreateScreen, RecoverScreen, WelcomeScreen, WordsScreen } from "start.slint";
+import { InviteScreen, JoinScreen } from "pairing.slint";
+import { ChooseScreen, DeviceScreen, HistoryScreen, SettingsScreen } from "details.slint";
+import { Texts } from "texts.slint";
+
+export { Model, Texts, Theme }
+
 
 export component MainWindow inherits Window {
-    title: @tr("Navette");
-    preferred-width: 480px;
-    preferred-height: 320px;
-    background: Palette.background;
+    title: "Navette";
+    icon: @image-url("images/navette.svg");
+    preferred-width: 900px;
+    preferred-height: 640px;
+    min-width: 720px;
+    min-height: 520px;
+    background: Theme.background;
+    default-font-family: Theme.font;
+    default-font-size: 15px;
 
-    Text {
-        text: @tr("Your devices will appear here.");
-        color: Palette.foreground;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    in property <bool> is-dropping;
+    out property <string> headline: !Model.has-network ? @tr("Your copies, on all your devices")
+        : Model.connected-count == 1 && Model.connected-name != "" ? @tr("Connected to {}", Model.connected-name)
+        : Model.connected-count > 0 ? @tr("Connected to {n} device" | "Connected to {n} devices" % Model.connected-count)
+        : Model.link == LinkStep.connecting ? @tr("Connecting…")
+        : Model.link == LinkStep.waiting ? @tr("No connection")
+        : Model.devices.length < 2 ? @tr("Add your other devices")
+        : @tr("Your devices are away");
+
+    function go-home() {
+        Model.problem = Problem.none;
+        Model.screen = Screen.home;
+    }
+
+    HorizontalLayout {
+        Sky {
+            width: 300px;
+            is-flying: Model.connected-count > 0;
+            headline: root.headline;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            if Model.is-broken: Page {
+                title: "Navette";
+                has-back: false;
+                Notice { text: Texts.problem(Problem.storage); }
+            }
+            if Model.is-ready && Model.screen == Screen.words: WordsScreen { }
+            if Model.is-ready && Model.screen == Screen.recover: RecoverScreen { back => { root.go-home(); } }
+            if Model.is-ready && Model.screen == Screen.join: JoinScreen { back => { Model.close-pairing(); } }
+            if Model.is-ready && !Model.has-network && Model.screen == Screen.create: CreateScreen { back => { root.go-home(); } }
+            if Model.is-ready && !Model.has-network && Model.screen != Screen.create && Model.screen != Screen.join
+                && Model.screen != Screen.recover && Model.screen != Screen.words: WelcomeScreen { }
+            if Model.has-network && (Model.screen == Screen.home || Model.screen == Screen.create): HomeScreen { }
+            if Model.has-network && Model.screen == Screen.invite: InviteScreen { back => { Model.close-pairing(); } }
+            if Model.has-network && Model.screen == Screen.device: DeviceScreen { back => { root.go-home(); } }
+            if Model.has-network && Model.screen == Screen.history: HistoryScreen { back => { root.go-home(); } }
+            if Model.has-network && Model.screen == Screen.settings: SettingsScreen { back => { root.go-home(); } }
+            if Model.has-network && Model.screen == Screen.choose: ChooseScreen { back => { Model.cancel-files(); } }
+        }
+    }
+
+    // While files are dragged over the window.
+    if root.is-dropping && Model.has-network: Rectangle {
+        background: Theme.background.transparentize(0.12);
+        Rectangle {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: parent.height - 48px;
+            border-radius: 28px;
+            border-width: 3px;
+            border-color: Theme.action;
+            Text {
+                text: @tr("Drop to send");
+                color: Theme.ink;
+                font-size: 28px;
+                font-weight: 600;
+            }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    in property <string> state;
+    in property <bool> has-devices;
+    callback open();
+    callback send-clipboard();
+    callback send-files();
+    callback history();
+    callback quit();
+
+    icon: @image-url("images/navette.svg");
+    title: "Navette";
+    tooltip: root.state == "" ? "Navette" : "Navette – " + root.state;
+    clicked => { root.open(); }
+
+    Menu {
+        MenuItem {
+            title: @tr("Open Navette");
+            activated => { root.open(); }
+        }
+        MenuItem {
+            title: @tr("Recent exchanges");
+            enabled: root.has-devices;
+            activated => { root.history(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: @tr("Send files…");
+            enabled: root.has-devices;
+            activated => { root.send-files(); }
+        }
+        MenuItem {
+            title: @tr("Send my last copy");
+            enabled: root.has-devices;
+            activated => { root.send-clipboard(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: @tr("Quit");
+            activated => { root.quit(); }
+        }
     }
 }

@@ -1,0 +1,155 @@
+// What is shown until this device has a network.
+import { Theme } from "theme.slint";
+import { CheckRow, Field, Frame, Label, LinkRow, MainButton, Notice, Page, Separator, Soft } from "components.slint";
+import { Model, Problem, Screen } from "model.slint";
+import { Kinds } from "home.slint";
+import { Texts } from "texts.slint";
+
+export component WelcomeScreen inherits Page {
+    title: @tr("Welcome to Navette");
+    has-back: false;
+    Soft {
+        text: @tr("What you copy on one device can be pasted on the others, and your files travel between them. Everything is encrypted: only your devices can read it.");
+    }
+    Frame {
+        LinkRow {
+            text: @tr("First device");
+            detail: @tr("Navette is not on any other device yet");
+            icon: @image-url("images/add.svg");
+            clicked => { Model.screen = Screen.create; }
+        }
+        Separator { }
+        LinkRow {
+            text: @tr("Join my devices");
+            detail: @tr("Navette already works on another device");
+            icon: @image-url("images/phone.svg");
+            clicked => { Model.screen = Screen.join; }
+        }
+        Separator { }
+        LinkRow {
+            text: @tr("I lost my devices");
+            detail: @tr("With your 12 recovery words");
+            icon: @image-url("images/recent.svg");
+            clicked => { Model.screen = Screen.recover; }
+        }
+    }
+}
+
+export component CreateScreen inherits Page {
+    title: @tr("Your relay");
+    Soft {
+        text: @tr("Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data.");
+    }
+    code := Field {
+        label: @tr("1. Copy this setup code");
+        text: Model.setup-code;
+    }
+    MainButton {
+        text: @tr("Copy");
+        icon: @image-url("images/copy.svg");
+        is-main: false;
+        clicked => { Model.copy-text(code.text); }
+    }
+    Label { text: @tr("2. Deploy the relay, and paste the code when Cloudflare asks for SETUP_CODE"); }
+    MainButton {
+        text: @tr("Open Cloudflare");
+        is-main: false;
+        clicked => { Model.open-cloudflare(); }
+    }
+    relay := Field { label: @tr("3. Enter the address that Cloudflare gave you"); }
+    name := Field {
+        label: @tr("Name of this device");
+        text: Model.own-name;
+    }
+    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+    MainButton {
+        text: Model.is-busy ? @tr("Connecting…") : @tr("Connect");
+        is-enabled: relay.text != "" && name.text != "" && code.text != "" && !Model.is-busy;
+        clicked => { Model.create(relay.text, code.text, name.text); }
+    }
+}
+
+export component WordsScreen inherits Page {
+    title: @tr("Your recovery words");
+    has-back: false;
+    Soft {
+        text: @tr("If you lose all your devices, these 12 words and the address of your relay let you get your network back. Keep them in a password manager, or on paper. They are not shown again.");
+    }
+    Frame {
+        VerticalLayout {
+            padding: 18px;
+            spacing: 8px;
+            for row in 6: HorizontalLayout {
+                for column in 2: Label {
+                    text: (row * 2 + column + 1) + ". " + Model.recovery-words[row * 2 + column];
+                    font-weight: 500;
+                    font-size: 17px;
+                    horizontal-stretch: 1;
+                    preferred-width: 100px;
+                }
+            }
+        }
+    }
+    Soft { text: @tr("Relay: {}", Model.relay); }
+    MainButton {
+        text: @tr("Copy");
+        icon: @image-url("images/copy.svg");
+        is-main: false;
+        clicked => { Model.copy-recovery(); }
+    }
+    kept := CheckRow {
+        property <bool> is-on;
+        text: @tr("I kept them somewhere safe");
+        is-checked: is-on;
+        border-radius: 14px;
+        clicked => { self.is-on = !self.is-on; }
+    }
+    MainButton {
+        text: @tr("Next");
+        is-enabled: kept.is-checked;
+        clicked => { Model.words-kept(); }
+    }
+}
+
+export component RecoverScreen inherits Page {
+    title: @tr("Get your network back");
+    if !Model.is-choosing-devices: VerticalLayout {
+        spacing: 16px;
+        Soft { text: @tr("Enter the address of your relay and your 12 words."); }
+        relay := Field {
+            label: @tr("Relay address");
+            text: Model.relay;
+        }
+        words := Field {
+            label: @tr("12 recovery words");
+            is-multiline: true;
+        }
+        if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+        MainButton {
+            text: Model.is-busy ? @tr("Connecting…") : @tr("Next");
+            is-enabled: relay.text != "" && words.text != "" && !Model.is-busy;
+            clicked => { Model.start-recovery(relay.text, words.text); }
+        }
+    }
+    if Model.is-choosing-devices: VerticalLayout {
+        spacing: 16px;
+        Soft { text: @tr("Check the devices that you still have. The others will not receive anything anymore."); }
+        if Model.recovered.length > 0: Frame {
+            for device[index] in Model.recovered: CheckRow {
+                text: Kinds.name(device);
+                is-checked: device.is-kept;
+                clicked => { Model.keep(index, !device.is-kept); }
+            }
+        }
+        name := Field {
+            label: @tr("Name of this device");
+            text: Model.own-name;
+        }
+        if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+        MainButton {
+            text: Model.is-busy ? @tr("Connecting…") : @tr("Get it back");
+            is-enabled: name.text != "" && !Model.is-busy;
+            clicked => { Model.finish-recovery(name.text); }
+        }
+    }
+}

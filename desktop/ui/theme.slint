@@ -1,0 +1,27 @@
+// Every color of the app. To change them, only change this file.
+import { Palette } from "std-widgets.slint";
+import "../../android/app/src/main/res/font/outfit.ttf";
+
+export global Theme {
+    // The accent color of Windows instead of the one of Navette.
+    in-out property <bool> uses-system-colors: false;
+    out property <bool> is-dark: Palette.color-scheme == ColorScheme.dark;
+
+    out property <color> background: is-dark ? #0E1130 : #FFF8F3;
+    out property <color> surface: is-dark ? #191D47 : #FFFFFF;
+    // Behind icons and secondary buttons.
+    out property <color> hollow: is-dark ? #272C5E : #FBECE3;
+    out property <color> ink: is-dark ? #FFF1E8 : #161B45;
+    out property <color> soft: is-dark ? #B7B8D8 : #5B5F80;
+    out property <color> line: is-dark ? #2D3269 : #EFDCD1;
+    out property <brush> action: uses-system-colors ? Palette.accent-background : is-dark ? #FF8465 : #FF6B4A;
+    out property <brush> on-action: uses-system-colors ? Palette.accent-foreground : #161B45;
+    out property <color> connected: is-dark ? #5AD69B : #1B8553;
+    out property <color> problem: is-dark ? #FFA3AE : #A8203A;
+    out property <color> sky-low: is-dark ? #C9553F : #C24F4A;
+    out property <color> sky-middle: is-dark ? #4A3066 : #5A3B74;
+    out property <color> sky-high: is-dark ? #141942 : #161B45;
+    out property <color> glow: is-dark ? #E89A5C : #FFC27A;
+
+    out property <string> font: "Outfit";
+}

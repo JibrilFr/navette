@@ -1,0 +1,108 @@
+// What the Rust side gives to the screens, and what the screens ask to it.
+export enum Screen { home, create, words, recover, join, invite, device, history, settings, choose }
+export enum DeviceKind { phone, tablet, laptop, desktop, other }
+export enum PairingStep { none, opening, showing, comparing, finishing, done, failed }
+export enum LinkStep { local, connecting, connected, waiting }
+export enum ExchangeKind { text, secret, image, file }
+
+// Why something did not work. The texts are in texts.slint.
+export enum Problem {
+    none, unreachable, not-a-relay, invalid-address, no-setup-code, not-set-up, refused, removed, busy,
+    other-device-left, invalid-code, expired-code, invalid-words, invalid-name, too-large, too-many-items,
+    no-recipient, no-network, not-found, not-allowed, storage, unexpected,
+    conflict, wrong-recovery-key, relay-full, needs-update, nothing-to-send, file-not-read,
+}
+
+export struct Device {
+    id: string,
+    name: string,
+    kind: DeviceKind,
+    is-this: bool,
+    is-connected: bool,
+    // When it was last connected. It is empty if this is not known.
+    seen: string,
+    receives-copies: bool,
+    sends-copies: bool,
+    is-kept: bool,
+}
+
+export struct Exchange {
+    id: string,
+    kind: ExchangeKind,
+    text: string,
+    // Empty for a copy sent to every device.
+    device: string,
+    is-sent: bool,
+    time: string,
+}
+
+export global Model {
+    in-out property <Screen> screen: home;
+    in property <bool> is-ready;
+    in property <bool> has-network;
+    in property <bool> is-broken;
+    in property <LinkStep> link;
+    in property <string> relay;
+    in property <[Device]> devices;
+    // The names of the devices that are connected, if any.
+    in property <string> connected-name;
+    in property <int> connected-count;
+    // The devices to choose from, the last one chosen first.
+    in property <[Device]> choices;
+    in property <[Problem]> problems;
+    in property <[Exchange]> exchanges;
+    in-out property <Device> device;
+
+    in property <PairingStep> pairing;
+    in property <Problem> pairing-problem;
+    in property <string> code;
+    in property <image> qr;
+    in property <[string]> words;
+
+    // The answer to the last thing asked.
+    in property <bool> is-busy;
+    in-out property <Problem> problem: none;
+    in-out property <bool> was-sent;
+    // The device that just received files.
+    in property <string> files-sent-to;
+
+    in property <string> setup-code;
+    in property <[string]> recovery-words;
+    in property <[Device]> recovered;
+    in property <bool> is-choosing-devices;
+    in property <string> own-name;
+    in property <string> version;
+    in property <string> files-to-send;
+
+    in property <bool> starts-with-windows;
+    in property <bool> has-menu;
+    in property <bool> notifies-copies;
+
+    callback open-cloudflare();
+    callback copy-text(string);
+    callback copy-recovery();
+    callback create(string, string, string);
+    callback words-kept();
+    callback start-recovery(string, string);
+    callback keep(int, bool);
+    callback finish-recovery(string);
+    callback join(string, string);
+    callback invite();
+    callback answer-words(bool);
+    callback close-pairing();
+    callback rename(string, string);
+    callback remove(string);
+    callback share(string, bool, bool);
+    callback send-clipboard();
+    callback pick-files(string);
+    callback send-files-to(string);
+    callback cancel-files();
+    callback use-exchange(string);
+    callback forget(string);
+    callback forget-all();
+    callback leave();
+    callback set-starts-with-windows(bool);
+    callback set-has-menu(bool);
+    callback set-notifies-copies(bool);
+    callback set-system-colors(bool);
+}

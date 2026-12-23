@@ -5,10 +5,624 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-msgctxt "MainWindow"
-msgid "Navette"
-msgstr "Navette"
+msgctxt "Page"
+msgid "Back"
+msgstr "Retour"
+
+msgctxt "Confirmed"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "DeviceScreen"
+msgid "Name of this device"
+msgstr "Nom de l’appareil"
+
+msgctxt "DeviceScreen"
+msgid "Rename"
+msgstr "Renommer"
+
+msgctxt "DeviceScreen"
+msgid "Send a file"
+msgstr "Envoyer un fichier"
+
+msgctxt "DeviceScreen"
+msgid "Receives my copies"
+msgstr "Reçoit mes copies"
+
+msgctxt "DeviceScreen"
+msgid "What you copy here can be pasted there"
+msgstr "Ce que tu copies ici se colle là-bas"
+
+msgctxt "DeviceScreen"
+msgid "Sends its copies"
+msgstr "Envoie ses copies"
+
+msgctxt "DeviceScreen"
+msgid "What you copy there can be pasted here"
+msgstr "Ce que tu copies là-bas se colle ici"
+
+msgctxt "DeviceScreen"
+msgid "Remove this device"
+msgstr "Retirer cet appareil"
+
+msgctxt "DeviceScreen"
+msgid "It will not receive anything anymore. To add it again, you will need both devices with you."
+msgstr "Il ne recevra plus rien. Pour le rajouter, il faudra avoir les deux appareils avec toi."
+
+msgctxt "DeviceScreen"
+msgid "Remove"
+msgstr "Retirer"
+
+msgctxt "ExchangeRow"
+msgid "Hidden text"
+msgstr "Texte masqué"
+
+msgctxt "ExchangeRow"
+msgid "Image"
+msgstr "Image"
+
+msgctxt "ExchangeRow"
+msgid "From {}"
+msgstr "De {}"
+
+msgctxt "ExchangeRow"
+msgid "Sent to your devices"
+msgstr "Envoyé à tes appareils"
+
+msgctxt "ExchangeRow"
+msgid "Sent to {}"
+msgstr "Envoyé à {}"
+
+msgctxt "ExchangeRow"
+msgid "Forget"
+msgstr "Oublier"
+
+msgctxt "HistoryScreen"
+msgid "Recent exchanges"
+msgstr "Échanges récents"
+
+msgctxt "HistoryScreen"
+msgid "What you send and receive will appear here."
+msgstr "Ce que tu envoies et reçois apparaîtra ici."
+
+msgctxt "HistoryScreen"
+msgid "Kept 7 days, encrypted on this device. Click to copy again, or to show a file."
+msgstr "Gardés 7 jours, chiffrés sur cet appareil. Clique pour recopier, ou pour montrer un fichier."
+
+msgctxt "HistoryScreen"
+msgid "Clear all"
+msgstr "Tout effacer"
+
+msgctxt "HistoryScreen"
+msgid "Clear the recent exchanges? The files that were saved stay in your downloads."
+msgstr "Effacer les échanges récents ? Les fichiers enregistrés restent dans tes téléchargements."
+
+msgctxt "SettingsScreen"
+msgid "Settings"
+msgstr "Réglages"
+
+msgctxt "SettingsScreen"
+msgid "Start with Windows"
+msgstr "Démarrer avec Windows"
+
+msgctxt "SettingsScreen"
+msgid "Without any window: only the icon near the clock"
+msgstr "Sans fenêtre : juste l’icône près de l’horloge"
+
+msgctxt "SettingsScreen"
+msgid "“Send with Navette” in the menu of files"
+msgstr "« Envoyer avec Navette » dans le menu des fichiers"
+
+msgctxt "SettingsScreen"
+msgid "Right click on a file, then “Show more options”"
+msgstr "Clic droit sur un fichier, puis « Afficher d’autres options »"
+
+msgctxt "SettingsScreen"
+msgid "Tell me when a copy arrives"
+msgstr "Me prévenir quand une copie arrive"
+
+msgctxt "SettingsScreen"
+msgid "A small notification, without what was copied"
+msgstr "Une petite notification, sans ce qui a été copié"
+
+msgctxt "SettingsScreen"
+msgid "System colors"
+msgstr "Couleurs du système"
+
+msgctxt "SettingsScreen"
+msgid "The accent color of Windows"
+msgstr "La couleur d’accentuation de Windows"
+
+msgctxt "SettingsScreen"
+msgid "Your relay"
+msgstr "Ton relais"
+
+msgctxt "SettingsScreen"
+msgid "Leave the network"
+msgstr "Quitter le réseau"
+
+msgctxt "SettingsScreen"
+msgid "Navette erases its keys and its exchanges on this device. Then remove it from another device."
+msgstr "Navette efface ses clés et ses échanges sur cet appareil. Retire-le ensuite depuis un autre appareil."
+
+msgctxt "SettingsScreen"
+msgid "Version {}"
+msgstr "Version {}"
+
+msgctxt "ChooseScreen"
+msgid "Send to which device?"
+msgstr "Envoyer à quel appareil ?"
+
+msgctxt "ChooseScreen"
+msgid "Sending…"
+msgstr "Envoi en cours…"
+
+msgctxt "Kinds"
+msgid "Unnamed device"
+msgstr "Appareil sans nom"
+
+msgctxt "Kinds"
+msgid "This device"
+msgstr "Cet appareil"
+
+msgctxt "Kinds"
+msgid "Connected"
+msgstr "Connecté"
+
+msgctxt "Kinds"
+msgid "Connected, clipboard partly shared"
+msgstr "Connecté, presse-papier partagé en partie"
+
+msgctxt "Kinds"
+msgid "Clipboard partly shared"
+msgstr "Presse-papier partagé en partie"
+
+msgctxt "Kinds"
+msgid "Not connected"
+msgstr "Non connecté"
+
+msgctxt "Kinds"
+msgid "Last seen: {}"
+msgstr "Vu : {}"
+
+msgctxt "HomeScreen"
+msgid "Your devices"
+msgstr "Tes appareils"
+
+msgctxt "HomeScreen"
+msgid "On the local network"
+msgstr "En local"
+
+msgctxt "HomeScreen"
+msgid "Over the Internet"
+msgstr "Via Internet"
+
+msgctxt "HomeScreen"
+msgid "Add a device"
+msgstr "Ajouter un appareil"
+
+msgctxt "HomeScreen"
+msgid "Send a file"
+msgstr "Envoyer un fichier"
+
+msgctxt "HomeScreen"
+msgid "Sent"
+msgstr "Envoyé"
+
+msgctxt "HomeScreen"
+msgid "Send my last copy"
+msgstr "Envoyer ma dernière copie"
+
+msgctxt "HomeScreen"
+msgid "What you copy here goes to your devices by itself. To send files, drop them on this window."
+msgstr "Ce que tu copies ici part tout seul vers tes appareils. Pour envoyer des fichiers, dépose-les sur cette fenêtre."
+
+msgctxt "HomeScreen"
+msgid "Recent exchanges"
+msgstr "Échanges récents"
+
+msgctxt "HomeScreen"
+msgid "Settings"
+msgstr "Réglages"
 
 msgctxt "MainWindow"
-msgid "Your devices will appear here."
-msgstr "Tes appareils apparaîtront ici."
+msgid "Your copies, on all your devices"
+msgstr "Tes copies, sur tous tes appareils"
+
+msgctxt "MainWindow"
+msgid "Connected to {}"
+msgstr "Relié à {}"
+
+msgctxt "MainWindow"
+msgid "Connected to {n} device"
+msgid_plural "Connected to {n} devices"
+msgstr[0] "Relié à {n} appareil"
+msgstr[1] "Relié à {n} appareils"
+
+msgctxt "MainWindow"
+msgid "Connecting…"
+msgstr "Connexion…"
+
+msgctxt "MainWindow"
+msgid "No connection"
+msgstr "Pas de connexion"
+
+msgctxt "MainWindow"
+msgid "Add your other devices"
+msgstr "Ajoute tes autres appareils"
+
+msgctxt "MainWindow"
+msgid "Your devices are away"
+msgstr "Tes appareils sont absents"
+
+msgctxt "MainWindow"
+msgid "Drop to send"
+msgstr "Dépose pour envoyer"
+
+msgctxt "Tray"
+msgid "Open Navette"
+msgstr "Ouvrir Navette"
+
+msgctxt "Tray"
+msgid "Recent exchanges"
+msgstr "Échanges récents"
+
+msgctxt "Tray"
+msgid "Send files…"
+msgstr "Envoyer des fichiers…"
+
+msgctxt "Tray"
+msgid "Send my last copy"
+msgstr "Envoyer ma dernière copie"
+
+msgctxt "Tray"
+msgid "Quit"
+msgstr "Quitter"
+
+msgctxt "Steps"
+msgid "Connecting…"
+msgstr "Connexion…"
+
+msgctxt "Steps"
+msgid "Check that both devices show exactly these words."
+msgstr "Vérifie que les deux appareils affichent exactement ces mots."
+
+msgctxt "Steps"
+msgid "They are the same"
+msgstr "Ce sont les mêmes"
+
+msgctxt "Steps"
+msgid "They are different"
+msgstr "Ils sont différents"
+
+msgctxt "Steps"
+msgid "Confirm on the other device too."
+msgstr "Confirme aussi sur l’autre appareil."
+
+msgctxt "Steps"
+msgid "Your devices are linked."
+msgstr "Tes appareils sont reliés."
+
+msgctxt "Steps"
+msgid "Finish"
+msgstr "Terminer"
+
+msgctxt "InviteScreen"
+msgid "Add a device"
+msgstr "Ajouter un appareil"
+
+msgctxt "InviteScreen"
+msgid "On the other device, open Navette, choose “Join my devices”, then scan this code. It works for a short time only."
+msgstr "Sur l’autre appareil, ouvre Navette, choisis « Rejoindre mes appareils », puis scanne ce code. Il ne marche que peu de temps."
+
+msgctxt "InviteScreen"
+msgid "QR code to scan with the other device"
+msgstr "QR code à scanner avec l’autre appareil"
+
+msgctxt "InviteScreen"
+msgid "If the other device has no camera, copy the code and type it there."
+msgstr "Si l’autre appareil n’a pas de caméra, copie le code et écris-le là-bas."
+
+msgctxt "InviteScreen"
+msgid "Copy"
+msgstr "Copier"
+
+msgctxt "InviteScreen"
+msgid "Try again"
+msgstr "Réessayer"
+
+msgctxt "JoinScreen"
+msgid "Join my devices"
+msgstr "Rejoindre mes appareils"
+
+msgctxt "JoinScreen"
+msgid "On a device that already has Navette, choose “Add a device”, then copy the code shown under the picture and paste it here."
+msgstr "Sur un appareil qui a déjà Navette, choisis « Ajouter un appareil », puis copie le code affiché sous l’image et colle-le ici."
+
+msgctxt "JoinScreen"
+msgid "Code"
+msgstr "Code"
+
+msgctxt "JoinScreen"
+msgid "Name of this device"
+msgstr "Nom de l’appareil"
+
+msgctxt "JoinScreen"
+msgid "Join"
+msgstr "Rejoindre"
+
+msgctxt "WelcomeScreen"
+msgid "Welcome to Navette"
+msgstr "Bienvenue dans Navette"
+
+msgctxt "WelcomeScreen"
+msgid "What you copy on one device can be pasted on the others, and your files travel between them. Everything is encrypted: only your devices can read it."
+msgstr "Ce que tu copies sur un appareil se colle sur les autres, et tes fichiers passent de l’un à l’autre. Tout est chiffré : seuls tes appareils peuvent le lire."
+
+msgctxt "WelcomeScreen"
+msgid "First device"
+msgstr "Premier appareil"
+
+msgctxt "WelcomeScreen"
+msgid "Navette is not on any other device yet"
+msgstr "Navette n’est encore sur aucun autre appareil"
+
+msgctxt "WelcomeScreen"
+msgid "Join my devices"
+msgstr "Rejoindre mes appareils"
+
+msgctxt "WelcomeScreen"
+msgid "Navette already works on another device"
+msgstr "Navette marche déjà sur un autre appareil"
+
+msgctxt "WelcomeScreen"
+msgid "I lost my devices"
+msgstr "J’ai perdu mes appareils"
+
+msgctxt "WelcomeScreen"
+msgid "With your 12 recovery words"
+msgstr "Avec tes 12 mots de secours"
+
+msgctxt "CreateScreen"
+msgid "Your relay"
+msgstr "Ton relais"
+
+msgctxt "CreateScreen"
+msgid "Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data."
+msgstr "Tes appareils se retrouvent grâce à un relais qui t’appartient, sur un compte Cloudflare gratuit. Il ne voit que des données chiffrées."
+
+msgctxt "CreateScreen"
+msgid "1. Copy this setup code"
+msgstr "1. Copie ce code de mise en service"
+
+msgctxt "CreateScreen"
+msgid "Copy"
+msgstr "Copier"
+
+msgctxt "CreateScreen"
+msgid "2. Deploy the relay, and paste the code when Cloudflare asks for SETUP_CODE"
+msgstr "2. Déploie le relais, et colle le code quand Cloudflare demande SETUP_CODE"
+
+msgctxt "CreateScreen"
+msgid "Open Cloudflare"
+msgstr "Ouvrir Cloudflare"
+
+msgctxt "CreateScreen"
+msgid "3. Enter the address that Cloudflare gave you"
+msgstr "3. Écris l’adresse que Cloudflare t’a donnée"
+
+msgctxt "CreateScreen"
+msgid "Name of this device"
+msgstr "Nom de l’appareil"
+
+msgctxt "CreateScreen"
+msgid "Connecting…"
+msgstr "Connexion…"
+
+msgctxt "CreateScreen"
+msgid "Connect"
+msgstr "Relier"
+
+msgctxt "WordsScreen"
+msgid "Your recovery words"
+msgstr "Tes mots de secours"
+
+msgctxt "WordsScreen"
+msgid "If you lose all your devices, these 12 words and the address of your relay let you get your network back. Keep them in a password manager, or on paper. They are not shown again."
+msgstr "Si tu perds tous tes appareils, ces 12 mots et l’adresse de ton relais te permettent de retrouver ton réseau. Garde-les dans un gestionnaire de mots de passe, ou sur papier. Ils ne seront plus affichés."
+
+msgctxt "WordsScreen"
+msgid "Relay: {}"
+msgstr "Relais : {}"
+
+msgctxt "WordsScreen"
+msgid "Copy"
+msgstr "Copier"
+
+msgctxt "WordsScreen"
+msgid "I kept them somewhere safe"
+msgstr "Je les ai gardés en lieu sûr"
+
+msgctxt "WordsScreen"
+msgid "Next"
+msgstr "Suivant"
+
+msgctxt "RecoverScreen"
+msgid "Get your network back"
+msgstr "Retrouver ton réseau"
+
+msgctxt "RecoverScreen"
+msgid "Enter the address of your relay and your 12 words."
+msgstr "Écris l’adresse de ton relais et tes 12 mots."
+
+msgctxt "RecoverScreen"
+msgid "Relay address"
+msgstr "Adresse du relais"
+
+msgctxt "RecoverScreen"
+msgid "12 recovery words"
+msgstr "12 mots de secours"
+
+msgctxt "RecoverScreen"
+msgid "Connecting…"
+msgstr "Connexion…"
+
+msgctxt "RecoverScreen"
+msgid "Next"
+msgstr "Suivant"
+
+msgctxt "RecoverScreen"
+msgid "Check the devices that you still have. The others will not receive anything anymore."
+msgstr "Coche les appareils que tu as encore. Les autres ne recevront plus rien."
+
+msgctxt "RecoverScreen"
+msgid "Name of this device"
+msgstr "Nom de l’appareil"
+
+msgctxt "RecoverScreen"
+msgid "Get it back"
+msgstr "Retrouver"
+
+msgctxt "Texts"
+msgid "The relay cannot be reached. Check the connection and the address."
+msgstr "Le relais est injoignable. Vérifie la connexion et l’adresse."
+
+msgctxt "Texts"
+msgid "There is no Navette relay at this address."
+msgstr "Il n’y a pas de relais Navette à cette adresse."
+
+msgctxt "Texts"
+msgid "This address is not valid."
+msgstr "Cette adresse n’est pas valide."
+
+msgctxt "Texts"
+msgid "The relay has no setup code. Add SETUP_CODE on Cloudflare."
+msgstr "Le relais n’a pas de code de mise en service. Ajoute SETUP_CODE sur Cloudflare."
+
+msgctxt "Texts"
+msgid "This relay does not serve any network yet."
+msgstr "Ce relais ne sert encore aucun réseau."
+
+msgctxt "Texts"
+msgid "The relay refused. Check the setup code, and that the relay is not already used."
+msgstr "Le relais a refusé. Vérifie le code de mise en service, et que le relais ne sert pas déjà."
+
+msgctxt "Texts"
+msgid "This device was removed from the network. Leave the network in the settings, then join it again."
+msgstr "Cet appareil a été retiré du réseau. Quitte le réseau dans les réglages, puis rejoins-le."
+
+msgctxt "Texts"
+msgid "The relay is not available for now. Try again later."
+msgstr "Le relais n’est pas disponible pour le moment. Réessaie plus tard."
+
+msgctxt "Texts"
+msgid "The devices were not linked."
+msgstr "Les appareils n’ont pas été reliés."
+
+msgctxt "Texts"
+msgid "This code is not valid."
+msgstr "Ce code n’est pas valide."
+
+msgctxt "Texts"
+msgid "This code has expired. Show a new one."
+msgstr "Ce code a expiré. Affiche-en un nouveau."
+
+msgctxt "Texts"
+msgid "These are not the words of this network."
+msgstr "Ce ne sont pas les mots de ce réseau."
+
+msgctxt "Texts"
+msgid "The name must have 1 to 64 characters."
+msgstr "Le nom doit avoir de 1 à 64 caractères."
+
+msgctxt "Texts"
+msgid "It is too large: 100 MB at most."
+msgstr "C’est trop lourd : 100 Mo au maximum."
+
+msgctxt "Texts"
+msgid "Too many items are already waiting."
+msgstr "Trop d’envois attendent déjà."
+
+msgctxt "Texts"
+msgid "No device can receive it."
+msgstr "Aucun appareil ne peut le recevoir."
+
+msgctxt "Texts"
+msgid "First link this device in Navette."
+msgstr "Relie d’abord cet appareil dans Navette."
+
+msgctxt "Texts"
+msgid "It is not there anymore."
+msgstr "Ce n’est plus là."
+
+msgctxt "Texts"
+msgid "This is not possible now."
+msgstr "Ce n’est pas possible pour l’instant."
+
+msgctxt "Texts"
+msgid "Navette cannot save its data. Check the free space."
+msgstr "Navette ne peut pas enregistrer ses données. Vérifie l’espace libre."
+
+msgctxt "Texts"
+msgid "Two devices removed each other. Click to settle it with your recovery words."
+msgstr "Deux appareils se sont retirés l’un l’autre. Clique pour régler ça avec tes mots de secours."
+
+msgctxt "Texts"
+msgid "The relay was taken over with other recovery words."
+msgstr "Le relais a été repris avec d’autres mots de secours."
+
+msgctxt "Texts"
+msgid "The relay is full. It will work again when your devices come back."
+msgstr "Le relais est plein. Il remarchera quand tes appareils reviendront."
+
+msgctxt "Texts"
+msgid "Another device has a newer version: update Navette."
+msgstr "Un autre appareil a une version plus récente : mets Navette à jour."
+
+msgctxt "Texts"
+msgid "There is nothing to send."
+msgstr "Il n’y a rien à envoyer."
+
+msgctxt "Texts"
+msgid "A file could not be read. Folders cannot be sent."
+msgstr "Un fichier n’a pas pu être lu. Les dossiers ne peuvent pas être envoyés."
+
+msgctxt "Texts"
+msgid "Something unexpected happened."
+msgstr "Un problème inattendu s’est produit."
+
+msgctxt "Texts"
+msgid "File from {}"
+msgstr "Fichier de {}"
+
+msgctxt "Texts"
+msgid "Copied from {}"
+msgstr "Copié depuis {}"
+
+msgctxt "Texts"
+msgid "A file could not be saved"
+msgstr "Un fichier n’a pas pu être enregistré"
+
+msgctxt "Texts"
+msgid "Something could not reach all your devices"
+msgstr "Un envoi n’est pas arrivé sur tous tes appareils"
+
+msgctxt "Texts"
+msgid "Send with Navette"
+msgstr "Envoyer avec Navette"
+
+msgctxt "Texts"
+msgid "Navette relay: {}"
+msgstr "Relais Navette : {}"
+
+msgctxt "Texts"
+msgid "Recovery words: {}"
+msgstr "Mots de secours : {}"
+
+msgctxt "Texts"
+msgid "Sent to {}"
+msgstr "Envoyé à {}"
+
+msgctxt "Texts"
+msgid "A copy that arrived could not be put on the clipboard"
+msgstr "Une copie reçue n’a pas pu être mise dans le presse-papier"

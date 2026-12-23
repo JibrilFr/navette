@@ -1,0 +1,209 @@
+// The page of a device, the recent exchanges, the settings, and the choice of a device.
+import { Theme } from "theme.slint";
+import { Field, Frame, Icon, IconButton, Label, LinkRow, MainButton, Notice, Page, Separator, Soft, SwitchRow } from "components.slint";
+import { Device, Exchange, ExchangeKind, Model, Problem } from "model.slint";
+import { Kinds } from "home.slint";
+import { Texts } from "texts.slint";
+
+// Asks again before something that cannot be undone.
+component Confirmed inherits VerticalLayout {
+    in property <string> text;
+    in property <string> question;
+    in property <string> answer;
+    property <bool> is-asking;
+    callback confirmed();
+    spacing: 12px;
+    if !root.is-asking: MainButton {
+        text: root.text;
+        icon: @image-url("images/delete.svg");
+        is-main: false;
+        clicked => { root.is-asking = true; }
+    }
+    if root.is-asking: Notice {
+        text: root.question;
+        is-problem: false;
+    }
+    if root.is-asking: HorizontalLayout {
+        spacing: 12px;
+        MainButton {
+            text: @tr("Cancel");
+            is-main: false;
+            horizontal-stretch: 1;
+            clicked => { root.is-asking = false; }
+        }
+        MainButton {
+            text: root.answer;
+            horizontal-stretch: 1;
+            clicked => {
+                root.is-asking = false;
+                root.confirmed();
+            }
+        }
+    }
+}
+
+export component DeviceScreen inherits Page {
+    property <Device> device: Model.device;
+    title: Kinds.name(device);
+    Soft { text: Kinds.state(root.device); }
+    HorizontalLayout {
+        spacing: 12px;
+        name := Field {
+            label: @tr("Name of this device");
+            text: Model.device.name;
+            horizontal-stretch: 1;
+            accepted => { Model.rename(root.device.id, self.text); }
+        }
+        VerticalLayout {
+            alignment: end;
+            MainButton {
+                text: @tr("Rename");
+                is-main: false;
+                height: 46px;
+                is-enabled: name.text != "" && name.text != root.device.name;
+                clicked => { Model.rename(root.device.id, name.text); }
+            }
+        }
+    }
+    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+    if !root.device.is-this: MainButton {
+        text: @tr("Send a file");
+        icon: @image-url("images/file.svg");
+        clicked => { Model.pick-files(root.device.id); }
+    }
+    if !root.device.is-this: Frame {
+        SwitchRow {
+            text: @tr("Receives my copies");
+            detail: @tr("What you copy here can be pasted there");
+            is-on: root.device.receives-copies;
+            clicked => { Model.share(root.device.id, true, !root.device.receives-copies); }
+        }
+        Separator { }
+        SwitchRow {
+            text: @tr("Sends its copies");
+            detail: @tr("What you copy there can be pasted here");
+            is-on: root.device.sends-copies;
+            clicked => { Model.share(root.device.id, false, !root.device.sends-copies); }
+        }
+    }
+    if !root.device.is-this: Confirmed {
+        text: @tr("Remove this device");
+        question: @tr("It will not receive anything anymore. To add it again, you will need both devices with you.");
+        answer: @tr("Remove");
+        confirmed => { Model.remove(root.device.id); }
+    }
+}
+
+component ExchangeRow inherits HorizontalLayout {
+    in property <Exchange> exchange;
+    LinkRow {
+        horizontal-stretch: 1;
+        has-arrow: false;
+        is-boxed: true;
+        text: exchange.kind == ExchangeKind.secret ? @tr("Hidden text")
+            : exchange.kind == ExchangeKind.image ? @tr("Image") : exchange.text;
+        detail: (!exchange.is-sent ? @tr("From {}", exchange.device)
+            : exchange.device == "" ? @tr("Sent to your devices") : @tr("Sent to {}", exchange.device)) + "  ·  " + exchange.time;
+        icon: exchange.kind == ExchangeKind.file ? @image-url("images/file.svg")
+            : exchange.kind == ExchangeKind.image ? @image-url("images/image.svg") : @image-url("images/copy.svg");
+        is-enabled: exchange.kind != ExchangeKind.file || !exchange.is-sent;
+        clicked => { Model.use-exchange(exchange.id); }
+    }
+    VerticalLayout {
+        alignment: center;
+        padding-right: 12px;
+        IconButton {
+            label: @tr("Forget");
+            icon: @image-url("images/close.svg");
+            clicked => { Model.forget(exchange.id); }
+        }
+    }
+}
+
+export component HistoryScreen inherits Page {
+    title: @tr("Recent exchanges");
+    if Model.exchanges.length == 0: Soft { text: @tr("What you send and receive will appear here."); }
+    if Model.exchanges.length > 0: Soft {
+        text: @tr("Kept 7 days, encrypted on this device. Click to copy again, or to show a file.");
+    }
+    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+    if Model.exchanges.length > 0: Frame {
+        for exchange[index] in Model.exchanges: VerticalLayout {
+            if index > 0: Separator { }
+            ExchangeRow { exchange: exchange; }
+        }
+    }
+    if Model.exchanges.length > 0: Confirmed {
+        text: @tr("Clear all");
+        question: @tr("Clear the recent exchanges? The files that were saved stay in your downloads.");
+        answer: @tr("Clear all");
+        confirmed => { Model.forget-all(); }
+    }
+}
+
+export component SettingsScreen inherits Page {
+    title: @tr("Settings");
+    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+    Frame {
+        SwitchRow {
+            text: @tr("Start with Windows");
+            detail: @tr("Without any window: only the icon near the clock");
+            is-on: Model.starts-with-windows;
+            clicked => { Model.set-starts-with-windows(!Model.starts-with-windows); }
+        }
+        Separator { }
+        SwitchRow {
+            text: @tr("“Send with Navette” in the menu of files");
+            detail: @tr("Right click on a file, then “Show more options”");
+            is-on: Model.has-menu;
+            clicked => { Model.set-has-menu(!Model.has-menu); }
+        }
+        Separator { }
+        SwitchRow {
+            text: @tr("Tell me when a copy arrives");
+            detail: @tr("A small notification, without what was copied");
+            is-on: Model.notifies-copies;
+            clicked => { Model.set-notifies-copies(!Model.notifies-copies); }
+        }
+        Separator { }
+        SwitchRow {
+            text: @tr("System colors");
+            detail: @tr("The accent color of Windows");
+            is-on: Theme.uses-system-colors;
+            clicked => { Model.set-system-colors(!Theme.uses-system-colors); }
+        }
+    }
+    Label {
+        text: @tr("Your relay");
+        font-weight: 600;
+    }
+    Soft { text: Model.relay; }
+    Confirmed {
+        text: @tr("Leave the network");
+        question: @tr("Navette erases its keys and its exchanges on this device. Then remove it from another device.");
+        answer: @tr("Leave the network");
+        confirmed => { Model.leave(); }
+    }
+    Soft { text: @tr("Version {}", Model.version); }
+}
+
+export component ChooseScreen inherits Page {
+    title: @tr("Send to which device?");
+    Soft { text: Model.files-to-send; }
+    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+    Frame {
+        for device[index] in Model.choices: VerticalLayout {
+            if index > 0: Separator { }
+            LinkRow {
+                text: Kinds.name(device);
+                detail: Kinds.state(device);
+                is-connected: device.is-connected;
+                is-boxed: true;
+                is-enabled: !Model.is-busy;
+                icon: Kinds.icon(device.kind);
+                clicked => { Model.send-files-to(device.id); }
+            }
+        }
+    }
+    if Model.is-busy: Soft { text: @tr("Sending…"); }
+}

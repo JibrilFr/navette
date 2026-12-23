@@ -1,0 +1,111 @@
+// Adding a device, and joining a network.
+import { Theme } from "theme.slint";
+import { Field, Frame, Label, MainButton, Notice, Page, Soft } from "components.slint";
+import { Model, PairingStep, Problem } from "model.slint";
+import { Texts } from "texts.slint";
+
+// What is the same on both devices.
+component Steps inherits VerticalLayout {
+    spacing: 16px;
+    if Model.pairing == PairingStep.opening: Soft { text: @tr("Connecting…"); }
+    if Model.pairing == PairingStep.comparing: VerticalLayout {
+        spacing: 16px;
+        Soft { text: @tr("Check that both devices show exactly these words."); }
+        Frame {
+            VerticalLayout {
+                padding: 20px;
+                spacing: 8px;
+                for word in Model.words: Label {
+                    text: word;
+                    font-size: 24px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        MainButton {
+            text: @tr("They are the same");
+            clicked => { Model.answer-words(true); }
+        }
+        MainButton {
+            text: @tr("They are different");
+            is-main: false;
+            clicked => { Model.answer-words(false); }
+        }
+    }
+    if Model.pairing == PairingStep.finishing: Soft { text: @tr("Confirm on the other device too."); }
+    if Model.pairing == PairingStep.done: VerticalLayout {
+        spacing: 16px;
+        Label { text: @tr("Your devices are linked."); }
+        MainButton {
+            text: @tr("Finish");
+            clicked => { Model.close-pairing(); }
+        }
+    }
+    if Model.pairing == PairingStep.failed: Notice { text: Texts.problem(Model.pairing-problem); }
+}
+
+export component InviteScreen inherits Page {
+    title: @tr("Add a device");
+    if Model.pairing == PairingStep.showing: VerticalLayout {
+        spacing: 16px;
+        Soft {
+            text: @tr("On the other device, open Navette, choose “Join my devices”, then scan this code. It works for a short time only.");
+        }
+        HorizontalLayout {
+            alignment: center;
+            // Always black on white: some cameras cannot read the opposite.
+            Rectangle {
+                width: 264px;
+                height: 264px;
+                border-radius: 22px;
+                background: #FFFFFF;
+                Image {
+                    width: 232px;
+                    height: 232px;
+                    source: Model.qr;
+                    image-rendering: pixelated;
+                    accessible-role: image;
+                    accessible-label: @tr("QR code to scan with the other device");
+                }
+            }
+        }
+        Soft { text: @tr("If the other device has no camera, copy the code and type it there."); }
+        MainButton {
+            text: @tr("Copy");
+            icon: @image-url("images/copy.svg");
+            is-main: false;
+            clicked => { Model.copy-text(Model.code); }
+        }
+    }
+    Steps { }
+    if Model.pairing == PairingStep.failed: MainButton {
+        text: @tr("Try again");
+        clicked => { Model.invite(); }
+    }
+}
+
+export component JoinScreen inherits Page {
+    title: @tr("Join my devices");
+    if Model.pairing == PairingStep.none || Model.pairing == PairingStep.failed: VerticalLayout {
+        spacing: 16px;
+        Soft {
+            text: @tr("On a device that already has Navette, choose “Add a device”, then copy the code shown under the picture and paste it here.");
+        }
+        code := Field {
+            label: @tr("Code");
+            is-multiline: true;
+        }
+        name := Field {
+            label: @tr("Name of this device");
+            text: Model.own-name;
+        }
+        if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+        MainButton {
+            text: @tr("Join");
+            is-enabled: code.text != "" && name.text != "";
+            clicked => { Model.join(code.text, name.text); }
+        }
+    }
+    Steps { }
+}
