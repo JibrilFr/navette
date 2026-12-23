@@ -1,6 +1,6 @@
 //! The images of the clipboard: Windows uses bitmaps, the other devices use PNG or JPEG.
 
-use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, ImageResult, Rgba, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, ImageResult, Limits, Rgba, RgbaImage};
 use std::io::Cursor;
 use std::path::Path;
 
@@ -31,9 +31,16 @@ pub(crate) fn place(file: Vec<u8>) -> ImageResult<Placed> {
     Ok(Placed { png, bitmap })
 }
 
+/// Reads a picture, unless it needs too much memory: a small file can promise a huge picture.
+fn decoder(file: &Path) -> ImageResult<impl ImageDecoder> {
+    let decoder = ImageReader::open(file)?.with_guessed_format()?.into_decoder()?;
+    Limits::default().reserve(decoder.total_bytes())?;
+    Ok(decoder)
+}
+
 /// A small version of a photo, in the direction it was taken.
 pub(crate) fn thumbnail(file: &Path) -> ImageResult<Vec<u8>> {
-    let mut decoder = ImageReader::open(file)?.with_guessed_format()?.into_decoder()?;
+    let mut decoder = decoder(file)?;
     let orientation = decoder.orientation()?;
     let mut picture = DynamicImage::from_decoder(decoder)?;
     if picture.width() > SMALL || picture.height() > SMALL {
@@ -88,6 +95,17 @@ mod tests {
             let small = image::load_from_memory(&thumbnail(&file).unwrap()).unwrap();
             assert_eq!((small.width(), small.height()), expected);
         }
+    }
+
+    #[test]
+    fn a_small_file_cannot_take_all_the_memory() {
+        // The start of a PNG file of 60000 x 60000 pixels: 14 GB once it is read.
+        let mut start = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\xea\x60\0\0\xea\x60\x08\x06\0\0\0".to_vec();
+        start.extend(0x80d2_7542_u32.to_be_bytes());
+        start.extend(b"\0\0\0\x01IDAT");
+        let file = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        std::fs::write(&file, start).unwrap();
+        assert!(matches!(decoder(&file).map(drop), Err(image::ImageError::Limits(_))));
     }
 
     #[test]
