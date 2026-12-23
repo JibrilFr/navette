@@ -24,6 +24,9 @@ pub enum Error {
     /// The data claims an author that is not the one whose key was given.
     #[error("the key does not belong to the claimed device")]
     WrongDevice,
+    /// The device does not belong to the network now: unknown, removed or paused.
+    #[error("the device does not belong to the network")]
+    NotActive,
     /// A public key is not acceptable (`docs/protocol.md` §1.3).
     #[error("invalid public key")]
     InvalidKey,
@@ -66,6 +69,21 @@ pub enum Error {
     /// The item comes from the future: a clock is wrong.
     #[error("the item comes from the future")]
     FromTheFuture,
+    /// An entry of the device book breaks a rule that does not depend on what else is known.
+    #[error("invalid device book entry: {0}")]
+    InvalidEntry(&'static str),
+    /// The author may not do this, or it makes no sense in the current state of the device book.
+    #[error("this change of the device book is not possible")]
+    NotAllowed,
+    /// The recovery key was used to make two contradictory resets: the network must be started over.
+    #[error("the network is frozen: its recovery key was misused")]
+    Frozen,
+    /// The address is not an acceptable relay address.
+    #[error("invalid relay address")]
+    InvalidRelay,
+    /// The words are not a valid recovery key.
+    #[error("invalid recovery words")]
+    InvalidWords,
     /// The secure random generator of the system failed.
     #[error("the system could not provide random bytes")]
     Random,

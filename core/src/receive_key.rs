@@ -1,8 +1,9 @@
 //! Receive keys (`docs/protocol.md` §3.2): one per day, announced to the other devices, then destroyed.
 
+use crate::book::Book;
 use crate::cbor::{Reader, Writer};
 use crate::id::{DeviceId, NetworkId};
-use crate::sign::{Context, IdentityKey, IdentityPublicKey, Signature};
+use crate::sign::{Context, IdentityKey, Signature};
 use crate::{Error, Result, SUITE_1, envelope, is_defined_suite, rng};
 use rand_core::CryptoRng;
 use std::fmt;
@@ -102,15 +103,6 @@ pub struct Announcement {
     signature: Signature,
 }
 
-/// What an announcement is checked against.
-#[derive(Clone, Copy, Debug)]
-pub struct AnnouncementPolicy {
-    /// The network of the device that checks.
-    pub network_id: NetworkId,
-    /// The minimum suite of the device book.
-    pub minimum_suite: u64,
-}
-
 impl Announcement {
     /// The device that announces its key. It is only a claim until [`Self::verify`] succeeds.
     #[must_use]
@@ -155,22 +147,19 @@ impl Announcement {
         writer.into_bytes()
     }
 
-    /// Checks the announcement with the identity key of the device it claims to come from, taken from the device book.
-    /// The caller has already checked that this device is active.
+    /// Checks the announcement of a device that belongs to the network now, according to its device book.
     ///
     /// # Errors
     /// If the announcement is not acceptable.
-    pub fn verify(&self, identity: IdentityPublicKey, policy: AnnouncementPolicy) -> Result<RecipientKey> {
-        if self.network_id != policy.network_id {
+    pub fn verify(&self, book: &Book) -> Result<RecipientKey> {
+        if self.network_id != book.network_id() {
             return Err(Error::WrongNetwork);
         }
-        if identity.device_id() != self.device_id {
-            return Err(Error::WrongDevice);
-        }
-        if self.suite < policy.minimum_suite {
+        if self.suite < book.state().minimum_suite() {
             return Err(Error::UnsupportedSuite);
         }
-        identity.verify(Context::ReceiveKey, &self.signed_part(), &self.signature)?;
+        let device = book.active_device(self.device_id)?;
+        device.identity().verify(Context::ReceiveKey, &self.signed_part(), &self.signature)?;
         if envelope::is_weak(&self.public_key) {
             return Err(Error::InvalidKey);
         }
@@ -244,17 +233,18 @@ impl RecipientKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::device::DeviceKeys;
     use crate::rng::system_rng;
+    use crate::testing::network;
 
     const NETWORK: NetworkId = NetworkId([1; 16]);
-    const POLICY: AnnouncementPolicy = AnnouncementPolicy { network_id: NETWORK, minimum_suite: SUITE_1 };
     const EPOCH: u64 = 20_000;
 
-    fn announced(epoch: u64, not_after: u64) -> (IdentityKey, Announcement) {
-        let mut rng = system_rng().unwrap();
-        let identity = IdentityKey::generate(&mut rng);
-        let announcement = ReceiveKey::generate(&mut rng, epoch, not_after).announce(&identity, NETWORK).unwrap();
-        (identity, announcement)
+    fn announced(epoch: u64, not_after: u64) -> (DeviceKeys, Book, Announcement) {
+        let (keys, book) = network();
+        let key = ReceiveKey::generate(&mut system_rng().unwrap(), epoch, not_after);
+        let announcement = key.announce(keys.identity(), book.network_id()).unwrap();
+        (keys, book, announcement)
     }
 
     #[test]
@@ -267,37 +257,37 @@ mod tests {
 
     #[test]
     fn survives_encoding() {
-        let (identity, announcement) = announced(EPOCH, expiry(EPOCH, 24));
+        let (keys, book, announcement) = announced(EPOCH, expiry(EPOCH, 24));
         let decoded = Announcement::decode(&announcement.encode()).unwrap();
         assert_eq!(decoded, announcement);
-        assert_eq!(decoded.verify(identity.public(), POLICY).unwrap().device_id(), identity.device_id());
+        assert_eq!(decoded.verify(&book).unwrap().device_id(), keys.device_id());
     }
 
     #[test]
     fn refuses_what_is_not_acceptable() {
-        let (identity, announcement) = announced(EPOCH, expiry(EPOCH, 168));
-        let key = identity.public();
-        announcement.verify(key, POLICY).unwrap(); // the longest retention is still accepted
+        let (keys, book, announcement) = announced(EPOCH, expiry(EPOCH, 168));
+        announcement.verify(&book).unwrap(); // the longest retention is still accepted
 
-        let other = IdentityKey::generate(&mut system_rng().unwrap()).public();
-        assert!(matches!(announcement.verify(other, POLICY), Err(Error::WrongDevice)));
-        let elsewhere = AnnouncementPolicy { network_id: NetworkId([2; 16]), ..POLICY };
-        assert!(matches!(announcement.verify(key, elsewhere), Err(Error::WrongNetwork)));
-        let stricter = AnnouncementPolicy { minimum_suite: 2, ..POLICY };
-        assert!(matches!(announcement.verify(key, stricter), Err(Error::UnsupportedSuite)));
+        let (_, elsewhere) = network();
+        assert!(matches!(announcement.verify(&elsewhere), Err(Error::WrongNetwork)));
+        let sign = |change: &dyn Fn(&mut Announcement)| {
+            let mut changed = announcement.clone();
+            change(&mut changed);
+            changed.signature = keys.identity().sign(Context::ReceiveKey, &changed.signed_part());
+            changed.verify(&book)
+        };
+        sign(&|_| ()).unwrap();
+        assert!(matches!(sign(&|changed| changed.device_id = DeviceId([1; 16])), Err(Error::NotActive)));
+        assert!(matches!(sign(&|changed| changed.suite = 0), Err(Error::UnsupportedSuite)));
+        // A key that nobody can encrypt to would block every item that includes this device.
+        assert!(matches!(sign(&|changed| changed.public_key = [0; 32]), Err(Error::InvalidKey)));
         let mut changed = announcement.clone();
         changed.public_key[0] ^= 1;
-        assert!(matches!(changed.verify(key, POLICY), Err(Error::BadSignature)));
-
-        // A key that nobody can encrypt to would block every item that includes this device.
-        let mut weak = announcement.clone();
-        weak.public_key = [0; 32];
-        weak.signature = identity.sign(Context::ReceiveKey, &weak.signed_part());
-        assert!(matches!(weak.verify(key, POLICY), Err(Error::InvalidKey)));
+        assert!(matches!(changed.verify(&book), Err(Error::BadSignature)));
 
         for (epoch, not_after) in [(EPOCH, expiry(EPOCH, 168) + 1), (u64::MAX, 0)] {
-            let (identity, announcement) = announced(epoch, not_after);
-            assert!(matches!(announcement.verify(identity.public(), POLICY), Err(Error::InvalidLifetime)));
+            let (_, book, announcement) = announced(epoch, not_after);
+            assert!(matches!(announcement.verify(&book), Err(Error::InvalidLifetime)));
         }
     }
 
