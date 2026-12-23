@@ -457,6 +457,9 @@ connected before them would not know their new keys otherwise.
   person: a relay can hide devices from each other, and only the person can notice it.
 - To synchronise with another device: `book_sync = {1: [* entry_ids of its heads]}`; the other side answers with every
   entry that is not an ancestor of those heads.
+- On a direct connection, a device that is removed (§10.3) only gets the entries that removed it, and those of their
+  ancestors that it does not have, **unencrypted**: it learns that it was removed, and nothing of what came after. It
+  then sends nothing anymore, and does not connect to anyone.
 - The relay also stores every entry (§8.5), so that a device that was offline can catch up from it. A device MUST
   store entries sealed with the book key of its **current** state, whatever key they were first sealed with: the
   recovery words can always open that one.
@@ -632,8 +635,10 @@ message = [uint, {* uint => any}]     ; its kind, and what it says; at most 65 5
 | 6 | answers a notification | `1` key, `2` text |
 | 7 | the notifications of an app are not wanted anymore | `1` app identifier |
 | 8 | the answer to a notification could not be used | `1` key |
+| 9 | the person sent this web address on purpose | `1` address |
+| 10 | asks a phone for a photo | nothing |
 
-Texts are at most 8 192 bytes for the text of kinds 4 and 6, and 512 bytes for the others: a sender cuts them between two
+Texts are at most 8 192 bytes for the text of kinds 4 and 6 and for the address of kind 9, and 512 bytes for the others: a sender cuts them between two
 characters. A receiver MUST ignore a message whose kind it does not know.
 
 - A message is only sent to devices that are connected, and expires after 60 seconds. It never changes the clipboard, and
@@ -646,6 +651,10 @@ characters. A receiver MUST ignore a message whose kind it does not know.
   phone**. They are all turned off at first, and each app is chosen for the notifications. A phone only answers a
   notification that it shared itself, from an app that the person still shares, and only follows computers. It never
   shares the notifications of another profile (work, private space), nor those that their app keeps secret. Computers follow what the phones say.
+- Kind 9 goes with the text itself, which is an item of its own (§5): a receiver offers to open the address. It MUST NOT
+  open it by itself, and MUST refuse anything that does not start with `http://` or `https://` or that contains a space.
+- Kind 10 is only followed when it comes from a computer, and only offers to take a photo: the person takes it and sees
+  where it goes. The photo is then sent as a file.
 - Texts of notifications come from strangers: a receiver shows them as plain text, never as markup.
 
 ## 6. Acknowledgements
@@ -658,12 +667,14 @@ ack = {
   2: bstr .size 32,          ; H(L("sealed-item") ‖ enc(sealed_item))
   3: bstr .size 16,          ; recipient device_id (author of the ack)
   4: uint,                   ; received_at, ms
-  5: uint,                   ; 0 kept, 1 superseded by a later copy (§5.7)
+  5: uint,                   ; 0 kept, 1 superseded by a later copy (§5.7), 2 refused by the person
 }
 signed_ack = [ack, bstr .size 64]   ; Sign(recipient IK, "ack", enc(ack))
 ```
 
-A rejected item is not acknowledged. The sender shows, per recipient, whether the item was delivered; no
+A rejected item is not acknowledged. A person can refuse a file while it is coming: the header and the signature were
+verified, not all its content. The device then records the `item_id` as accepted (§7), so that the file does not come
+through another path, confirms the packet, and sends an acknowledgement with 2.  The sender shows, per recipient, whether the item was delivered; no
 acknowledgement after the relay retention means the item was lost.
 
 ## 7. Replay and time
@@ -1036,10 +1047,21 @@ each message is one Noise transport message, at most 65 535 bytes long. After th
 | 6 | `ping` | empty | Asks for a `pong` |
 | 7 | `pong` | empty | Answers |
 | 8 | `postponed` | `1: packet_id` | There is no room for the packet now. It can be sent again after a minute |
+| 9 | `have` | `1: packet_id, 2: position` | The first `position` bytes of this packet came on an earlier connection |
+| 10 | `continue` | `1: packet_id, 2: age, 3: length, 4: position` | Like `start`, but the bytes that follow start at `position` |
 
 `packet_id` is 16 random bytes that the sender chooses. Pieces of several packets may alternate, so that a copy does not
-wait behind a file. A packet that was not `taken` before the connection closed is sent again from its beginning on the next
-one. Packets are the same sealed items as through the relay: the same `(sender, item_id)` received through both paths is
+wait behind a file. A packet that was not `taken` before the connection closed is sent again on the next
+one, from its beginning unless both sides know better.
+
+**Going on after a cut.** A receiver may keep the start of a packet when the connection closes: Navette does it from
+1 MiB, for 24 hours, for 16 packets at most. As soon as the connection is active again, and before `caught_up`, it sends
+one `have` for each. The sender answers `cancelled` if it does not send the packet anymore. Otherwise it MAY use
+`continue` with that same position instead of `start`; it waits for the `caught_up` of the other side, at most 5 seconds,
+before it sends a file. A receiver that does not have exactly that many bytes answers `postponed`. If a packet that
+went on is not valid in the end, its start may have been damaged: the receiver erases it and answers `postponed`, not
+`taken`.
+ Packets are the same sealed items as through the relay: the same `(sender, item_id)` received through both paths is
 accepted once (§7). A file sent directly may be up to 4 GiB long, since no relay has to store it.
 
 A receiver takes at most 64 packets at the same time on a connection, 16 from a device that is not active, and answers
