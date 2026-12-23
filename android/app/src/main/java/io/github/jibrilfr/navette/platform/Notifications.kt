@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
@@ -16,21 +15,20 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.jibrilfr.navette.MainActivity
 import io.github.jibrilfr.navette.R
-import io.github.jibrilfr.navette.core.IncomingFile
 import io.github.jibrilfr.navette.core.LinkState
 import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.core.Problem
 import io.github.jibrilfr.navette.phone.RingingNotification
 
-/** The notifications. None of them shows a content. */
+/** The notifications. None of them shows a text that was copied. */
 object Notifications {
     /** Its own channel, so that the person can hide it without hiding the others. */
     const val CONNECTION = "connection"
-    private const val FILES = "files"
+    const val FILES = "files"
+    const val LINKS = "links"
     const val PROBLEMS = "problems"
     const val TRANSFERS = "on-the-way"
     const val CONNECTION_ID = 1
-    private const val FIRST_FILE_ID = 1000
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -46,6 +44,7 @@ object Notifications {
                 connection,
                 channel(context, FILES, R.string.channel_files, NotificationManager.IMPORTANCE_DEFAULT),
                 transfers,
+                channel(context, LINKS, R.string.channel_links, NotificationManager.IMPORTANCE_DEFAULT),
                 channel(context, PROBLEMS, R.string.channel_problems, NotificationManager.IMPORTANCE_DEFAULT),
                 RingingNotification.channel(context),
             ),
@@ -77,30 +76,6 @@ object Notifications {
             .addAction(R.drawable.ic_stat_navette, context.getString(R.string.send_clipboard), send)
             .build()
     }
-
-    fun fileReceived(
-        context: Context,
-        file: IncomingFile,
-        saved: Uri,
-    ) {
-        val view =
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(saved, context.contentResolver.getType(saved))
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val chooser = Intent.createChooser(view, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val id = fileId(file)
-        val from = file.device.ifEmpty { context.getString(R.string.device_without_name) }
-        val intent = PendingIntent.getActivity(context, id, chooser, PendingIntent.FLAG_IMMUTABLE)
-        val notification =
-            builder(context, FILES)
-                .setContentTitle(context.getString(R.string.file_received, from))
-                .setContentText(file.name)
-                .setContentIntent(intent)
-                .setAutoCancel(true)
-        show(context, id, notification)
-    }
-
-    private fun fileId(file: IncomingFile) = FIRST_FILE_ID + (file.id.hashCode() and Short.MAX_VALUE.toInt())
 
     internal fun builder(
         context: Context,

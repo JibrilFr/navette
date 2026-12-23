@@ -17,10 +17,12 @@ import io.github.jibrilfr.navette.core.Navette
 import io.github.jibrilfr.navette.core.State
 import io.github.jibrilfr.navette.phone.PhoneLink
 import io.github.jibrilfr.navette.platform.Clipboard
+import io.github.jibrilfr.navette.platform.FileNotifications
 import io.github.jibrilfr.navette.platform.KeystoreStorage
+import io.github.jibrilfr.navette.platform.Links
 import io.github.jibrilfr.navette.platform.LocalNetwork
-import io.github.jibrilfr.navette.platform.Notifications
 import io.github.jibrilfr.navette.platform.Outbox
+import io.github.jibrilfr.navette.platform.PastedImages
 import io.github.jibrilfr.navette.platform.ProblemNotifications
 import io.github.jibrilfr.navette.platform.ReceivedFiles
 import io.github.jibrilfr.navette.platform.SendTile
@@ -148,7 +150,7 @@ class Session(
     /** Forgets the network, its keys and what was exchanged. */
     suspend fun leave() {
         ask(Navette::leave)
-        Clipboard.forgetImages(app)
+        PastedImages.forget(app)
     }
 
     /** Asks something to the core. [Failure] says why it did not work. */
@@ -233,7 +235,13 @@ class Session(
         override fun message(
             deviceId: String,
             message: Message,
-        ) = phone.receive(deviceId, message)
+        ) {
+            if (message is Message.Link) {
+                scope.launch { Links.received(app, nameOf(deviceId), message.url) }
+            } else {
+                phone.receive(deviceId, message)
+            }
+        }
 
         override fun file(file: IncomingFile) {
             scope.launch(Dispatchers.IO) {
@@ -243,7 +251,7 @@ class Session(
                     ProblemNotifications.fileNotSaved(app, file)
                 } else {
                     ask { it.fileSaved(file.id, saved.toString()) }
-                    Notifications.fileReceived(app, file, saved)
+                    FileNotifications.received(app, file, saved)
                 }
             }
         }
@@ -262,6 +270,15 @@ class Session(
         const val TAG = "Navette"
     }
 }
+
+/** The devices of the network, this one too. */
+fun Session.devices(): List<Device> =
+    shown.value.state
+        ?.network
+        ?.devices
+        .orEmpty()
+
+fun Session.nameOf(device: String) = devices().find { it.id == device }?.name.orEmpty()
 
 fun Session.closePairing() {
     scope.launch { ask(Navette::closePairing) }

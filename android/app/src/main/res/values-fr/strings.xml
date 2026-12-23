@@ -260,6 +260,16 @@
     <string name="cancel_this">Annuler %1$s</string>
     <string name="answer_not_sent">Ta réponse n’est pas arrivée</string>
     <string name="channel_transfers">Fichiers en route</string>
+    <string name="channel_links">Liens</string>
+    <string name="link_from">Lien de %1$s</string>
+    <string name="open">Ouvrir</string>
+    <string name="share">Partager</string>
+    <string name="cannot_open_link">Aucune appli ne peut ouvrir ce lien</string>
+    <plurals name="files_received">
+        <item quantity="one">%1$d fichier reçu</item>
+        <item quantity="many">%1$d fichiers reçus</item>
+        <item quantity="other">%1$d fichiers reçus</item>
+    </plurals>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
         <item>Étoile</item>

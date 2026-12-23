@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
@@ -34,6 +36,7 @@ class NotificationActions : BroadcastReceiver() {
                 when (intent.action) {
                     RESEND -> resend(context.applicationContext, session, id)
                     CANCEL -> session.transfers.cancel(id)
+                    COPY -> copy(context.applicationContext, id.toUri())
                 }
             } finally {
                 pending.finish()
@@ -54,12 +57,29 @@ class NotificationActions : BroadcastReceiver() {
             } catch (failure: Failure) {
                 context.getString(failure.message())
             }
-        if (text != null) withContext(Dispatchers.Main) { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
+        if (text != null) say(context, text)
     }
+
+    private suspend fun copy(
+        context: Context,
+        image: Uri,
+    ) {
+        val isCopied = Clipboard.putFile(context, image)
+        // Android 13 and later already show what was copied.
+        val isShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val text = if (isCopied) R.string.copied.takeUnless { isShown } else R.string.copy_failed
+        if (text != null) say(context, context.getString(text))
+    }
+
+    private suspend fun say(
+        context: Context,
+        text: String,
+    ) = withContext(Dispatchers.Main) { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
 
     companion object {
         private const val RESEND = "io.github.jibrilfr.navette.RESEND"
         private const val CANCEL = "io.github.jibrilfr.navette.CANCEL"
+        private const val COPY = "io.github.jibrilfr.navette.COPY"
 
         fun resend(
             context: Context,
@@ -70,6 +90,11 @@ class NotificationActions : BroadcastReceiver() {
             context: Context,
             transfer: String,
         ) = action(context, CANCEL, transfer, R.string.cancel)
+
+        fun copy(
+            context: Context,
+            image: Uri,
+        ) = action(context, COPY, image.toString(), R.string.copy)
 
         private fun action(
             context: Context,

@@ -41,6 +41,7 @@ import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.Exchange
 import io.github.jibrilfr.navette.core.ExchangeKind
 import io.github.jibrilfr.navette.platform.Clipboard
+import io.github.jibrilfr.navette.platform.PastedImages
 
 /** What was sent and received lately. */
 @Composable
@@ -84,7 +85,7 @@ fun HistoryScreen(
             {
                 action.run {
                     session.ask { it.forgetExchanges(null) }
-                    Clipboard.forgetImages(context)
+                    PastedImages.forget(context)
                 }
             },
         )

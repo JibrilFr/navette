@@ -108,6 +108,14 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Navette.Transparent" />
 
+        <!-- Opens a received link, from its notification only. -->
+        <activity
+            android:name=".platform.LinkActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Navette.Transparent" />
+
         <service
             android:name=".platform.SyncService"
             android:exported="false"

@@ -8,6 +8,7 @@ import io.github.jibrilfr.navette.core.DeviceKind
 import io.github.jibrilfr.navette.core.Failure
 import io.github.jibrilfr.navette.core.Message
 import io.github.jibrilfr.navette.core.Ringing
+import io.github.jibrilfr.navette.devices
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -63,11 +64,9 @@ class PhoneLink(
     }
 
     private fun computers(): List<Device> =
-        session.shown.value.state
-            ?.network
-            ?.devices
-            .orEmpty()
-            .filter { !it.isThis && it.kind != DeviceKind.PHONE && it.kind != DeviceKind.TABLET }
+        session.devices().filter {
+            !it.isThis && it.kind != DeviceKind.PHONE && it.kind != DeviceKind.TABLET
+        }
 
     /** The person looks at the app, and may have just given or taken back a permission. */
     fun resume() {
