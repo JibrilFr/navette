@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -111,6 +112,8 @@ private fun CodeToType(
         Text(
             code,
             Modifier.fillMaxWidth().padding(16.dp, 28.dp),
+            // On one line, even if the person made the texts of the phone larger: it would be cut.
+            autoSize = TextAutoSize.StepBased(maxFontSize = MaterialTheme.typography.displaySmall.fontSize),
             style = MaterialTheme.typography.displaySmall,
             fontFamily = FontFamily.Monospace,
             textAlign = TextAlign.Center,
