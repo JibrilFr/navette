@@ -216,7 +216,7 @@ fn connect_exchanges(model: &Model<'_>, session: &Arc<Session>) {
         });
     });
     on!(model, session, on_resend, |session, ids| session.resend(split(&ids)));
-    on!(model, session, on_dismiss, |session, ids| session.dismiss(&split(&ids)));
+    on!(model, session, on_dismiss, |session, ids| session.dismiss(split(&ids)));
     on!(model, session, on_cancel, |session, ids| session.cancel(split(&ids)));
     on!(model, session, on_cancel_transfer, |session, id| session.cancel_transfer(id.into()));
     on!(model, session, on_forget_not_sent, |session| session.on_window(outgoing::forget_not_sent));

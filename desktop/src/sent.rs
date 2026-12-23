@@ -1,21 +1,17 @@
 //! Says how far something went, in the window or in a notification if the window is closed.
 
+use crate::notices::{Change, Found};
 use crate::outgoing::NotSent;
 use crate::sendings::{Line, Subject};
-use crate::session::Session;
+use crate::session::{Session, lock};
 use crate::toast::{Button, Group, Toast};
 use crate::ui::{self, Delivery as Shown, DeliveryStep, MainWindow, Model, Problem, Texts};
 use crate::{names, show};
-use navette_client::app::{Delivery, Exchange, ExchangeKind};
+use navette_client::app::Delivery;
 use slint::{ComponentHandle as _, Model as _, SharedString};
 use std::sync::Arc;
-use std::thread;
-use std::time::Duration;
+use std::time::Instant;
 
-/// A connected device has a small thing within this time.
-const SOON: Duration = Duration::from_millis(1500);
-/// How long the state of something is followed in its notification.
-const FOLLOWED: Duration = Duration::from_mins(10);
 const RESEND: &str = "resend";
 
 /// Writes a list of names as a person says it.
@@ -73,91 +69,41 @@ pub(crate) fn show(window: &MainWindow, lines: &[(i32, Line)]) {
     }
 }
 
-/// Follows something in a notification, if the window is closed.
-pub(crate) fn announce(session: &Arc<Session>, id: String) {
-    let follower = Arc::downgrade(session);
-    session.on_window(move |window| {
-        if !show::is_hidden(window) {
-            return;
+/// Keeps the notifications about it right, or shows one if the window is closed.
+pub(crate) fn tell(session: &Arc<Session>, window: &MainWindow, found: &Found) {
+    let is_displayed = |tag: &str| session.board.is_displayed(tag);
+    let (changes, next) =
+        lock(&session.outgoing.notices).update(Instant::now(), show::is_hidden(window), found, is_displayed);
+    for change in changes {
+        match change {
+            Change::Show { tag, line, is_quiet } => tell_line(session, window, &tag, line, is_quiet),
+            Change::Remove { tag } => session.board.remove(&tag),
         }
-        thread::spawn(move || {
-            let mut said = None;
-            let mut waited = Duration::ZERO;
-            while waited < FOLLOWED {
-                let step = if waited < SOON { Duration::from_millis(100) } else { Duration::from_secs(1) };
-                thread::sleep(step);
-                waited += step;
-                let Some(session) = follower.upgrade() else { return };
-                let Some(exchange) = session.app().ok().and_then(|app| app.exchange(&id)) else { return };
-                if !is_news(said.as_ref(), &exchange.delivery, waited) {
-                    continue;
-                }
-                let is_over = !matches!(exchange.delivery, Delivery::Sending { .. } | Delivery::Waiting { .. });
-                tell_delivery(&session, &exchange, said.is_some());
-                if is_over {
-                    return;
-                }
-                said = Some(exchange.delivery);
-            }
-        });
-    });
-}
-
-/// Whether it is worth a notification: the first one can wait a little, to give the good news at once.
-fn is_news(said: Option<&Delivery>, now: &Delivery, waited: Duration) -> bool {
-    match (said, now) {
-        // They have their own notification.
-        (_, Delivery::Missed { .. } | Delivery::Refused { .. } | Delivery::Cancelled) => false,
-        (None, Delivery::Sending { .. }) => waited >= SOON,
-        (None, _) => true,
-        (Some(said), now) => std::mem::discriminant(said) != std::mem::discriminant(now),
+    }
+    if let Some(next) = next {
+        session.show_sendings_after(next);
     }
 }
 
-fn subject(texts: &Texts<'_>, exchange: &Exchange) -> String {
-    match &exchange.kind {
-        ExchangeKind::File { name, .. } => name.clone(),
-        ExchangeKind::Text { .. } | ExchangeKind::Image => texts.invoke_your_copy().into(),
-    }
-}
-
-/// The next ones replace the first one, without showing up again.
-fn tell_delivery(session: &Arc<Session>, exchange: &Exchange, is_quiet: bool) {
-    let (session, exchange) = (Arc::clone(session), exchange.clone());
-    session.clone().on_window(move |window| {
-        let texts = window.global::<Texts>();
-        let toast = Toast {
-            title: subject(&texts, &exchange),
-            text: texts.invoke_delivery(delivery(&texts, &exchange.delivery)).into(),
-            is_quiet,
-            ..Toast::default()
-        };
-        session.board.show((Group::Own, &exchange.id, ""), &toast, |_| {});
-    });
-}
-
-/// Something will not arrive. Without an exchange, it was an answer to a notification.
-pub(crate) fn tell_not_delivered(session: &Arc<Session>, exchange: Option<Exchange>) {
-    let Some(exchange) = exchange else {
-        crate::notify::tell(session, |texts| (texts.invoke_reply_failed(), None));
-        return;
+fn tell_line(session: &Arc<Session>, window: &MainWindow, tag: &str, line: Line, is_quiet: bool) {
+    let texts = window.global::<Texts>();
+    let shown = delivery(&texts, &line.delivery);
+    let toast = Toast {
+        title: match line.subject {
+            Subject::Copy => texts.invoke_your_copy().into(),
+            Subject::File(name) => name,
+            Subject::Files(count) => texts.invoke_files(i32::try_from(count).unwrap_or(i32::MAX)).into(),
+        },
+        buttons: shown.can_resend.then(|| Button::new(texts.invoke_resend(), RESEND)).into_iter().collect(),
+        text: texts.invoke_delivery(shown).into(),
+        is_quiet,
+        ..Toast::default()
     };
-    let session = Arc::clone(session);
-    session.clone().on_window(move |window| {
-        let texts = window.global::<Texts>();
-        let shown = delivery(&texts, &exchange.delivery);
-        let toast = Toast {
-            title: subject(&texts, &exchange),
-            buttons: shown.can_resend.then(|| Button::new(texts.invoke_resend(), RESEND)).into_iter().collect(),
-            text: texts.invoke_delivery(shown).into(),
-            ..Toast::default()
-        };
-        let (weak, id) = (Arc::downgrade(&session), exchange.id.clone());
-        session.board.show((Group::Own, &exchange.id, ""), &toast, move |pressed| {
-            if let Some(session) = weak.upgrade().filter(|_| pressed.argument == RESEND) {
-                session.resend(vec![id.clone()]);
-            }
-        });
+    let (weak, ids) = (Arc::downgrade(session), line.ids);
+    session.board.show((Group::Own, tag, ""), &toast, move |pressed| {
+        if let Some(session) = weak.upgrade().filter(|_| pressed.argument == RESEND) {
+            session.resend(ids.clone());
+        }
     });
 }
 
@@ -239,20 +185,5 @@ mod tests {
         assert_eq!(write(&["A"]), "A");
         assert_eq!(write(&["A", ""]), "A et ?");
         assert_eq!(write(&["A", "B", "C"]), "A, B et C");
-    }
-
-    #[test]
-    fn a_notification_tells_each_state_once() {
-        let devices = || vec!["Phone".to_owned()];
-        let (sending, waiting) =
-            (Delivery::Sending { devices: devices() }, Delivery::Waiting { devices: devices(), is_stored: false });
-        let missed = Delivery::Missed { devices: devices(), can_resend: true };
-        assert!(!is_news(None, &sending, Duration::ZERO), "it may arrive at once");
-        assert!(is_news(None, &sending, SOON));
-        assert!(is_news(None, &Delivery::Arrived, Duration::ZERO));
-        assert!(is_news(None, &waiting, Duration::ZERO));
-        assert!(!is_news(Some(&waiting), &waiting, SOON));
-        assert!(is_news(Some(&waiting), &Delivery::Arrived, SOON));
-        assert!(!is_news(None, &missed, SOON), "it has its own");
     }
 }

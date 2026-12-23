@@ -18,6 +18,7 @@ mod links;
 mod moves;
 mod names;
 mod network;
+mod notices;
 mod notify;
 mod outgoing;
 mod passages;
@@ -132,8 +133,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     drop(follower);
     clipboard::erase_one_time();
     toast::clean();
-    session.stop_preparing();
     received::clean(&session.directory);
+    session.stop_preparing();
     Ok(())
 }
 

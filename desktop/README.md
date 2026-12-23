@@ -21,6 +21,7 @@ cargo test -p navette-desktop
 | `src/show.rs`, `src/sent.rs`, `src/moves.rs` | Give the state of the core to the window |
 | `src/incoming.rs`, `src/received.rs`, `src/links.rs`, `src/codes.rs` | What arrives, and what a notification offers |
 | `src/outgoing.rs`, `src/preparing.rs`, `src/folder.rs` | What the person sends |
+| `src/sendings.rs`, `src/notices.rs` | How far it went, in the window and in the notifications |
 | `src/integration.rs` | The place of Navette in Windows, and the choices of the person |
 
 ## Rules
