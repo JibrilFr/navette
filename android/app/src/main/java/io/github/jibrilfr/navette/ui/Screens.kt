@@ -23,5 +23,6 @@ internal fun parent(screen: String) =
     when (screen) {
         Screens.PHONE -> Screens.SETTINGS
         Screens.APPS -> Screens.PHONE
+        Screens.CREATE, Screens.CREATE_LOCAL -> Screens.WAY
         else -> Screens.HOME
     }
