@@ -57,7 +57,7 @@ mod tests {
 
     #[test]
     fn only_a_web_address_can_be_opened() {
-        for url in ["https://example.org/a?b=c#d", " HTTP://EXAMPLE.org ", "https://exemple.fr/été"] {
+        for url in ["https://example.org/a?b=c#d", " HTTP://EXAMPLE.org ", "https://example.fr/été"] {
             assert!(address(url).is_some(), "{url}");
         }
         for url in [

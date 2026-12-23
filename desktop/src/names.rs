@@ -48,7 +48,7 @@ mod tests {
     fn an_accent_is_never_alone() {
         let (start, end) = split("une photo de l’e\u{301}te\u{301}.jpeg");
         assert_eq!((start, end), ("une photo de l’", "e\u{301}te\u{301}.jpeg"));
-        let (start, end) = split("une photo de cafe\u{301}abcd.jpeg");
-        assert_eq!((start, end), ("une photo de caf", "e\u{301}abcd.jpeg"));
+        let (start, end) = split("une photo de the\u{301}abcd.jpeg");
+        assert_eq!((start, end), ("une photo de th", "e\u{301}abcd.jpeg"));
     }
 }

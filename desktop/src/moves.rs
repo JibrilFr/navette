@@ -127,7 +127,7 @@ mod tests {
     }
 
     fn ids(transfers: &[Transfer]) -> String {
-        transfers.iter().map(|transfer| transfer.id.as_str()).collect()
+        transfers.iter().map(|transfer| transfer.id.as_str()).collect::<Vec<_>>().join(", ")
     }
 
     const NEVER: fn(&Transfer) -> bool = |_| false;
@@ -137,11 +137,11 @@ mod tests {
         let (start, mut moves) = (Instant::now(), Moves::default());
         moves.update(start, vec![moving("a", 40), moving("b", 10)], NEVER);
         let (shown, next) = moves.update(start + Duration::from_secs(1), vec![moving("b", 20)], NEVER);
-        assert_eq!((ids(&shown).as_str(), next), ("ab", Some(PATIENCE)));
+        assert_eq!((ids(&shown).as_str(), next), ("a, b", Some(PATIENCE)));
         assert_eq!(shown.first().map(|transfer| (transfer.done, transfer.speed)), Some((40, 0)));
         // It comes back further on.
         let (shown, next) = moves.update(start + Duration::from_secs(5), vec![moving("b", 30), moving("a", 60)], NEVER);
-        assert_eq!((ids(&shown).as_str(), next), ("ab", None));
+        assert_eq!((ids(&shown).as_str(), next), ("a, b", None));
         assert_eq!(shown.first().map(|transfer| transfer.done), Some(60));
     }
 
@@ -169,7 +169,7 @@ mod tests {
         // The core does not know it yet.
         assert_eq!(ids(&moves.update(start, vec![moving("a", 41), moving("b", 41)], NEVER).0), "b");
         assert_eq!(ids(&moves.update(start, vec![moving("b", 42)], NEVER).0), "b");
-        assert_eq!(ids(&moves.update(start, vec![moving("a", 1), moving("b", 42)], NEVER).0), "ba", "sent again");
+        assert_eq!(ids(&moves.update(start, vec![moving("a", 1), moving("b", 42)], NEVER).0), "b, a", "sent again");
     }
 
     #[test]

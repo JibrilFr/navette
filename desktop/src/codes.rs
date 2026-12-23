@@ -285,7 +285,7 @@ mod tests {
             ("Info", "Répondez STOP au 36111. Code de la route : révisez"),
             ("Agenda", "Revue du code le 23/12/2026 à 14:30"),
             ("Agenda", "Code review 2026-12-23"),
-            ("Agenda", "Projet code en 2026"),
+            ("Agenda", "Réunion code en 2026"),
             ("Paul", "On se voit en 2026 ?"),
             ("Paul", "J’ai fait 12500 pas"),
             ("Erreur", "Code d’erreur 40412"),
