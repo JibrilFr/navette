@@ -222,6 +222,7 @@ impl State {
             Operation::Add(_)
             | Operation::Remove(_)
             | Operation::Rename(..)
+            | Operation::Merge
             | Operation::Move(_)
             | Operation::Genesis(_)
             | Operation::Reset(_) => {}
@@ -272,13 +273,12 @@ pub(crate) fn compute(nodes: &[Node]) -> State {
     }
 
     let mut records = records(&considered, &standing);
-    let is_removed = |device: DeviceId| standing.iter().any(|node| removed_device(node) == Some(device));
     for (device, label) in &labels.devices {
         let Some(record) = records.remove(device) else { continue };
         match label {
             Label::In => drop(state.active.insert(*device, ActiveDevice { record })),
             Label::Undecided => drop(state.paused.insert(*device, record)),
-            Label::Out if is_removed(*device) => drop(state.removed.insert(*device)),
+            Label::Out if labels.removed.contains(device) => drop(state.removed.insert(*device)),
             Label::Out => drop(state.unrelated.insert(*device, record)),
         }
     }
@@ -356,7 +356,7 @@ fn is_group_secret_stale(state: &State, considered: &[&Node]) -> bool {
         return false;
     };
     // Whoever made the secret knows it, even if it did not say so. Only the author of the genesis entry knows that of
-    // the genesis entry.
+    // the genesis entry. A device added later may have received it while pairing, but nothing proves it.
     let mut knowers: BTreeSet<Author> = BTreeSet::from([node.entry.author()]);
     if let Some(secret) = node.entry.operation().sealed_group_secret() {
         knowers.extend(secret.devices.iter().map(|(device, _)| Author::Device(*device)));
@@ -364,14 +364,6 @@ fn is_group_secret_stale(state: &State, considered: &[&Node]) -> bool {
             knowers.remove(&Author::Recovery);
         } else {
             knowers.insert(Author::Recovery);
-        }
-    }
-    // A device that knows it gives it to those it adds; the others have nothing to give.
-    for added in considered.iter().filter(|added| node.precedes(added)) {
-        if let Operation::Add(record) = added.entry.operation()
-            && knowers.contains(&added.entry.author())
-        {
-            knowers.insert(Author::Device(record.device_id()));
         }
     }
     let must_know = state.active.keys().map(|device| Author::Device(*device));

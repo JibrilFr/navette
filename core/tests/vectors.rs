@@ -70,10 +70,10 @@ fn network() -> ([DeviceKeys; 3], Book, GroupSecrets) {
     let first = record(&keys[0], DeviceKind::Laptop, "Laptop");
     let (mut book, mut secrets) = Book::create(&mut rng, &keys[0], first, Some(&words(1)), 1_000).unwrap();
     let author = Signer::Device(&keys[0]);
-    book.renew_group_secret(&mut rng, &mut secrets, author, 1_001).unwrap();
     let phone = record(&keys[1], DeviceKind::Phone, "Téléphone");
     book.append(author, Operation::Add(phone), 1_002).unwrap();
     book.append(author, Operation::Add(record(&keys[2], DeviceKind::Desktop, "Desktop")), 1_003).unwrap();
+    book.renew_group_secret(&mut rng, &mut secrets, author, 1_004).unwrap();
     (keys, book, secrets)
 }
 
@@ -110,7 +110,7 @@ fn book_vectors() -> Value {
     let (mut removed, mut elsewhere) = (book.clone(), book.clone());
     let stranger = DeviceKeys::from_secrets(&[0x77; 32], Zeroizing::new([0x78; 32]), Zeroizing::new([0x79; 32]));
     let record = stranger.record(DeviceKind::Tablet, "Stranger").unwrap();
-    elsewhere.append(desktop, Operation::Add(record), 2_000).unwrap();
+    elsewhere.append(desktop, Operation::Add(record.clone()), 2_000).unwrap();
     elsewhere.append(Signer::Device(&stranger), remove(0), 2_001).unwrap();
     removed.append(phone, remove(2), 2_002).unwrap();
     copy(&elsewhere, &mut removed);
@@ -123,6 +123,15 @@ fn book_vectors() -> Value {
     let mut settled = conflict.clone();
     settled.append(phone, remove(2), 2_001).unwrap();
 
+    // The laptop had also added the stranger. Once the conflict is settled, it is sold: the stranger stays.
+    let mut sold = book.clone();
+    sold.append(laptop, Operation::Add(record), 2_000).unwrap();
+    sold.append(laptop, remove(2), 2_000).unwrap();
+    copy(&conflict, &mut sold);
+    for device in [2, 0] {
+        sold.append(phone, remove(device), 2_001).unwrap();
+    }
+
     // The person replaces the words and keeps two devices, then names one of them.
     let mut reset = conflict.clone();
     let mut rng = Counter(0x40);
@@ -134,7 +143,8 @@ fn book_vectors() -> Value {
         .cloned()
         .chain(reset.state().active().map(|device| (**device).clone()))
         .collect();
-    let restart = Restart { devices: &devices, new_recovery: Some(&words(2)), relay: Some(relay) };
+    let restart =
+        Restart { device: keys[1].device_id(), devices: &devices, new_recovery: Some(&words(2)), relay: Some(relay) };
     reset.reset(&mut rng, &mut secrets, &words(1), restart, 3_000).unwrap();
     reset.append(phone, Operation::Rename(keys[1].device_id(), "Phone".to_owned()), 3_001).unwrap();
 
@@ -163,7 +173,8 @@ fn book_vectors() -> Value {
             "2 a removal cancels what happens in parallel": expected(&removed),
             "3 devices that remove each other are paused": expected(&conflict),
             "4 a third device settles it": expected(&settled),
-            "5 the words are replaced": expected(&reset),
+            "5 a device is sold after a conflict": expected(&sold),
+            "6 the words are replaced": expected(&reset),
         },
     })
 }

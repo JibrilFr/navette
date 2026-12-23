@@ -408,6 +408,12 @@ fn ancestors(node: &Node, by_id: &HashMap<EntryId, &Node>, found: &mut BTreeSet<
 /// The labels again, written directly from the specification without any optimisation, and applying the rules in the
 /// opposite order.
 fn reference_labels(nodes: &[&Node]) -> Vec<Label> {
+    reference_labels_with(nodes, &mut HashMap::new())
+}
+
+/// `known` keeps the labels among the ancestors of each removal.
+#[expect(clippy::too_many_lines, reason = "it follows the specification line by line")]
+fn reference_labels_with(nodes: &[&Node], known: &mut HashMap<EntryId, Vec<(EntryId, Label)>>) -> Vec<Label> {
     let by_id: HashMap<EntryId, &Node> = nodes.iter().map(|node| (node.entry.id(), *node)).collect();
     let before: Vec<BTreeSet<usize>> = nodes
         .iter()
@@ -436,15 +442,7 @@ fn reference_labels(nodes: &[&Node]) -> Vec<Label> {
         .clone()
         .map(|entry| {
             let device = author(entry).filter(|_| entry != 0)?;
-            let additions = before[entry].iter().copied().filter(|&addition| lists(addition, device));
-            Some(
-                additions
-                    .filter(|&addition| {
-                        author(addition).is_none()
-                            || !before[addition].iter().any(|&removal| target(removal) == Some(device))
-                    })
-                    .collect(),
-            )
+            Some(before[entry].iter().copied().filter(|&addition| lists(addition, device)).collect())
         })
         .collect();
     let is_attacker = |removal: usize| {
@@ -459,12 +457,26 @@ fn reference_labels(nodes: &[&Node]) -> Vec<Label> {
                     author(addition).is_none() && lists(addition, device) && before[addition].contains(&removal)
                 }))
     };
+    // What each removal knew of the entries of its target.
+    let mut stood: Vec<BTreeSet<usize>> = Vec::new();
+    for removal in all.clone() {
+        let id = nodes[removal].entry.id();
+        if target(removal).is_some() && !known.contains_key(&id) {
+            let past: Vec<&Node> = before[removal].iter().map(|&entry| nodes[entry]).collect();
+            let labels = reference_labels_with(&past, known);
+            known.insert(id, past.iter().map(|node| node.entry.id()).zip(labels).collect());
+        }
+        let labels = known.get(&id).into_iter().flatten().filter(|(_, label)| *label == Label::In);
+        let ids: BTreeSet<EntryId> = labels.map(|(entry, _)| *entry).collect();
+        stood.push(all.clone().filter(|&entry| ids.contains(&nodes[entry].entry.id())).collect());
+    }
     let attacks = |removal: usize, entry: usize| {
         if entry == 0 || entry == removal || !is_attacker(removal) || target(removal) != author(entry) {
             return false;
         }
         challenges(removal, entry)
             || (before[removal].contains(&entry)
+                && !stood[removal].contains(&entry)
                 && before[removal]
                     .iter()
                     .any(|&other| is_attacker(other) && target(other) == author(entry) && challenges(other, entry)))
@@ -474,9 +486,32 @@ fn reference_labels(nodes: &[&Node]) -> Vec<Label> {
         let mut next = labels.clone();
         for entry in all.clone().rev() {
             let attackers: Vec<usize> = all.clone().filter(|&removal| attacks(removal, entry)).collect();
+            // The label of the membership that an addition gives.
+            let given = |addition: usize| {
+                let device = author(entry).unwrap();
+                let returned = |removal: usize| {
+                    before[addition]
+                        .iter()
+                        .any(|&back| author(back).is_none() && lists(back, device) && before[back].contains(&removal))
+                };
+                let mut cancels = before[addition].iter().copied().filter(|&removal| {
+                    author(addition).is_some()
+                        && is_attacker(removal)
+                        && target(removal) == Some(device)
+                        && !returned(removal)
+                });
+                let cancels: Vec<Label> = cancels.by_ref().map(|removal| labels[removal]).collect();
+                if labels[addition] == Label::Out || cancels.contains(&Label::In) {
+                    Label::Out
+                } else if labels[addition] == Label::In && cancels.iter().all(|&label| label == Label::Out) {
+                    Label::In
+                } else {
+                    Label::Undecided
+                }
+            };
             let origins = &origins[entry];
-            let stranger = origins.as_ref().is_some_and(|all| all.iter().all(|&origin| labels[origin] == Label::Out));
-            let member = origins.as_ref().is_none_or(|all| all.iter().any(|&origin| labels[origin] == Label::In));
+            let stranger = origins.as_ref().is_some_and(|all| all.iter().all(|&origin| given(origin) == Label::Out));
+            let member = origins.as_ref().is_none_or(|all| all.iter().any(|&origin| given(origin) == Label::In));
             if stranger || attackers.iter().any(|&removal| labels[removal] == Label::In) {
                 next[entry] = Label::Out;
             } else if member && attackers.iter().all(|&removal| labels[removal] == Label::Out) {
@@ -571,4 +606,49 @@ proptest! {
             prop_assert!(state.active_device(conflict.target).is_none());
         }
     }
+}
+
+/// When nothing is contested, removing or adding a device does just that, on many random graphs.
+#[test]
+fn a_removal_or_an_addition_does_what_it_says() {
+    let active = |state: &State| (0..5).filter(|&number| is_active(state, number)).collect::<Vec<_>>();
+    let mut checked = 0;
+    for seed in 1..=40_000_u64 {
+        let mut random = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut below = |limit: usize| {
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            usize::try_from(random >> 40).unwrap() % limit
+        };
+        let mut world = World::new(&[M, T]);
+        for _ in 0..2 + below(9) {
+            let author = (below(12) > 0).then(|| below(5));
+            let parents = if below(3) == 0 { world.heads() } else { vec![below(world.len()), below(world.len())] };
+            if author.is_none_or(|author| world.knows(&parents, author)) {
+                let act = if below(10) < 6 { Act::Remove(below(5)) } else { Act::Add(below(5)) };
+                world.put(&parents, author, act);
+            }
+        }
+        let state = world.state();
+        if state.conflicts().len() > 0 || state.paused().len() > 0 {
+            continue;
+        }
+        let now = active(&state);
+        for (&author, target) in now.iter().flat_map(|author| (0..5).map(move |target| (author, target))) {
+            let mut next = world.clone();
+            if now.contains(&target) && target != author {
+                next.append(Some(author), Act::Remove(target));
+                let expected: Vec<usize> = now.iter().copied().filter(|&number| number != target).collect();
+                assert_eq!(active(&next.state()), expected, "{author} removes {target}: {}", world.describe());
+            } else if state.unrelated().any(|device| device.device_id() == id(target)) {
+                next.append(Some(author), Act::Add(target));
+                assert!(is_active(&next.state(), target), "{author} adds {target}: {}", world.describe());
+            } else {
+                continue;
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 10_000, "only {checked} checks");
 }
