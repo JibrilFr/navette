@@ -206,8 +206,9 @@ pub async fn synchronise<H: Host>(
     this.follow_relay();
     loop {
         this.flush();
-        this.tell_transfers();
-        match this.next(&mut commands).await {
+        let clock = this.host.clock();
+        this.tell_transfers(clock);
+        match this.next(&mut commands, clock).await {
             Happened::Command(Some(Command::Run(run))) => {
                 let clock = this.host.clock();
                 run(&mut this.engine, clock);
@@ -259,8 +260,7 @@ pub async fn synchronise<H: Host>(
 }
 
 impl<H: Host> Synchronisation<H> {
-    async fn next(&mut self, commands: &mut mpsc::UnboundedReceiver<Command>) -> Happened {
-        let clock = self.host.clock();
+    async fn next(&mut self, commands: &mut mpsc::UnboundedReceiver<Command>, clock: Clock) -> Happened {
         let longest = match (self.told_at, self.leave_at) {
             (Some(_), _) if !self.is_still => 200,
             (Some(_), _) | (None, Some(_)) => 1_000,
@@ -329,11 +329,11 @@ impl<H: Host> Synchronisation<H> {
         self.feed_links();
     }
 
-    fn tell_transfers(&mut self) {
+    fn tell_transfers(&mut self, clock: Clock) {
         if self.told_at.is_some_and(|time| time.elapsed() < TELL_EVERY) {
             return;
         }
-        let transfers = self.engine.transfers(self.host.clock());
+        let transfers = self.engine.transfers(clock);
         self.is_still = transfers == self.told;
         if self.is_still && self.told_at.is_none_or(|time| time.elapsed() < TELL_STILL_EVERY) {
             return;

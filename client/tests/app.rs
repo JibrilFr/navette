@@ -279,12 +279,12 @@ fn three_apps_live_without_a_relay() {
     let turns = |device: &Phone| device.screen.turns.load(Ordering::Relaxed);
     // The names are announced a few times first.
     std::thread::sleep(Duration::from_secs(4));
-    let before = [&laptop, &phone, &tablet].map(turns);
-    std::thread::sleep(Duration::from_secs(2));
-    for (device, before) in [&laptop, &phone, &tablet].into_iter().zip(before) {
-        let turns = turns(device) - before;
-        assert!(turns < 30, "{turns} turns while idle");
-    }
+    wait_for(Duration::from_secs(20), "nothing to do", || {
+        let before = [&laptop, &phone, &tablet].map(turns);
+        std::thread::sleep(Duration::from_secs(2));
+        let after = [&laptop, &phone, &tablet].map(turns);
+        after.iter().zip(before).all(|(after, before)| after - before < 20).then_some(())
+    });
 
     laptop.app().copied(text("from the laptop"), false).unwrap();
     assert_eq!(phone.wait_copy("from the laptop").device, "My laptop");
