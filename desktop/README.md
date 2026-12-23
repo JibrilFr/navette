@@ -26,7 +26,7 @@ cargo test -p navette-desktop
 ## Rules
 
 - **Texts** are only in `ui/`, with `@tr()`. They are translated in `lang/<language>/LC_MESSAGES/navette-desktop.po`, and a test fails when one is missing.
-- **The shuttle only moves when something really goes from one device to another.** Nothing moves in a loop, and nothing is only said by a movement: when animations are off in Windows, every change is made at once.
+- **The shuttle only moves when something really goes from one device to another.** Only the stars turn, while Navette is connecting. Nothing is only said by a movement: when animations are off in Windows, every change is made at once.
 - **Nothing is opened by itself**: a link, a file or a photo waits for a click.
 - No `unsafe` here: what Windows offers is used through crates that have a safe interface.
 
