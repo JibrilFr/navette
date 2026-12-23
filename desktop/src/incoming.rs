@@ -5,8 +5,9 @@ use crate::passages::Passages;
 use crate::session::{Session, lock};
 use crate::ui::Problem;
 use crate::{downloads, integration, notify, show};
-use navette_client::app::{ExchangeContent, ExchangeKind, IncomingFile, ReceivedCopy};
-use std::path::PathBuf;
+use navette_client::app::{App, ExchangeContent, ExchangeKind, IncomingFile, ReceivedCopy};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -39,8 +40,8 @@ impl Session {
         lock(&self.outgoing.moves).stop(&file.id);
         let saved =
             downloads::folder().and_then(|folder| downloads::save(&file.path, &folder, &file.name, &file.id).ok());
-        let name = file.name.clone();
         let Some(path) = saved else {
+            let name = file.name.clone();
             // It stays in the core, and is given again at the next start.
             notify::tell(self, move |texts| (texts.invoke_file_not_saved(), Some(name)));
             return;
@@ -49,7 +50,7 @@ impl Session {
             // If this fails, the file is given again: it is better there twice than lost.
             let _ = app.file_saved(&file.id, &path.to_string_lossy());
         }
-        notify::file(self, file.device.clone(), name, path);
+        self.tell_file(&file.device, path);
     }
 
     /// Sends what is copied, as long as Navette runs.
@@ -110,6 +111,22 @@ impl Session {
             clipboard::place(&app.exchange_content(&id)?, privacy).map_err(|_| Problem::Unexpected)?;
             Ok(app.clipboard_changed()?)
         });
+    }
+
+    /// Puts a picture on the clipboard. It was received: the other devices do not need it.
+    pub(crate) fn place_picture(&self, path: &Path) -> Option<()> {
+        let bytes = fs::read(path).ok()?;
+        clipboard::place(&ExchangeContent::Image { mime_type: String::new(), bytes }, Privacy::None).ok()?;
+        let _ = self.app().map(App::clipboard_changed);
+        Some(())
+    }
+
+    /// Copies a code that a notification contains: it stays on this computer, and not for long.
+    pub(crate) fn copy_code(&self, code: String) {
+        if place_for_a_while(&ExchangeContent::Text(code), Privacy::OneTime).is_ok() {
+            // Without a network, there is nothing to tell.
+            let _ = self.app().map(App::clipboard_changed);
+        }
     }
 
     /// Copies a secret of Navette itself: it stays on this computer.

@@ -1,12 +1,12 @@
-//! What a phone asks this computer: to pause during a call, and to show its notifications.
+//! What a phone asks this computer: to pause during a call, to show its notifications, and to open a link.
 //!
 //! The person chooses on the phone what it sends. Everything here comes from outside, and is only ever shown as text.
 
 use crate::calls::Calls;
-use crate::notify;
 use crate::session::Session;
 use crate::toast::{Button, Group, Pressed, Toast};
 use crate::ui::{Model, Texts};
+use crate::{codes, links, notify};
 use navette_client::app::ReceivedMessage;
 use navette_core::message::{Message, Notification, Ringing};
 use slint::ComponentHandle as _;
@@ -17,6 +17,7 @@ use std::time::Duration;
 /// The names of what the person can do on a notification.
 const SEND: &str = "send";
 const MUTE: &str = "mute";
+const COPY: &str = "copy";
 /// A phone stops by itself before.
 const LONGEST_RINGING: Duration = Duration::from_secs(75);
 
@@ -33,12 +34,9 @@ pub(crate) fn receive(session: &Arc<Session>, calls: &Calls, received: ReceivedM
         }
         Message::ReplyFailed { .. } => notify::tell(session, |texts| (texts.invoke_reply_failed(), None)),
         Message::Ringing(ringing) => show_ringing(session, device_id, ringing),
+        Message::Link { url } => links::show(session, device, url),
         // Computers do not do that.
-        Message::Ring { .. }
-        | Message::Reply { .. }
-        | Message::MuteApp { .. }
-        | Message::Link { .. }
-        | Message::AskPhoto => {}
+        Message::Ring { .. } | Message::Reply { .. } | Message::MuteApp { .. } | Message::AskPhoto => {}
     }
 }
 
@@ -101,11 +99,13 @@ fn show(session: &Arc<Session>, device_id: String, device: String, notification:
 
 fn toast(texts: &Texts<'_>, device: &str, notification: &Notification) -> Toast {
     let app = notification.app_name.as_str();
+    let code = codes::find(&notification.title, &notification.text);
     Toast {
         title: notification.title.clone(),
         text: notification.text.clone(),
         origin: texts.invoke_app_on(app.into(), device.into()).into(),
         reply: notification.can_reply.then(|| (texts.invoke_reply().into(), Button::new(texts.invoke_send(), SEND))),
+        buttons: code.map(|code| Button::new(texts.invoke_copy_code(code.into()), COPY)).into_iter().collect(),
         menu: vec![Button::new(texts.invoke_mute_app(app.into()), MUTE)],
         ..Toast::default()
     }
@@ -116,6 +116,12 @@ fn answer(session: &Arc<Session>, phone: &str, notification: &Notification, pres
     let message = match pressed.argument.as_str() {
         SEND if !pressed.reply.is_empty() => Message::Reply { key: notification.key.clone(), text: pressed.reply },
         MUTE => Message::MuteApp { app: notification.app.clone() },
+        COPY => {
+            if let Some(code) = codes::find(&notification.title, &notification.text) {
+                session.copy_code(code);
+            }
+            return;
+        }
         _ => return,
     };
     let (session, phone) = (Arc::clone(session), phone.to_owned());

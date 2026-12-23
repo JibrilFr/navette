@@ -39,7 +39,15 @@ export global Texts {
     }
 
     public pure function file-from(device: string) -> string { return @tr("File from {}", device); }
+    public pure function files-from(count: int, device: string) -> string {
+        return @tr("{n} file from {0}" | "{n} files from {0}" % count, device);
+    }
+    public pure function reveal() -> string { return @tr("Show in the folder"); }
+    public pure function copy() -> string { return @tr("Copy"); }
     public pure function copy-from(device: string) -> string { return @tr("Copied from {}", device); }
+    public pure function link-from(device: string) -> string { return @tr("Link from {}", device); }
+    public pure function open() -> string { return @tr("Open"); }
+    public pure function copy-code(code: string) -> string { return @tr("Copy {}", code); }
     public pure function file-not-saved() -> string { return @tr("A file could not be saved"); }
     public pure function stays-open() -> string { return @tr("Navette stays near the clock"); }
     public pure function how-to-quit() -> string { return @tr("Click on its icon to open it again. To quit, right click on it."); }

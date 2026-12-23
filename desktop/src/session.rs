@@ -1,12 +1,13 @@
 //! Runs the core, and connects it to Windows and to the window.
 
+use crate::arrivals::Arrivals;
 use crate::calls::Calls;
 use crate::instance::Order;
 use crate::outgoing::Outgoing;
 use crate::secrets::DpapiStore;
 use crate::toast::{self, Board};
 use crate::ui::{MainWindow, Model, Problem, Screen};
-use crate::{clipboard, passages, phone, show};
+use crate::{clipboard, passages, phone, received, show};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{App, Config, Exchange, IncomingFile, Platform, ReceivedCopy, ReceivedMessage, State};
 use navette_client::engine::Clock;
@@ -68,6 +69,8 @@ impl Platform for Desktop {
 /// Everything that runs behind the window.
 pub(crate) struct Session {
     app: OnceLock<App>,
+    /// Where Navette keeps its data.
+    pub(crate) directory: PathBuf,
     pub(crate) secrets: Arc<DpapiStore>,
     window: Weak<MainWindow>,
     /// What the window shows, to change only what changed.
@@ -76,6 +79,7 @@ pub(crate) struct Session {
     early: Mutex<Option<Vec<Order>>>,
     pub(crate) outgoing: Outgoing,
     pub(crate) board: Board,
+    pub(crate) arrivals: Mutex<Arrivals>,
     calls: Calls,
 }
 
@@ -98,12 +102,14 @@ impl Session {
     pub(crate) fn new(directory: &Path, window: &MainWindow) -> std::io::Result<Arc<Self>> {
         Ok(Arc::new(Self {
             app: OnceLock::new(),
+            directory: directory.to_owned(),
             secrets: Arc::new(DpapiStore::new(directory.join("secrets"))?),
             window: window.as_weak(),
             shown: Mutex::default(),
             early: Mutex::new(Some(Vec::new())),
             outgoing: Outgoing::default(),
             board: Board::default(),
+            arrivals: Mutex::default(),
             calls: Calls::default(),
         }))
     }
@@ -115,6 +121,7 @@ impl Session {
             // If Navette crashed, it could not do it in time.
             clipboard::erase_one_time();
             toast::clean();
+            received::clean(&this.directory);
             let (events, receiver) = channel();
             let (messages, waiting) = channel();
             let secrets: Arc<dyn SecretStore> = this.secrets.clone();

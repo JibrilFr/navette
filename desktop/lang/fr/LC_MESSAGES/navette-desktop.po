@@ -1137,6 +1137,32 @@ msgctxt "Texts"
 msgid "{0} of {1} · {2}/s"
 msgstr "{0} sur {1} · {2}/s"
 
+msgctxt "Texts"
+msgid "Link from {}"
+msgstr "Lien de {}"
+
+msgctxt "Texts"
+msgid "Open"
+msgstr "Ouvrir"
+
+msgctxt "Texts"
+msgid "Copy {}"
+msgstr "Copier {}"
+
+msgctxt "Texts"
+msgid "{n} file from {0}"
+msgid_plural "{n} files from {0}"
+msgstr[0] "{n} fichier de {0}"
+msgstr[1] "{n} fichiers de {0}"
+
+msgctxt "Texts"
+msgid "Show in the folder"
+msgstr "Afficher dans le dossier"
+
+msgctxt "Texts"
+msgid "Copy"
+msgstr "Copier"
+
 msgctxt "Question"
 msgid "Cancel"
 msgstr "Annuler"
