@@ -215,7 +215,8 @@ fn files_of_every_size(laptop: &mut Phone, phone: &Phone) {
     let limit = usize::try_from(navette_client::engine::MAX_CONTENT_LEN).unwrap();
     let to = [laptop.id_of("My phone")];
     let prepare = |laptop: &Phone, length: usize| {
-        let (path, name) = (laptop.directory.path().join("file"), format!("{length} bytes.bin"));
+        let name = format!("{length} bytes.bin");
+        let path = laptop.directory.path().join(&name);
         std::fs::write(&path, bytes(length)).unwrap();
         OutgoingFile { path, name, mime_type: None }
     };
