@@ -73,7 +73,12 @@ fun HistoryScreen(
             stringResource(R.string.clear_history_text),
             stringResource(R.string.clear_history),
             { isClearing = false },
-            { action.run { session.ask { it.forgetExchanges(null) } } },
+            {
+                action.run {
+                    session.ask { it.forgetExchanges(null) }
+                    Clipboard.forgetImages(context)
+                }
+            },
         )
     }
 }
@@ -101,6 +106,9 @@ private suspend fun use(
             context.startActivity(view)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, R.string.cannot_open, Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            // What Android answers when the file was deleted.
+            Toast.makeText(context, R.string.failure_not_found, Toast.LENGTH_SHORT).show()
         }
     }
 }
@@ -128,11 +136,23 @@ private fun ExchangeRow(
         }
     val way =
         when {
-            !exchange.isSent -> stringResource(R.string.received_from, exchange.device)
-            exchange.device.isEmpty() -> stringResource(R.string.sent_to_all)
-            else -> stringResource(R.string.sent_to, exchange.device)
+            !exchange.isSent -> {
+                val from = exchange.device.ifEmpty { stringResource(R.string.device_without_name) }
+                stringResource(R.string.received_from, from)
+            }
+
+            exchange.device.isEmpty() -> {
+                stringResource(R.string.sent_to_all)
+            }
+
+            else -> {
+                stringResource(R.string.sent_to, exchange.device)
+            }
         }
-    Surface(onClick, Modifier.fillMaxWidth(), color = Color.Transparent) {
+    val kind = exchange.kind
+    // A file that was sent stayed where it was: there is nothing to open.
+    val isUsable = kind !is ExchangeKind.File || kind.location.isNotEmpty()
+    Surface(onClick, Modifier.fillMaxWidth(), enabled = isUsable, color = Color.Transparent) {
         Row(
             Modifier.heightIn(min = 72.dp).padding(start = 16.dp, top = 10.dp, end = 4.dp, bottom = 10.dp),
             Arrangement.spacedBy(14.dp),

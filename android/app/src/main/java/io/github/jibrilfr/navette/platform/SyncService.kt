@@ -31,7 +31,14 @@ class SyncService : Service() {
                 0
             }
         val notification = Notifications.connection(this, shown.state?.network)
-        ServiceCompat.startForeground(this, Notifications.CONNECTION_ID, notification, type)
+        try {
+            ServiceCompat.startForeground(this, Notifications.CONNECTION_ID, notification, type)
+        } catch (problem: IllegalStateException) {
+            // Android started the service again, but does not allow it now.
+            Log.w("Navette", "not in the foreground: ${problem::class.simpleName}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         isRunning = true
         if (shown.state != null && shown.state.network == null) stopSelf()
         return START_STICKY

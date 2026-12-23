@@ -49,13 +49,23 @@ import kotlinx.coroutines.withContext
 class ShareActivity : ComponentActivity() {
     private val session by lazy { (application as NavetteApp).session }
     private var choices by mutableStateOf<List<Device>>(emptyList())
+    private var isSending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState?.getBoolean(SENDING) == true) {
+            // The screen was turned meanwhile: it is sent only once, and a message tells the result.
+            finish()
+            return
+        }
         setContent { NavetteTheme(usesSystemColors(this)) { Sheet() } }
-        // Sent once, even if the screen is turned meanwhile.
-        if (savedInstanceState == null || choices.isEmpty()) lifecycleScope.launch { start() }
+        lifecycleScope.launch { start() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(SENDING, isSending)
     }
 
     private suspend fun start() {
@@ -72,18 +82,21 @@ class ShareActivity : ComponentActivity() {
             shown.state?.network == null -> end(R.string.failure_no_network)
             devices.isEmpty() -> end(R.string.failure_no_recipient)
             chosen.isNotEmpty() -> send(chosen)
-            files().isEmpty() || devices.size == 1 -> send(devices)
+            target == null && (files().isEmpty() || devices.size == 1) -> send(devices)
             else -> choices = lastFirst(devices)
         }
     }
 
     private fun send(devices: List<Device>) {
+        if (isSending) return
+        isSending = true
         choices = emptyList()
         val ids = devices.map(Device::id)
         val files = files()
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-        // It goes on even if the person leaves: only the copy of the files needs this activity.
-        lifecycleScope.launch {
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        // It goes on even if the person leaves. Android then takes back the right to open the files:
+        // all are opened first.
+        session.scope.launch(Dispatchers.Main) {
             val result =
                 try {
                     when {
@@ -106,8 +119,9 @@ class ShareActivity : ComponentActivity() {
         devices: List<String>,
     ): Int =
         withContext(Dispatchers.IO) {
+            val opened = OutgoingFiles.open(applicationContext, files)
             val areAllRead =
-                OutgoingFiles.use(applicationContext, files) { list -> session.ask { it.sendFiles(list, devices) } }
+                OutgoingFiles.use(applicationContext, opened) { list -> session.ask { it.sendFiles(list, devices) } }
             if (areAllRead) R.string.sent else R.string.file_not_read
         }
 
@@ -157,6 +171,7 @@ class ShareActivity : ComponentActivity() {
     companion object {
         private const val TARGET = "io.github.jibrilfr.navette.TARGET"
         private const val LAST = "last"
+        private const val SENDING = "sending"
 
         fun intent(
             context: Context,

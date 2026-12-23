@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import io.github.jibrilfr.navette.MainActivity
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.DeviceKind
@@ -29,7 +30,8 @@ object ShareTargets {
                         .setIcon(IconCompat.createWithResource(context, icon(it.kind)))
                         .setCategories(setOf(CATEGORY))
                         .setLongLived(true)
-                        .setIntent(Intent(context, ShareActivity::class.java).setAction(Intent.ACTION_DEFAULT))
+                        // From the home screen of the phone. The share menu opens [ShareActivity] instead.
+                        .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
                         .build()
                 }
         val kept = shortcuts.map(ShortcutInfoCompat::getId).toSet()

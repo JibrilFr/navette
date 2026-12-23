@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.jibrilfr.navette.Creation
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Device
@@ -58,13 +59,13 @@ fun NavetteRoot(
 ) {
     val shown by session.shown.collectAsStateWithLifecycle()
     LifecycleResumeEffect(session) {
-        session.checkConnection()
+        session.resume()
         onPauseOrDispose {}
     }
     Box(modifier.fillMaxSize().background(LocalPalette.current.background)) {
         val state = shown.state
         if (shown.isBroken) {
-            Page(stringResource(R.string.app_name), null) { Notice(stringResource(R.string.problem_storage)) }
+            BrokenScreen(session)
         } else if (state != null) {
             CurrentScreen(session, state, shown.history) { onBack, network ->
                 SettingsScreen(session, network, usesSystemColors, onSystemColors, onBack)
@@ -81,10 +82,19 @@ private fun CurrentScreen(
     settings: @Composable (onBack: () -> Unit, network: Network) -> Unit,
 ) {
     var screen by rememberSaveable { mutableStateOf(Screens.HOME) }
-    // The relay and its words, until the person kept them. They are never saved.
-    var words by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val creation by session.creator.state.collectAsStateWithLifecycle()
+    val toKeep = creation as? Creation.Words
+    if (toKeep != null) {
+        // The words are not shown again: only the button closes them.
+        BackHandler {}
+        WordsScreen(toKeep.relay, toKeep.words, {
+            session.creator.wordsKept()
+            screen = Screens.INVITE
+        })
+        return
+    }
     val home = { screen = Screens.HOME }
-    BackHandler(screen != Screens.HOME && words == null) {
+    BackHandler(screen != Screens.HOME) {
         if (screen == Screens.INVITE || screen == Screens.JOIN) session.closePairing()
         home()
     }
@@ -94,15 +104,8 @@ private fun CurrentScreen(
         session.closePairing()
         home()
     }
-    val toKeep = words
+    LaunchedEffect(network == null) { if (network == null && screen == Screens.SETTINGS) home() }
     when {
-        toKeep != null -> {
-            WordsScreen(toKeep.first, toKeep.second, {
-                words = null
-                screen = Screens.INVITE
-            })
-        }
-
         screen == Screens.RECOVER -> {
             RecoverScreen(session, home, home)
         }
@@ -111,25 +114,45 @@ private fun CurrentScreen(
             JoinScreen(session, pairing, endPairing, endPairing)
         }
 
-        network == null -> {
-            FirstScreens(session, screen, { screen = it }, { relay, list -> words = relay to list })
-        }
-
-        screen == Screens.SETTINGS -> {
-            settings(home, network)
-        }
-
-        screen == Screens.INVITE -> {
-            InviteScreen(session, pairing, endPairing)
-        }
-
-        screen == Screens.HISTORY -> {
-            HistoryScreen(session, history, home)
+        // The network appears a little before its words.
+        network == null || creation == Creation.Running -> {
+            FirstScreens(session, screen, creation == Creation.Running, { screen = it })
         }
 
         else -> {
-            NetworkScreens(session, network, screen, { screen = it })
+            when (screen) {
+                Screens.SETTINGS -> settings(home, network)
+                Screens.INVITE -> InviteScreen(session, pairing, endPairing)
+                Screens.HISTORY -> HistoryScreen(session, history, home)
+                else -> NetworkScreens(session, network, screen, { screen = it })
+            }
         }
+    }
+}
+
+/** The storage cannot be read. It is tried again each time the app is opened. */
+@Composable
+private fun BrokenScreen(session: Session) {
+    val action = rememberAction()
+    var isAsking by remember { mutableStateOf(false) }
+    Page(stringResource(R.string.app_name), null) {
+        Notice(stringResource(R.string.storage_broken))
+        FailureNotice(action.failure)
+        MainButton(
+            stringResource(R.string.start_again),
+            { isAsking = true },
+            isMain = false,
+            isBusy = action.isRunning,
+        )
+    }
+    if (isAsking) {
+        Confirmation(
+            stringResource(R.string.start_again_title),
+            stringResource(R.string.start_again_text),
+            stringResource(R.string.start_again),
+            { isAsking = false },
+            { action.run { session.startAgain() } },
+        )
     }
 }
 
@@ -138,11 +161,11 @@ private fun CurrentScreen(
 private fun FirstScreens(
     session: Session,
     screen: String,
+    isCreating: Boolean,
     onScreen: (String) -> Unit,
-    onCreate: (relay: String, words: String) -> Unit,
 ) {
-    if (screen == Screens.CREATE) {
-        CreateScreen(session, { onScreen(Screens.HOME) }, onCreate)
+    if (screen == Screens.CREATE || isCreating) {
+        CreateScreen(session, isCreating, { onScreen(Screens.HOME) })
     } else {
         WelcomeScreen(
             { onScreen(Screens.CREATE) },

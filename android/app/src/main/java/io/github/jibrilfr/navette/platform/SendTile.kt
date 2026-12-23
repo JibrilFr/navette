@@ -35,6 +35,9 @@ class SendTile : TileService() {
     }
 
     companion object {
-        fun refresh(context: Context) = requestListeningState(context, ComponentName(context, SendTile::class.java))
+        fun refresh(context: Context) {
+            // Refused in some work profiles.
+            runCatching { requestListeningState(context, ComponentName(context, SendTile::class.java)) }
+        }
     }
 }

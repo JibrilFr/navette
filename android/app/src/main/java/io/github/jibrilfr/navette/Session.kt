@@ -6,6 +6,7 @@ import android.net.Network
 import android.os.SystemClock
 import android.util.Log
 import io.github.jibrilfr.navette.core.AndroidPlatform
+import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.Exchange
 import io.github.jibrilfr.navette.core.ExchangeContent
 import io.github.jibrilfr.navette.core.Failure
@@ -22,6 +23,7 @@ import io.github.jibrilfr.navette.platform.ShareTargets
 import io.github.jibrilfr.navette.platform.SyncService
 import io.github.jibrilfr.navette.platform.TestRelay
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +31,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -46,12 +49,21 @@ data class Shown(
 class Session(
     private val app: Application,
 ) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val handler =
+        CoroutineExceptionHandler { _, problem ->
+            // Nothing that runs here may stop the app: it would start again, and fail again.
+            Log.e(TAG, "not done: ${problem::class.simpleName}")
+        }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + handler)
+    private val storage = KeystoreStorage(app)
     private val core = CompletableDeferred<Navette>()
     private val mutableShown = MutableStateFlow(Shown())
     private val changes = Channel<Unit>(Channel.CONFLATED)
 
+    private val copies = Channel<Incoming>(Channel.UNLIMITED)
+
     val shown: StateFlow<Shown> = mutableShown.asStateFlow()
+    val creator = Creator(this, storage)
 
     val isConnected: Boolean
         get() =
@@ -60,16 +72,15 @@ class Session(
                 ?.link == LinkState.Connected
 
     fun start() {
-        scope.launch(Dispatchers.IO) {
-            val directory = File(app.noBackupFilesDir, "navette").path
-            try {
-                core.complete(Navette.open(directory, KeystoreStorage(app), Platform(), TestRelay.certificate(app)))
-                changes.send(Unit)
-            } catch (failure: Failure) {
-                Log.e(TAG, "cannot open: ${failure::class.simpleName}")
-                mutableShown.value = Shown(isBroken = true)
+        scope.launch(Dispatchers.IO) { open() }
+        // One at a time, in the order they arrived: the last one must stay on the clipboard.
+        scope.launch {
+            for (copy in copies) {
+                if (!Clipboard.put(app, copy.content, copy.isOneTime, copy.isSensitive)) Notifications.copyFailed(app)
+                if (copy.isOneTime) scope.launch { Clipboard.eraseOneTime(app) }
             }
         }
+        scope.launch { Clipboard.eraseOneTime(app) }
         scope.launch(Dispatchers.IO) {
             val core = core.await()
             for (change in changes) refresh(core)
@@ -77,8 +88,45 @@ class Session(
         watchNetwork()
     }
 
+    /** The person looks at the app: what could not be done in the background can be done now. */
+    fun resume() {
+        val current = shown.value
+        if (current.isBroken) scope.launch(Dispatchers.IO) { open() }
+        current.state?.network?.let { SyncService.update(app, it) }
+        checkConnection()
+    }
+
+    /** Forgets everything, when the storage of this device cannot be read anymore. */
+    suspend fun startAgain() =
+        withContext(Dispatchers.IO) {
+            if (core.isCompleted) return@withContext
+            storage.eraseAll()
+            directory().deleteRecursively()
+            open()
+        }
+
     /** Asks something to the core. [Failure] says why it did not work. */
-    suspend fun <T> ask(action: (Navette) -> T): T = withContext(Dispatchers.IO) { action(core.await()) }
+    suspend fun <T> ask(action: (Navette) -> T): T =
+        withContext(Dispatchers.IO) {
+            if (shown.first { it.state != null || it.isBroken }.isBroken) throw Failure.Storage()
+            action(core.await())
+        }
+
+    private fun directory() = File(app.noBackupFilesDir, "navette")
+
+    @Synchronized
+    private fun open() {
+        if (core.isCompleted) return
+        try {
+            val opened = Navette.open(directory().path, storage, Platform(), TestRelay.certificate(app))
+            creator.restore()
+            core.complete(opened)
+            changes.trySend(Unit)
+        } catch (failure: Failure) {
+            Log.e(TAG, "cannot open: ${failure::class.simpleName}")
+            mutableShown.value = Shown(isBroken = true)
+        }
+    }
 
     /** Checks the connection: the person is looking, or the phone has another network. */
     fun checkConnection() {
@@ -97,8 +145,12 @@ class Session(
         if (network == before) return
         SyncService.update(app, network)
         SendTile.refresh(app)
-        if (network?.devices != before?.devices) ShareTargets.update(app, network?.devices.orEmpty())
+        val devices = network?.devices.orEmpty()
+        if (devices.map(::target) != before?.devices.orEmpty().map(::target)) ShareTargets.update(app, devices)
     }
+
+    /** What the share menu shows of a device. Android limits how often it changes. */
+    private fun target(device: Device) = Triple(device.id, device.name, device.kind)
 
     private fun watchNetwork() {
         val callback =
@@ -125,9 +177,7 @@ class Session(
             oneTime: Boolean,
             sensitive: Boolean,
         ) {
-            scope.launch {
-                if (!Clipboard.put(app, content, oneTime, sensitive)) Notifications.copyFailed(app)
-            }
+            copies.trySend(Incoming(content, oneTime, sensitive))
         }
 
         override fun file(file: IncomingFile) {
@@ -145,6 +195,13 @@ class Session(
 
         override fun notDelivered() = Notifications.notDelivered(app)
     }
+
+    /** A copy that waits for its turn. */
+    private class Incoming(
+        val content: ExchangeContent,
+        val isOneTime: Boolean,
+        val isSensitive: Boolean,
+    )
 
     private companion object {
         const val TAG = "Navette"

@@ -1,5 +1,6 @@
 package io.github.jibrilfr.navette.ui
 
+import android.widget.Toast
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -24,6 +25,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
+import io.github.jibrilfr.navette.R
 import java.util.concurrent.Executors
 
 /** Reads a QR code with the camera. Images are only looked at on this phone, and never kept. */
@@ -63,6 +65,8 @@ fun Scanner(
             provider.unbindAll()
             provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
             kotlinx.coroutines.awaitCancellation()
+        } catch (_: IllegalArgumentException) {
+            Toast.makeText(context, R.string.no_camera, Toast.LENGTH_LONG).show()
         } finally {
             provider.unbindAll()
         }

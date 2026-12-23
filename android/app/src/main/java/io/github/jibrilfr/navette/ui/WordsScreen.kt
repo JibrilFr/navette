@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -59,10 +56,7 @@ fun WordsScreen(
         Text(stringResource(R.string.words_relay, relay.trim()), style = MaterialTheme.typography.bodySmall)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) SaveButton(relay.trim(), words)
         CopyButton(stringResource(R.string.words_to_copy, relay.trim(), words), isSecret = true)
-        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(isKept, { isKept = it })
-            Text(stringResource(R.string.words_kept), style = MaterialTheme.typography.bodyMedium)
-        }
+        CheckRow(stringResource(R.string.words_kept), isKept, { isKept = it })
         MainButton(stringResource(R.string.next), onDone, isEnabled = isKept)
     }
 }

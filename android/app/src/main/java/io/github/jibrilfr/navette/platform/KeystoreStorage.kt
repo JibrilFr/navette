@@ -10,6 +10,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -23,7 +24,7 @@ class KeystoreStorage(
     context: Context,
 ) : ProtectedStorage {
     private val directory = File(context.noBackupFilesDir, "secrets").apply { mkdirs() }
-    private val keys = KeyStore.getInstance(PROVIDER).apply { load(null) }
+    private val keys by lazy { KeyStore.getInstance(PROVIDER).apply { load(null) } }
 
     @Synchronized
     override fun read(name: String): ByteArray? =
@@ -65,9 +66,22 @@ class KeystoreStorage(
         }
     }
 
+    /** Erases every secret, even those whose file is lost. */
+    @Synchronized
+    fun eraseAll() {
+        guard {
+            keys
+                .aliases()
+                .toList()
+                .filter { it.startsWith(PREFIX) }
+                .forEach(keys::deleteEntry)
+            directory.listFiles()?.forEach(File::delete)
+        }
+    }
+
     private fun file(name: String) = File(directory, name)
 
-    private fun alias(name: String) = "navette-$name"
+    private fun alias(name: String) = PREFIX + name
 
     private fun createKey(name: String): SecretKey {
         val purposes = KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
@@ -89,11 +103,14 @@ class KeystoreStorage(
             action()
         } catch (problem: GeneralSecurityException) {
             throw StorageProblem.Failed(problem::class.java.simpleName)
+        } catch (problem: ProviderException) {
+            throw StorageProblem.Failed(problem::class.java.simpleName)
         } catch (problem: IOException) {
             throw StorageProblem.Failed(problem::class.java.simpleName)
         }
 
     private companion object {
+        const val PREFIX = "navette-"
         const val PROVIDER = "AndroidKeyStore"
         const val ALGORITHM = "AES/GCM/NoPadding"
         const val KEY_BITS = 256

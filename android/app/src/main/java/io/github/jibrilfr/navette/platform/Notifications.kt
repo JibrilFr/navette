@@ -78,10 +78,11 @@ object Notifications {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val chooser = Intent.createChooser(view, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val id = fileId(file)
+        val from = file.device.ifEmpty { context.getString(R.string.device_without_name) }
         val intent = PendingIntent.getActivity(context, id, chooser, PendingIntent.FLAG_IMMUTABLE)
         val notification =
             builder(context, FILES)
-                .setContentTitle(context.getString(R.string.file_received, file.device))
+                .setContentTitle(context.getString(R.string.file_received, from))
                 .setContentText(file.name)
                 .setContentIntent(intent)
                 .setAutoCancel(true)

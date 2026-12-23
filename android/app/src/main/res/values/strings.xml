@@ -24,7 +24,7 @@
     <string name="recent_exchanges">Recent exchanges</string>
     <string name="send_clipboard">Send the clipboard</string>
     <string name="send_file">Send a file</string>
-    <string name="clipboard_cut">Clipboard partly off</string>
+    <string name="clipboard_cut">Clipboard partly shared</string>
     <string name="headline_alone">Add your other devices</string>
     <string name="headline_offline">No connection</string>
     <string name="headline_nobody">Your devices are away</string>
@@ -70,7 +70,7 @@
     <string name="pairing_done">Your devices are linked.</string>
     <string name="rename">Rename</string>
     <string name="receives_copies">Receives my copies</string>
-    <string name="receives_copies_detail">What you copy here can be pasted there</string>
+    <string name="receives_copies_detail">What you send from this clipboard can be pasted there</string>
     <string name="sends_copies">Sends its copies</string>
     <string name="sends_copies_detail">What you copy there can be pasted here</string>
     <string name="remove_device">Remove this device</string>
@@ -107,7 +107,7 @@
     <string name="file_received">File from %1$s</string>
     <string name="file_not_saved">A file could not be saved</string>
     <string name="not_delivered">Something could not reach all your devices</string>
-    <string name="copy_failed">Android refused the copy. Open Navette to copy it</string>
+    <string name="copy_failed">Android refused a copy that arrived</string>
     <string name="clipboard_empty">The clipboard is empty</string>
     <string name="nothing_to_send">There is nothing to send</string>
     <string name="send_to_which">Send to which device?</string>
@@ -145,4 +145,9 @@
     <string name="save_password">Save in my password manager</string>
     <string name="saved">Saved</string>
     <string name="no_password_manager">No password manager: copy the words</string>
+    <string name="no_camera">Navette cannot use the camera. Type the code instead</string>
+    <string name="storage_broken">Navette cannot open its protected data. Close the app and open it again. If it goes on, start again on this device.</string>
+    <string name="start_again">Start again</string>
+    <string name="start_again_title">Start again on this device?</string>
+    <string name="start_again_text">Navette erases its keys and its exchanges on this device. Then link it to your devices again.</string>
 </resources>

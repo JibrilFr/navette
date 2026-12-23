@@ -6,48 +6,75 @@ import android.provider.OpenableColumns
 import android.util.Log
 import io.github.jibrilfr.navette.core.OutgoingFile
 import java.io.File
-import java.io.IOException
+import java.io.InputStream
 
 /** Files that another app shares. The core needs a path, so they are copied, sent, then erased. */
 object OutgoingFiles {
-    /** Copies the files, gives them to [send], and erases the copies. Returns false if one cannot be read. */
-    inline fun use(
+    /** A file that was opened: it can still be read once the activity that received it is closed. */
+    class Opened(
+        val name: String,
+        val type: String?,
+        val input: InputStream,
+    )
+
+    /** Opens the files. One that cannot be read is null. */
+    fun open(
         context: Context,
         uris: List<Uri>,
+    ): List<Opened?> =
+        uris.map { uri ->
+            // Another app answers here: whatever it does wrong must not stop this one.
+            runCatching { if (isForeign(context, uri)) openOne(context, uri) else null }
+                .onFailure { Log.w("Navette", "file not opened: ${it::class.simpleName}") }
+                .getOrNull()
+        }
+
+    /** Copies the files, gives them to [send], and erases the copies. Returns false if one could not be read. */
+    inline fun use(
+        context: Context,
+        opened: List<Opened?>,
         send: (List<OutgoingFile>) -> Unit,
     ): Boolean {
-        val directory = createDirectory(context)
+        val directory = File(directory(context), System.nanoTime().toString()).apply { mkdirs() }
         try {
-            val files = uris.mapIndexedNotNull { at, uri -> copy(context, uri, File(directory, at.toString())) }
+            val files = opened.mapIndexedNotNull { at, file -> file?.let { copy(it, File(directory, at.toString())) } }
             if (files.isNotEmpty()) send(files)
-            return files.size == uris.size
+            return files.size == opened.size
         } finally {
             directory.deleteRecursively()
         }
     }
 
-    fun createDirectory(context: Context): File =
-        File(context.cacheDir, "sending/${System.nanoTime()}").apply { mkdirs() }
+    /** Erases what a send that was cut short left behind. */
+    fun clearLeftovers(context: Context) {
+        directory(context).deleteRecursively()
+    }
+
+    fun directory(context: Context) = File(context.cacheDir, "sending")
 
     fun copy(
+        file: Opened,
+        target: File,
+    ): OutgoingFile? =
+        runCatching {
+            file.input.use { input -> target.outputStream().use { input.copyAtMost(it, MAX_BYTES + 1L) } }
+            OutgoingFile(target.path, file.name, file.type)
+        }.onFailure { Log.w("Navette", "file not read: ${it::class.simpleName}") }.getOrNull()
+
+    /** A file of the app itself must not leave because another app asked. Android ignores what is before the `@`. */
+    private fun isForeign(
         context: Context,
         uri: Uri,
-        target: File,
-    ): OutgoingFile? {
-        // A file of the app itself must not leave because another app asked.
-        if (uri.scheme != "content" || uri.authority?.startsWith(context.packageName) == true) return null
-        return try {
-            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("no input")
-            input.use { target.outputStream().use(it::copyTo) }
-            val name = name(context, uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: target.name
-            OutgoingFile(target.path, name, context.contentResolver.getType(uri))
-        } catch (problem: IOException) {
-            Log.w("Navette", "file not read: ${problem::class.simpleName}")
-            null
-        } catch (problem: SecurityException) {
-            Log.w("Navette", "file not allowed: ${problem::class.simpleName}")
-            null
-        }
+    ) = uri.scheme == "content" &&
+        uri.authority?.substringAfterLast('@')?.startsWith(context.packageName) == false
+
+    private fun openOne(
+        context: Context,
+        uri: Uri,
+    ): Opened? {
+        val name = name(context, uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        val type = context.contentResolver.getType(uri)
+        return context.contentResolver.openInputStream(uri)?.let { Opened(name, type, it) }
     }
 
     private fun name(

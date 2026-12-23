@@ -66,6 +66,8 @@ fun InviteScreen(
             Explanation(R.string.invite_text)
             QrCode(pairing.code)
             CopyButton(pairing.code, isSecret = true)
+        } else if (pairing == Pairing.None && action.failure != null) {
+            MainButton(stringResource(R.string.retry), start)
         } else {
             PairingSteps(session, pairing, start, onDone)
         }

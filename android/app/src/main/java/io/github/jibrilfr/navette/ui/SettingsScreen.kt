@@ -19,6 +19,7 @@ import io.github.jibrilfr.navette.BuildConfig
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Network
+import io.github.jibrilfr.navette.platform.Clipboard
 import io.github.jibrilfr.navette.platform.Notifications
 
 @Composable
@@ -81,7 +82,12 @@ fun SettingsScreen(
             stringResource(R.string.leave_text),
             stringResource(R.string.leave),
             { isLeaving = false },
-            { action.run { session.ask { it.leave() } } },
+            {
+                action.run {
+                    session.ask { it.leave() }
+                    Clipboard.forgetImages(context)
+                }
+            },
         )
     }
 }

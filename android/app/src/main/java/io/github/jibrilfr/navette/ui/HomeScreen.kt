@@ -43,6 +43,7 @@ import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.LinkState
 import io.github.jibrilfr.navette.core.Network
+import io.github.jibrilfr.navette.core.Problem
 import io.github.jibrilfr.navette.platform.ShareTargets
 
 @Composable
@@ -70,7 +71,8 @@ fun HomeScreen(
         ) {
             Column(Modifier.widthIn(max = 560.dp), Arrangement.spacedBy(16.dp)) {
                 network.problems.forEach { problem ->
-                    Notice(stringResource(problem.message()), onClick = { actions.onProblem(problem) })
+                    val onClick = { actions.onProblem(problem) }
+                    Notice(stringResource(problem.message()), onClick = onClick.takeIf { problem == Problem.CONFLICT })
                 }
                 Devices(network, actions)
                 LinkRow(stringResource(R.string.recent_exchanges), R.drawable.ic_recent, actions.onRecent)

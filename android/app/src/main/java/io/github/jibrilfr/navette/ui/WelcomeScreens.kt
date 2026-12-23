@@ -1,16 +1,14 @@
 package io.github.jibrilfr.navette.ui
 
-import android.content.ClipData
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.layout.Row
+import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -22,10 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -36,6 +31,8 @@ import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.DeviceKind
+import io.github.jibrilfr.navette.core.ExchangeContent
+import io.github.jibrilfr.navette.platform.Clipboard
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
@@ -82,8 +79,8 @@ fun WelcomeScreen(
 @Composable
 fun CreateScreen(
     session: Session,
+    isCreating: Boolean,
     onBack: () -> Unit,
-    onCreate: (relay: String, words: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -113,7 +110,7 @@ fun CreateScreen(
         Step(R.string.create_step_deploy)
         MainButton(
             stringResource(R.string.open_cloudflare),
-            { context.startActivity(Intent(Intent.ACTION_VIEW, DEPLOY_URL.toUri())) },
+            { openPage(context, DEPLOY_URL) },
             isMain = false,
         )
         Step(R.string.create_step_address)
@@ -125,13 +122,12 @@ fun CreateScreen(
             {
                 action.run {
                     val language = wordLanguage(context)
-                    val words = session.ask { it.create(relay, code, name, deviceKind(context), language) }
+                    session.creator.create(relay, code, name, deviceKind(context), language)
                     kept.edit { clear() }
-                    onCreate(relay, words)
                 }
             },
             isEnabled = relay.isNotBlank() && name.isNotBlank(),
-            isBusy = action.isRunning,
+            isBusy = action.isRunning || isCreating,
         )
     }
 }
@@ -183,10 +179,11 @@ fun RecoverScreen(
             Explanation(R.string.recover_choose)
             Frame {
                 found.filterNot(Device::isThis).forEach { device ->
-                    Row(Modifier.heightIn(min = 60.dp).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(device.id in kept, { if (it) kept += device.id else kept -= device.id })
-                        Text(device.shownName(), style = MaterialTheme.typography.titleSmall)
-                    }
+                    CheckRow(
+                        device.shownName(),
+                        device.id in kept,
+                        { if (it) kept += device.id else kept -= device.id },
+                    )
                 }
             }
             FailureNotice(action.failure)
@@ -201,6 +198,17 @@ fun RecoverScreen(
                 isBusy = action.isRunning,
             )
         }
+    }
+}
+
+private fun openPage(
+    context: Context,
+    address: String,
+) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, address.toUri()))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, address, Toast.LENGTH_LONG).show()
     }
 }
 
@@ -241,29 +249,21 @@ fun NameField(
     )
 }
 
-/** Copies a text. A secret one is hidden in the preview of the clipboard, and is never sent by Navette. */
+/** Copies a text. A secret one is hidden in the preview of the clipboard. */
 @Composable
 fun CopyButton(
     text: String,
     modifier: Modifier = Modifier,
     isSecret: Boolean = false,
 ) {
-    val clipboard = LocalClipboard.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isCopied by remember { mutableStateOf(false) }
     MainButton(
         stringResource(if (isCopied) R.string.copied else R.string.copy),
         {
             scope.launch {
-                val clip = ClipData.newPlainText("", text)
-                if (isSecret) {
-                    clip.description.extras =
-                        android.os.PersistableBundle().apply {
-                            putBoolean("android.content.extra.IS_SENSITIVE", true)
-                        }
-                }
-                clipboard.setClipEntry(ClipEntry(clip))
-                isCopied = true
+                isCopied = Clipboard.put(context, ExchangeContent.Text(text), isOneTime = false, isSensitive = isSecret)
             }
         },
         modifier,
