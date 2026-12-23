@@ -386,17 +386,18 @@ fn a_thief_never_wins_on_any_small_graph() {
     assert!(seen.len() > 10_000, "only {} graphs", seen.len());
 }
 
+fn ancestors(node: &Node, by_id: &HashMap<EntryId, &Node>, found: &mut BTreeSet<EntryId>) {
+    for parent in &node.entry.body.parents {
+        if found.insert(*parent) {
+            ancestors(by_id[parent], by_id, found);
+        }
+    }
+}
+
 /// The labels again, written directly from the specification without any optimisation, and applying the rules in the
 /// opposite order.
 fn reference_labels(nodes: &[&Node]) -> Vec<Label> {
     let by_id: HashMap<EntryId, &Node> = nodes.iter().map(|node| (node.entry.id(), *node)).collect();
-    fn ancestors(node: &Node, by_id: &HashMap<EntryId, &Node>, found: &mut BTreeSet<EntryId>) {
-        for parent in &node.entry.body.parents {
-            if found.insert(*parent) {
-                ancestors(by_id[parent], by_id, found);
-            }
-        }
-    }
     let before: Vec<BTreeSet<usize>> = nodes
         .iter()
         .map(|node| {

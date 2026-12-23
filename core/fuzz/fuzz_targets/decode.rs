@@ -3,8 +3,11 @@
 
 use libfuzzer_sys::fuzz_target;
 use navette_core::ack::Ack;
+use navette_core::book::{Book, Entry};
 use navette_core::item::SealedItem;
 use navette_core::receive_key::Announcement;
+use navette_core::recovery::RecoveryWords;
+use navette_core::relay_url::RelayUrl;
 use navette_core::replay::ReplayGuard;
 
 fuzz_target!(|bytes: &[u8]| {
@@ -19,5 +22,16 @@ fuzz_target!(|bytes: &[u8]| {
     }
     if let Ok(guard) = ReplayGuard::decode(bytes) {
         assert_eq!(guard.encode(), bytes);
+    }
+    if let Ok(entry) = Entry::decode(bytes) {
+        assert_eq!(entry.encoded(), bytes);
+        let _ = Book::from_entries(&[entry]);
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        let _ = RecoveryWords::parse(text);
+        if let Ok(url) = RelayUrl::parse(text) {
+            // What is normalised once stays the same.
+            assert_eq!(RelayUrl::from_normalised(url.as_str()).unwrap(), url);
+        }
     }
 });
