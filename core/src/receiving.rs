@@ -1,15 +1,15 @@
 //! Opening items (`docs/protocol.md` §5.5), one chunk at a time.
 
+use crate::book::Book;
 use crate::cbor::wide;
 use crate::content::Description;
 use crate::content_reader::ContentReader;
 use crate::hash::hasher;
-use crate::id::{DeviceId, ItemId, NetworkId};
+use crate::id::{DeviceId, ItemId};
 use crate::item::SealedItem;
 use crate::padding::MIN_PADDED_LEN;
 use crate::receive_key::ReceiveKey;
 use crate::replay::ReplayGuard;
-use crate::sign::IdentityPublicKey;
 use crate::stream::{ChunkCipher, ContentKey, Layout, TAG_LEN, key_commitment};
 use crate::{Error, Result, envelope};
 use sha2::{Digest as _, Sha256};
@@ -20,15 +20,10 @@ use zeroize::Zeroizing;
 /// What an item is checked against.
 #[derive(Clone, Copy, Debug)]
 pub struct Incoming<'a> {
-    /// The network of this device.
-    pub network_id: NetworkId,
+    /// The device book of the network. The sender must be active in it.
+    pub book: &'a Book,
     /// This device.
     pub device_id: DeviceId,
-    /// The minimum suite of the device book.
-    pub minimum_suite: u64,
-    /// The identity key of the sender, taken from the device book. The caller has checked that the sender is active,
-    /// and checks it again when a long reception ends.
-    pub sender: IdentityPublicKey,
     /// The receive keys of this device that are not destroyed yet.
     pub receive_keys: &'a [ReceiveKey],
     /// The items already accepted.
@@ -90,10 +85,10 @@ impl SealedItem {
     /// If the item is not acceptable. Nothing of it may be used then.
     pub fn open(&self, incoming: &Incoming<'_>) -> Result<ItemReceiver> {
         let header = &self.header;
-        if header.network_id != incoming.network_id {
+        if header.network_id != incoming.book.network_id() {
             return Err(Error::WrongNetwork);
         }
-        if header.suite < incoming.minimum_suite {
+        if header.suite < incoming.book.state().minimum_suite() {
             return Err(Error::UnsupportedSuite);
         }
         if header.layout.padded_len < MIN_PADDED_LEN {
@@ -102,10 +97,7 @@ impl SealedItem {
         if header.layout.padded_len > incoming.max_padded_len {
             return Err(Error::TooLarge);
         }
-        if incoming.sender.device_id() != header.sender {
-            return Err(Error::WrongDevice);
-        }
-        self.verify_signature(incoming.sender)?;
+        self.verify_signature(incoming.book.active_device(header.sender)?.identity())?;
         incoming.replays.check(header.sender, header.item_id, header.created_at, incoming.now)?;
 
         let ours = self.envelopes.iter().find(|envelope| envelope.recipient == incoming.device_id);
@@ -167,12 +159,12 @@ impl ItemReceiver {
         self.content.push(&plaintext, output)
     }
 
-    /// Ends the reception: checks that every chunk came, that they are the ones the sender signed, and that the item
-    /// was not accepted meanwhile through another path. The item is then recorded as accepted.
+    /// Ends the reception: checks that every chunk came, that they are the ones the sender signed, that the sender was
+    /// not removed meanwhile, and that the item was not accepted meanwhile through another path. The item is then recorded as accepted.
     ///
     /// # Errors
     /// If the item must be refused. Everything written to `output` must then be erased.
-    pub fn finish(self, replays: &mut ReplayGuard, now: u64) -> Result<AcceptedItem> {
+    pub fn finish(self, book: &Book, replays: &mut ReplayGuard, now: u64) -> Result<AcceptedItem> {
         if self.failed {
             return Err(Error::InvalidContent);
         }
@@ -184,6 +176,7 @@ impl ItemReceiver {
             return Err(Error::Decryption);
         }
         let description = self.content.finish()?;
+        book.active_device(self.sender)?;
         replays.check(self.sender, self.item_id, self.created_at, now)?;
         replays.record(self.sender, self.item_id, now);
         Ok(AcceptedItem { item_id: self.item_id, item_digest: self.item_digest, sender: self.sender, description })
@@ -195,21 +188,22 @@ mod tests {
     use super::*;
     use crate::SUITE_1;
     use crate::content::Kind;
+    use crate::device::DeviceKeys;
     use crate::id::BookHead;
     use crate::item::Header;
-    use crate::receive_key::{AnnouncementPolicy, EPOCH_MS, RecipientKey, expiry};
+    use crate::receive_key::{EPOCH_MS, RecipientKey, expiry};
     use crate::rng::system_rng;
     use crate::sending::wrap_key;
-    use crate::sign::IdentityKey;
+    use crate::testing::network;
 
-    const NETWORK: NetworkId = NetworkId([9; 16]);
     const EPOCH: u64 = 20_000;
     const NOW: u64 = EPOCH * EPOCH_MS;
 
     /// A sender that knows the format and breaks one rule at a time, and an honest receiver.
     struct Scene {
-        sender: IdentityKey,
-        receiver: IdentityKey,
+        /// The only device of the network: it sends to itself, which changes nothing for these tests.
+        device: DeviceKeys,
+        book: Book,
         receive_keys: [ReceiveKey; 1],
         recipient: RecipientKey,
         key: ContentKey,
@@ -219,17 +213,16 @@ mod tests {
     impl Scene {
         fn new() -> Self {
             let mut rng = system_rng().unwrap();
-            let receiver = IdentityKey::generate(&mut rng);
+            let (device, book) = network();
             let receive_key = ReceiveKey::generate(&mut rng, EPOCH, expiry(EPOCH, 24));
-            let policy = AnnouncementPolicy { network_id: NETWORK, minimum_suite: SUITE_1 };
-            let announcement = receive_key.announce(&receiver, NETWORK).unwrap();
+            let announcement = receive_key.announce(device.identity(), book.network_id()).unwrap();
             let mut plaintext = Description::new(Kind::Text).encode_prefix(5).unwrap();
             plaintext.extend_from_slice(b"hello\x80");
             plaintext.resize(256, 0);
             Self {
-                sender: IdentityKey::generate(&mut rng),
-                recipient: announcement.verify(receiver.public(), policy).unwrap(),
-                receiver,
+                recipient: announcement.verify(&book).unwrap(),
+                device,
+                book,
                 receive_keys: [receive_key],
                 key: Zeroizing::new([3; 32]),
                 plaintext,
@@ -241,8 +234,8 @@ mod tests {
             let mut header = Header {
                 suite: SUITE_1,
                 item_id: ItemId([4; 16]),
-                network_id: NETWORK,
-                sender: self.sender.device_id(),
+                network_id: self.book.network_id(),
+                sender: self.device.device_id(),
                 created_at: NOW,
                 book_head: BookHead([5; 32]),
                 key_commitment: key_commitment(&self.key),
@@ -254,16 +247,14 @@ mod tests {
             header.ciphertext_digest = hasher("ciphertext").chain_update(&chunk).finalize().into();
             change(&mut header);
             let envelopes = wrap_key(&mut system_rng().unwrap(), &header, &self.key, &[self.recipient]).unwrap();
-            (SealedItem::sign(header, envelopes, &self.sender), chunk)
+            (SealedItem::sign(header, envelopes, self.device.identity()), chunk)
         }
 
         fn receive(&self, item: &SealedItem, chunk: &[u8]) -> Result<Vec<u8>> {
             let mut replays = ReplayGuard::new();
             let mut receiver = item.open(&Incoming {
-                network_id: NETWORK,
-                device_id: self.receiver.device_id(),
-                minimum_suite: SUITE_1,
-                sender: self.sender.public(),
+                book: &self.book,
+                device_id: self.device.device_id(),
                 receive_keys: &self.receive_keys,
                 replays: &replays,
                 max_padded_len: 1024,
@@ -272,7 +263,7 @@ mod tests {
             let mut output = Vec::new();
             // Goes on after an error, like a careless caller: `finish` must still refuse the item.
             let pushed = receiver.push(chunk, &mut output);
-            let finished = receiver.finish(&mut replays, NOW);
+            let finished = receiver.finish(&self.book, &mut replays, NOW);
             assert!(pushed.is_ok() || finished.is_err());
             pushed.and(finished).map(|_| output)
         }

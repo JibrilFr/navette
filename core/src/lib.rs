@@ -10,11 +10,13 @@
 #![forbid(unsafe_code)]
 
 pub mod ack;
+pub mod book;
 pub mod cbor;
 pub mod content;
 // Only public for fuzzing (`core/fuzz`): apps use `receiving`.
 #[doc(hidden)]
 pub mod content_reader;
+pub mod device;
 mod envelope;
 mod error;
 mod hash;
@@ -23,11 +25,16 @@ pub mod item;
 pub mod padding;
 pub mod receive_key;
 pub mod receiving;
+pub mod recovery;
+pub mod relay_url;
 pub mod replay;
 pub mod rng;
 pub mod sending;
 pub mod sign;
 mod stream;
+#[cfg(test)]
+mod testing;
+pub mod words;
 
 pub use error::{Error, Result};
 

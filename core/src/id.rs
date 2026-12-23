@@ -48,3 +48,8 @@ identifier!(
     BookHead,
     32
 );
+identifier!(
+    /// Identifies an entry of the device book: the hash of the signed entry.
+    EntryId,
+    32
+);

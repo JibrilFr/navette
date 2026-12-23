@@ -18,6 +18,8 @@ pub type Signature = [u8; SIGNATURE_LEN];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Context {
+    /// The keys of a device, by itself.
+    Device,
     /// An entry of the device book.
     BookEntry,
     /// A receive key announcement.
@@ -46,7 +48,8 @@ pub enum Context {
 
 impl Context {
     /// Every context, to test that they never mix.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
+        Self::Device,
         Self::BookEntry,
         Self::ReceiveKey,
         Self::Item,
@@ -65,6 +68,7 @@ impl Context {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
+            Self::Device => "device",
             Self::BookEntry => "book-entry",
             Self::ReceiveKey => "receive-key",
             Self::Item => "item",

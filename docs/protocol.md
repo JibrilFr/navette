@@ -1,7 +1,8 @@
 # Navette protocol, version 1
 
-Status: **draft**, written before the code (roadmap step 2). Nothing here is implemented yet. Every implementation
-(core, relay) follows this document; when they disagree, this document wins until it is corrected.
+Status: **draft**. The cryptography (§1 to §3), the items (§5 to §7), the device book (§4) and the recovery words
+(§12.1) are implemented in [`core/`](../core/); the rest is not yet. Every implementation (core, relay) follows this
+document; when they disagree, this document wins until it is corrected.
 
 The goals and the attackers are described in [threat-model.md](threat-model.md). The reasons behind the main choices
 are in [adr/](adr/).
@@ -87,6 +88,7 @@ these rules when it is first accepted (§4.3, §9.3), so that no key is accepted
 
 | Context | Signed data | Section |
 |---|---|---|
+| `device` | the keys of a device, by itself | §4.2 |
 | `book-entry` | an entry of the device book | §4.1 |
 | `receive-key` | a receive key announcement | §3.2 |
 | `item` | an item header and its envelopes | §5.4 |
@@ -234,7 +236,8 @@ device = {
   3: bstr .size 32,          ; LK public key
   4: bstr .size 32,          ; WK public key
   5: uint,                   ; kind: 0 phone, 1 tablet, 2 laptop, 3 desktop, 4 other
-  ? 6: tstr,                 ; name (absent in resets, §12.2)
+  6: bstr .size 64,          ; Sign(IK, "device", enc({fields 1 to 5}))
+  ? 7: tstr,                 ; name (absent in resets, §12.2)
 }
 
 rules = [* [bstr .size 16, bstr .size 16]]   ; (from, to) pairs whose automatic clipboard is off, sorted
@@ -245,7 +248,7 @@ relay = {
 }
 
 group_secret = {
-  1: [+ wrapped_secret],     ; one per active device after the entry, sorted by device_id
+  1: [+ wrapped_secret],     ; one per active device after the entry, sorted by device_id, at most 512
   ? 2: wrapped_secret,       ; for the recovery wrap key, required if the network has one; a reset uses its own field 8
 }
 wrapped_secret = {
@@ -262,33 +265,36 @@ still open it.
 
 ```cddl
 move = {
-  1: [+ signed_entry],       ; the first entries of the new book (§11.1)
+  1: [+ signed_entry],       ; the first entries of the new book (§11.1), at most 35, none of them a move
 }
 ```
 
 The **retention** is the relay's (field 2 of `relay`), or 24 hours in local-only mode.
 
 **Minimum suite.** An active device SHOULD raise it only to a suite for which every active device has announced a
-receive key; receivers apply the entry without checking this, since announcements are not part of the graph. Only
-defined suites are valid, and the recovery key can lower it again, so the network cannot be bricked.
+receive key; receivers apply the entry without checking this, since announcements are not part of the graph. The
+recovery key can lower it again, so the network cannot be bricked. An entry that asks for a suite the device does not
+know is kept without effect, like an unknown operation (§4.4): dropping it would make the books of old and new
+versions differ for ever.
 
 ### 4.3 Entries that are kept
 
 A device keeps an entry in its graph if all of these hold, and otherwise drops it. These checks depend **only on the
 entry and its ancestors**, never on what else has arrived:
 
-1. the encoding is valid (§1.1) and the `network_id` is its own; an entry without `network_id` is accepted only if it
+1. the encoding is valid (§1.1), the signed entry is at most 64 KiB, and the `network_id` is its own; an entry without `network_id` is accepted only if it
    is the genesis entry from which the device's `network_id` is derived;
-2. every `device` record it contains has `device_id = H16(L("device-id") ‖ IK_pub)` and an `IK` that passes the checks
+2. every `device` record it contains is signed by the device itself (field 6), so that nobody can give it other keys, has `device_id = H16(L("device-id") ‖ IK_pub)` and an `IK` that passes the checks
    of §1.3; X25519 keys (`LK`, `WK`) are 32 bytes and are not one of the small-order points listed in
    [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748) §6.1 (HPKE and Noise also refuse an all-zero shared secret);
-3. all parents are known (an entry with unknown parents waits until they arrive);
+3. all parents are known (an entry with unknown parents waits until they arrive; its signature cannot be checked yet, so
+   a device keeps a limited number of them and drops the oldest ones);
 4. `lamport` is exactly one more than the highest lamport of the parents;
 5. the signature verifies with the author's key, looked up among the entry's ancestors: for `"recovery"` (never valid in
    a network without a recovery key), the recovery
    key of the highest recovery generation among the ancestors, which MUST be unique (two different keys for that
    generation among the ancestors: the entry is dropped); a reset MUST carry exactly that generation (signed with that
-   key) or that generation plus one (signed with the key of the previous generation, §12.2); for a device, the `IK` given by an `add`,
+   key, and carrying the same `RCK` and `RWK`) or that generation plus one (signed with the key of the previous generation, §12.2); for a device, the `IK` given by an `add`,
    `genesis` or `reset` entry among the ancestors (the highest in the order of §4.5 if there are several).
 
 Whether an entry **takes effect** is decided by the state computation alone.
@@ -307,61 +313,93 @@ implementation and test vectors for every rule below come with the core (roadmap
 entries are **concurrent** if neither is an ancestor of the other.
 
 **Step 2: checkpoint.** First look for an **equivocation** of the recovery key: two different `reset` entries that
-introduce the same generation with different keys. If there is one, the network is **frozen**: the device sends and
+introduce the same generation, whatever keys they carry. A reset **introduces** its generation if none of its ancestors
+is a reset of that generation; generation 0 is introduced by the genesis entry. If there is one, the network is **frozen**: the device sends and
 accepts nothing more in it, and the app tells the person that the recovery key was misused and that the network must
 be started over. Otherwise, among the `reset` entries, take the one with the highest recovery generation, and among
 those the last in the order: this is the **checkpoint**. Only the checkpoint and its descendants are considered from
 now on, and the checkpoint gives the initial state. Without any reset, the initial state is empty and every entry is
 considered.
 
-**Step 3: who added whom.** For every considered entry `E` authored by a device `D`, its **origin** is the entry that
-made `D` a member: among `E`'s considered ancestors (or `E`'s checkpoint), the highest in the order of the `add`,
-`genesis` or `reset` entries that list `D`. If there is none, `E` is **out**. Entries authored by the recovery key, the
-genesis and the checkpoint have no origin.
+**Step 3: who added whom.** For every considered entry `E` authored by a device `D`, its **memberships** are the
+`add`, `genesis` and `reset` entries that list `D` among `E`'s considered ancestors (the checkpoint included), except
+an `add` that is not authored by the recovery key and descends from a removal of `D`: once removed, a device only comes
+back with the recovery key. Entries authored by the recovery key, the genesis and the checkpoint need no membership.
+
+*Any* membership is enough. If only the latest one counted, a thief could add an honest device again and thereby make
+everything it does depend on the thief.
 
 **Step 4: label the entries.** Each considered entry gets one label: **in**, **out** or **undecided**.
 
-A removal `R` of device `D` is an **attacker** only if its author is the recovery key, or a device whose origin exists
-(step 3), and if `D` is listed by an `add`, `genesis` or `reset` entry among `R`'s ancestors. An attacker `R` **attacks**
-every considered entry `E` authored by `D` such that:
+A removal `R` of a device `D` is an **attacker** only if its author is the recovery key or has at least one membership
+for `R`, and if `D` is listed by an `add`, `genesis` or `reset` entry among `R`'s considered ancestors. An attacker `R`
+**challenges** an entry `E` authored by `D` if:
 
 - `E` is concurrent with `R`; or
-- `E` descends from `R`, unless `E`'s origin descends from `R` **and** was authored by the recovery key (the device was
-  added again by the recovery key); or
-- `E` is a removal **in conflict**: `E` is concurrent with some removal of `D`, whatever `E`'s position relative to `R`.
+- `E` descends from `R`, and no `add` of `D` authored by the recovery key descends from `R` and precedes `E`.
 
-Moreover, an entry whose origin descends from a removal of its author, but was not authored by the recovery key, is
-**out**.
+An attacker `R` **attacks** an entry `E ≠ R` authored by `D`, other than the genesis and the checkpoint, if:
 
-Starting with every remaining entry unknown, repeat until nothing changes:
+- `R` challenges `E`; or
+- `R` **settles** a conflict about `E`: `R` descends from `E`, and also from another attacker that challenges `E`.
 
-- an entry is **out** if its origin is out, or if a removal attacking it is in;
-- an entry is **in** if it has no origin or its origin is in, and every removal attacking it is out.
+Starting with every entry unknown, repeat until nothing changes:
+
+- an entry is **out** if it needs a membership and all of them are out (or it has none), or if a removal attacking it
+  is in;
+- an entry is **in** if it needs no membership or one of them is in, and every removal attacking it is out.
 
 Entries still unknown at the end are **undecided**. Every step only moves entries from unknown to in or out, so the
 procedure ends; this is the "grounded" labelling of the attack relation, which is unique, so the result does not
 depend on the order in which the rules are applied.
 
 In plain words: a removal cancels whatever the removed device did in parallel or afterwards, including devices it
-added; devices that remove each other in a cycle are left undecided; and as soon as one of them is removed by someone
-whose removal stands, its removals that were part of the conflict fall, while its older, unchallenged removals stay.
+added; devices that remove each other are left undecided; and whoever then removes one of them, knowing both sides,
+cancels everything it did that was contested, while its older, uncontested entries stay. A removal made **without**
+knowing about the contest settles nothing: otherwise a thief who had been removed could come back, once the device that
+removed it was itself removed for an ordinary reason (sold, for example), by pretending to have removed it first.
 
-**Step 5: paused devices.** A device is **paused** if it is the author or the target of an **undecided** removal. The
-entries of a paused device that are concurrent with or descend from such a removal are skipped in step 6.
+**Step 5: label the devices.** Each device listed by a considered entry gets the label that its next entry would get if
+it knew every considered entry: its memberships are all those of step 3, and the attackers are all those that remove it,
+except the ones that precede an `add` of the device authored by the recovery key. This is part of the same computation
+as step 4, but has no influence on the entries.
 
-**Step 6: apply.** Start from the initial state and go through the entries that are **in** and not skipped, in order.
-Apply each one if its author is allowed to make it (§4.2) in the state at that point. An operation that no longer makes
-sense (renaming a removed device) has no effect. A device removed by an entry can be added again only by the recovery
-key.
+- A device that is **in** is **active**.
+- A device that is **undecided** is **paused**.
+- A device that is **out** is **removed** if a removal of it is in. Otherwise it is **unrelated**: nobody removed it, but
+  the devices that had added it lost their own place. The apps MUST show the unrelated devices, and let the person add
+  them again.
 
-**The state** is: the active devices (neither removed nor paused) with their keys and names, the paused devices, the
-removed `device_id`s, the rules, the relay, the minimum suite, the recovery key and its generation, and the current
-group secret (from the last applied `new group secret`, `reset` or genesis).
+So every device that can act is visible, and every visible device can act.
+
+**Step 6: apply.** Go through the entries that are **in**, in order, starting with the settings of the genesis entry or
+of the checkpoint. The record of a device is the one given by its first entry that is in, or by the last one authored by
+the recovery key; a later `rename` changes its name. An operation that makes no sense has no effect. Every **undecided**
+removal by a device whose target is paused is a **conflict**.
+
+A device MUST NOT **publish** an `add` when 32 devices are active, but accepts one: a limit that depended on the state
+would let a thief add devices that act without being visible.
+
+**The state** is: the active devices with their keys and names, the paused, unrelated and removed devices, the conflicts, the rules, the relay, the minimum suite, the recovery key and its generation, and
+the current group secret (from the last applied `new group secret`, `reset` or genesis).
+
+**Dates cannot be trusted.** Nothing proves when an entry was made: "in parallel" means "without naming the other one
+among its ancestors". A thief, or anyone who still has the keys of a device removed long ago, can therefore publish an
+entry that pretends to be older than its removal. Against a removal by the person, this only creates a conflict. But a
+thief that was in the network **before** the device that added the others can cancel these additions, and so make honest
+devices unrelated. For this reason, a device MUST NOT accept entries directly from a device that is removed in its own
+state, the relay refuses them (§8.4), and the apps advise a reset (§12.2) after a theft: it forgets everything that came
+before.
 
 **What this means for a thief.** A thief with an unlocked device can at worst make its own removal **undecided**, by
 removing your devices "in parallel". The devices involved are then paused and receive nothing. Any device of yours that
-is not involved settles it by removing the thief, and so does the recovery key. A network of two devices needs the
-recovery key in that case, or a new network if it is local only; the apps say so.
+is not involved settles it by removing the thief (again), and so does the recovery key. A thief who contests every
+device of the network, or a network of two devices, needs the recovery key, or a new network if it is local only; the
+apps say so. A device the thief added **before** it was removed, which nobody contested, is an ordinary member until
+someone removes it: the apps show the devices added by a removed device.
+
+There is no limit on the number of entries: a thief can make the book grow until it is removed, and a reset lets the
+devices forget what came before it.
 
 **Head.** The head of the graph is the set of kept entries that have no child.
 
@@ -371,11 +409,18 @@ book_head = H(L("book-head") ‖ enc(sorted list of head entry_ids))
 
 ### 4.6 Group secret
 
-Whenever the set of active devices loses a device (removal, pause) or regains one (end of a pause), every active,
-non-paused device that notices it SHOULD publish a `new group secret` entry, wrapped for every active device, unless
-one that descends from the change is already applied. If several are published, the last applied one wins. Devices use
-only the group secret of the state, never one from an entry that is not applied. A removed or paused device cannot open
-later secrets, so it can neither read new book entries nor recognise the others on the local network.
+Each device computes who **knows** the current group secret: the author of the entry that carries it, whether it says so
+or not, and its recipients (the recovery key among them only if it is a recipient). Then, going in order through the
+`add` entries that descend from it, whatever their label, each added device knows it if the author does: it received the
+secret while pairing.
+
+The secret is **stale** if those who know it are not exactly the active devices, and the recovery key if the network has
+one. A device MUST NOT seal anything with a stale secret. Every active device that notices a stale secret
+SHOULD publish a `new group secret` entry, wrapped for every active device and for the recovery key if there is one
+(without it, the entry has no effect in such a network). If several are published, the last applied one wins, and the
+rule above says whether another is needed. Devices use only the group secret of the state, never one from an entry that
+is not applied. A removed or paused device cannot open later secrets, so it can neither read new book entries nor
+recognise the others on the local network.
 
 The secret of the genesis entry is never wrapped for the recovery key. In a network with a recovery key, the first
 device therefore MUST publish a `new group secret` right after the genesis entry, before storing anything on the relay.
@@ -594,7 +639,7 @@ The relay closes the connection on any invalid frame. Unknown frame types are in
 ### 8.2 Setup
 
 A relay is deployed with a secret `SETUP_CODE` (at least 128 bits, given by the person at deployment). Its **URL** is
-normalised as: scheme `https`, lowercase host, no port if 443, no trailing `/`, no query or fragment. Then
+normalised as: scheme `https`, lowercase host, no port if 443, no path, query or fragment. Then
 `relay_id = H(L("relay-id") ‖ normalised URL)`. The relay computes it from the URL it is reached at; a device MUST
 always use the URL stored in the book, so that both sides compute the same value.
 
@@ -890,8 +935,8 @@ words must be replaced, the person types the words on one of their devices, or o
 reset = {
   1: uint,                   ; recovery generation: the current one, or one more to replace the key
   2: bstr .size 32,          ; recovery public key of that generation
-  3: [+ device],             ; the complete list of active devices after the reset, without names
-  4: group_secret,           ; a new group secret, wrapped for each of them
+  3: [+ device],             ; the complete list of active devices after the reset, sorted by device_id, without names
+  4: group_secret,           ; a new group secret, wrapped for exactly these devices and for the key of field 8
   5: relay / null,
   6: rules,
   7: uint,                   ; minimum suite
@@ -906,8 +951,8 @@ generation, the previous one when it introduces a new key (generation + 1); no o
 author. Names are published right after, as ordinary encrypted `rename` entries.
 
 Once the replacement is applied, entries signed with the old key and descending from it are dropped (§4.3). An
-attacker who also holds the old key can still publish, on a branch that ignores the replacement, a different reset of
-the same generation: that is an **equivocation**, and the state freezes (§4.5 step 2). The attacker cannot win; at
+attacker who also holds the old key can still publish, on a branch that ignores the replacement, another reset that
+introduces the same generation, even with the same public keys: that is an **equivocation**, and the state freezes (§4.5 step 2). The attacker cannot win; at
 worst the person has to start a new network.
 
 ### 12.3 The relay
@@ -987,7 +1032,10 @@ These are decided at the step that implements them, and this document is updated
 - the post-quantum suite `2` (when HPKE-PQ is published);
 - how a large packet or a whole book (frames 31, 110 and 112) is split into several WebSocket messages: Cloudflare limits a message to 1 MiB, so items larger
   than that MUST be split, and the relay must keep the parts together;
-- test vectors for the device book, pairing and recovery (roadmap steps 4 to 6). Those of items, receive keys and
-  acknowledgements are in [`core/tests/vectors/navette-v1.json`](../core/tests/vectors/navette-v1.json);
-- an exhaustive check of §4.5 on every small graph (up to about 6 devices and 12 entries), with a model checker or
-  property tests, before the core relies on it (roadmap step 4).
+- test vectors for pairing (roadmap step 6). Those of items, receive keys and acknowledgements are in
+  [`navette-v1.json`](../core/tests/vectors/navette-v1.json), those of the device book and the recovery words in
+  [`navette-book-v1.json`](../core/tests/vectors/navette-book-v1.json).
+
+The rules of §4.5 are checked in `core/src/book/tests.rs`: against a thief and its accomplice on every graph of up to
+four entries after a network of three devices, and against a second implementation, written directly from this
+document, on random graphs.

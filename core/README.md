@@ -14,6 +14,9 @@ It follows [`docs/protocol.md`](../docs/protocol.md). What exists so far:
 | `sending`, `item` | encrypting an item for some devices | §5.2 to §5.4 |
 | `receiving`, `replay` | opening an item, once | §5.5, §7 |
 | `ack` | acknowledgements | §6 |
+| `device`, `book` | the device book: who belongs to the network, and the group secret | §4 |
+| `recovery`, `words` | the recovery key and its 12 words | §12.1 |
+| `relay_url` | the address of the relay | §8.2 |
 
 It has **not been audited**.
 
@@ -30,4 +33,7 @@ Fuzzing is described in [`fuzz/`](fuzz/README.md).
 |---|---|
 | `ed25519-speccheck.json` | [novifinancial/ed25519-speccheck](https://github.com/novifinancial/ed25519-speccheck), "Taming the many EdDSAs" |
 | `hpke-suite-1.json` | [cfrg/draft-irtf-cfrg-hpke](https://github.com/cfrg/draft-irtf-cfrg-hpke), the vector of our suite only |
-| `navette-v1.json` | made by `tests/vectors.rs`; never changes within version 1 of the protocol |
+| `navette-v1.json`, `navette-book-v1.json` | made by `tests/vectors.rs`; they never change once version 1 of the protocol is published |
+
+The word lists in `src/words/` are copied unchanged from
+[bitcoin/bips](https://github.com/bitcoin/bips/tree/master/bip-0039) (MIT licence).

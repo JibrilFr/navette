@@ -60,7 +60,10 @@ print_stderr = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 
+# The tests explore a very large number of device books.
 [profile.test]
+opt-level = 2
+debug-assertions = true
 overflow-checks = true
 
 # The cryptography is very slow without optimisation; our own code stays unoptimised, with every check.

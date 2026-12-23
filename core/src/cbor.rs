@@ -200,6 +200,17 @@ impl<'a> Reader<'a> {
         std::str::from_utf8(self.take(length)?).map_err(|_| DecodeError::InvalidText)
     }
 
+    /// Reads `null` if it comes next, and tells whether it did.
+    pub fn take_null(&mut self) -> bool {
+        match self.rest.split_first() {
+            Some((&NULL, rest)) => {
+                self.rest = rest;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Reads the beginning of an array, and returns its number of items. That number never exceeds the remaining
     /// bytes, so it is safe to reserve memory for it.
     ///

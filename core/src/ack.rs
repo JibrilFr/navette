@@ -1,10 +1,11 @@
 //! Acknowledgements (`docs/protocol.md` §6): "I have received your item".
 
+use crate::book::Book;
 use crate::cbor::{Reader, Writer};
 use crate::id::{DeviceId, ItemId};
 use crate::item::SealedItem;
 use crate::receiving::AcceptedItem;
-use crate::sign::{Context, IdentityKey, IdentityPublicKey, Signature};
+use crate::sign::{Context, IdentityKey, Signature};
 use crate::{Error, Result};
 
 /// What became of an accepted item.
@@ -61,14 +62,12 @@ impl Ack {
         self.outcome
     }
 
-    /// Checks the acknowledgement of `item`, with the identity key of the device it claims to come from.
+    /// Checks the acknowledgement of `item`, made by a device that belongs to the network now.
     ///
     /// # Errors
     /// If it is not a genuine acknowledgement of this item by one of its recipients.
-    pub fn verify(&self, identity: IdentityPublicKey, item: &SealedItem) -> Result<()> {
-        if identity.device_id() != self.recipient {
-            return Err(Error::WrongDevice);
-        }
+    pub fn verify(&self, book: &Book, item: &SealedItem) -> Result<()> {
+        let identity = book.active_device(self.recipient)?.identity();
         identity.verify(Context::Ack, &self.signed_part(), &self.signature)?;
         if self.item_id != item.item_id() || self.item_digest != item.digest() {
             return Err(Error::BadSignature);
