@@ -281,7 +281,7 @@ fn list<T>(reader: &mut Reader<'_>, read: impl Fn(&mut Reader<'_>) -> Result<T>)
     (0..count).map(|_| read(reader)).collect()
 }
 
-fn frame(kind: u64, fields: usize, write: impl FnOnce(&mut Writer)) -> Vec<u8> {
+pub(crate) fn frame(kind: u64, fields: usize, write: impl FnOnce(&mut Writer)) -> Vec<u8> {
     let mut writer = Writer::new();
     writer.array(2).uint(kind).map(fields);
     write(&mut writer);
