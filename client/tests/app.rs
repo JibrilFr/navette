@@ -2,8 +2,8 @@
 #![cfg(test)]
 
 use navette_client::app::{
-    App, Config, ExchangeContent, ExchangeKind, Failure, IncomingFile, LinkState, OutgoingFile, Pairing, Platform,
-    ReceivedCopy, State,
+    App, Config, ExchangeContent, ExchangeKind, Failure, IncomingFile, LinkState, Message, OutgoingFile, Pairing,
+    Platform, ReceivedCopy, ReceivedMessage, State,
 };
 use navette_client::engine::Clock;
 use navette_client::storage::SecretStore;
@@ -42,6 +42,7 @@ struct Screen {
     turns: AtomicU64,
     copies: Mutex<Vec<ReceivedCopy>>,
     files: Mutex<Vec<IncomingFile>>,
+    messages: Mutex<Vec<ReceivedMessage>>,
 }
 
 impl Platform for Screen {
@@ -54,6 +55,9 @@ impl Platform for Screen {
     fn changed(&self) {}
     fn clipboard(&self, copy: ReceivedCopy) {
         self.copies.lock().unwrap().push(copy);
+    }
+    fn message(&self, message: ReceivedMessage) {
+        self.messages.lock().unwrap().push(message);
     }
     fn file(&self, file: IncomingFile) {
         self.files.lock().unwrap().push(file);
@@ -80,6 +84,7 @@ impl Phone {
             turns: AtomicU64::new(0),
             copies: Mutex::default(),
             files: Mutex::default(),
+            messages: Mutex::default(),
         };
         let directory = tempfile::tempdir().unwrap();
         let mut phone = Self { directory, secrets: Arc::default(), screen: Arc::new(screen), app: None, local_network };
@@ -254,6 +259,15 @@ fn three_apps_live_without_a_relay() {
     tablet.wait_copy("from the laptop");
     tablet.app().copied(text("from the tablet"), false).unwrap();
     laptop.wait_copy("from the tablet");
+
+    // A phone tells the computers that someone calls. The tablet is not told.
+    assert!(phone.app().tell_computers(Message::Call { is_active: true }).unwrap());
+    let heard = |device: &Phone| device.screen.messages.lock().unwrap().first().cloned();
+    let heard_call = wait("the call", || heard(&laptop));
+    assert_eq!((heard_call.device.as_str(), heard_call.message), ("My phone", Message::Call { is_active: true }));
+    laptop.app().send_message(Message::Ring { is_on: true }, &heard_call.device_id).unwrap();
+    assert_eq!(wait("the ring", || heard(&phone)).message, Message::Ring { is_on: true });
+    assert_eq!(heard(&tablet), None);
 
     // Larger than what the relay takes, and the sender is closed meanwhile.
     let length = 130 * 1024 * 1024 + 7;

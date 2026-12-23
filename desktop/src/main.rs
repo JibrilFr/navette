@@ -9,6 +9,7 @@ mod downloads;
 mod instance;
 mod integration;
 mod notify;
+mod phone;
 mod picture;
 mod secrets;
 mod session;
@@ -96,6 +97,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     slint::run_event_loop_until_quit()?;
     drop(follower);
     clipboard::erase_one_time();
+    phone::clean();
     Ok(())
 }
 

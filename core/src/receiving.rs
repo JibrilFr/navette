@@ -61,6 +61,7 @@ pub struct AcceptedItem {
     pub(crate) item_id: ItemId,
     pub(crate) item_digest: [u8; 32],
     sender: DeviceId,
+    created_at: u64,
     description: Description,
 }
 
@@ -75,6 +76,12 @@ impl AcceptedItem {
     #[must_use]
     pub fn sender(&self) -> DeviceId {
         self.sender
+    }
+
+    /// When it was made, according to the clock of the sender, in milliseconds since 1970.
+    #[must_use]
+    pub fn created_at(&self) -> u64 {
+        self.created_at
     }
 
     /// The kind of item and what goes with it.
@@ -185,7 +192,13 @@ impl ItemReceiver {
         book.active_device(self.sender)?;
         replays.check(self.sender, self.item_id, self.created_at, now)?;
         replays.record(self.sender, self.item_id, now);
-        Ok(AcceptedItem { item_id: self.item_id, item_digest: self.item_digest, sender: self.sender, description })
+        Ok(AcceptedItem {
+            item_id: self.item_id,
+            item_digest: self.item_digest,
+            sender: self.sender,
+            created_at: self.created_at,
+            description,
+        })
     }
 }
 

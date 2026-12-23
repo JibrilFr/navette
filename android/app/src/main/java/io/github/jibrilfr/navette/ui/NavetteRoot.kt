@@ -49,8 +49,20 @@ private object Screens {
     const val INVITE = "invite"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
+    const val PHONE = "phone"
+    const val APPS = "apps"
     const val DEVICE = "device/"
 }
+
+private val SETTINGS_SCREENS = listOf(Screens.SETTINGS, Screens.PHONE, Screens.APPS)
+
+/** Where the way back leads. */
+private fun parent(screen: String) =
+    when (screen) {
+        Screens.PHONE -> Screens.SETTINGS
+        Screens.APPS -> Screens.PHONE
+        else -> Screens.HOME
+    }
 
 @Composable
 fun NavetteRoot(
@@ -69,8 +81,22 @@ fun NavetteRoot(
         if (shown.isBroken) {
             BrokenScreen(session)
         } else if (state != null) {
-            CurrentScreen(session, state, shown.history) { onBack, network ->
-                SettingsScreen(session, network, usesSystemColors, onSystemColors, onBack)
+            CurrentScreen(session, state, shown.history) { network, screen, onScreen ->
+                when (screen) {
+                    Screens.PHONE -> {
+                        PhoneScreen(session.phone, { onScreen(Screens.APPS) }, { onScreen(Screens.SETTINGS) })
+                    }
+
+                    Screens.APPS -> {
+                        AppsScreen(session.phone.store, { onScreen(Screens.PHONE) })
+                    }
+
+                    else -> {
+                        val onPhone = { onScreen(Screens.PHONE) }
+                        val onBack = { onScreen(Screens.HOME) }
+                        SettingsScreen(session, network, usesSystemColors, onSystemColors, onPhone, onBack)
+                    }
+                }
             }
         }
     }
@@ -81,7 +107,7 @@ private fun CurrentScreen(
     session: Session,
     state: State,
     history: List<Exchange>,
-    settings: @Composable (onBack: () -> Unit, network: Network) -> Unit,
+    settings: @Composable (network: Network, screen: String, onScreen: (String) -> Unit) -> Unit,
 ) {
     var screen by rememberSaveable { mutableStateOf(Screens.HOME) }
     val creation by session.creator.state.collectAsStateWithLifecycle()
@@ -98,7 +124,7 @@ private fun CurrentScreen(
     val home = { screen = Screens.HOME }
     BackHandler(screen != Screens.HOME) {
         if (screen == Screens.INVITE || screen == Screens.JOIN) session.closePairing()
-        home()
+        screen = parent(screen)
     }
     val network = state.network
     val pairing = state.pairing
@@ -106,7 +132,7 @@ private fun CurrentScreen(
         session.closePairing()
         home()
     }
-    LaunchedEffect(network == null) { if (network == null && screen == Screens.SETTINGS) home() }
+    LaunchedEffect(network == null) { if (network == null && screen in SETTINGS_SCREENS) home() }
     when {
         screen == Screens.RECOVER -> {
             RecoverScreen(session, home, home)
@@ -123,7 +149,7 @@ private fun CurrentScreen(
 
         else -> {
             when (screen) {
-                Screens.SETTINGS -> settings(home, network)
+                in SETTINGS_SCREENS -> settings(network, screen) { screen = it }
                 Screens.INVITE -> InviteScreen(session, pairing, endPairing)
                 Screens.HISTORY -> HistoryScreen(session, history, home)
                 else -> NetworkScreens(session, network, screen, { screen = it })

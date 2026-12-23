@@ -28,6 +28,8 @@ pub enum Kind {
         /// The name of the file.
         name: Option<String>,
     },
+    /// A [`crate::message::Message`].
+    Message,
 }
 
 impl fmt::Debug for Kind {
@@ -36,6 +38,7 @@ impl fmt::Debug for Kind {
             Self::Text => "Text",
             Self::Image => "Image",
             Self::File { .. } => "File(<redacted>)",
+            Self::Message => "Message",
         })
     }
 }
@@ -73,6 +76,7 @@ impl Description {
             Kind::Text => (0, None),
             Kind::Image => (1, None),
             Kind::File { name } => (2, name.as_ref()),
+            Kind::Message => (3, None),
         };
         let flags = if self.one_time { ONE_TIME } else { 0 } | if self.sensitive { SENSITIVE } else { 0 };
         let mut writer = Writer::new();
@@ -106,6 +110,7 @@ impl Description {
             (0, None) => Kind::Text,
             (1, None) => Kind::Image,
             (2, name) => Kind::File { name },
+            (3, None) => Kind::Message,
             _ => return Err(Error::InvalidContent),
         };
         if flags & !(ONE_TIME | SENSITIVE) != 0 {
@@ -155,9 +160,13 @@ mod tests {
         described.sensitive = true;
         let mut one_time = Description::new(Kind::Text);
         one_time.one_time = true;
-        for description in
-            [described, one_time, Description::new(Kind::Image), Description::new(Kind::File { name: None })]
-        {
+        for description in [
+            described,
+            one_time,
+            Description::new(Kind::Message),
+            Description::new(Kind::Image),
+            Description::new(Kind::File { name: None }),
+        ] {
             let mut bytes = description.encode_prefix(5).unwrap();
             bytes.extend_from_slice(b"hello");
             assert_eq!(Description::decode_prefix(&bytes).unwrap(), (description, 5, &b"hello"[..]));
@@ -192,9 +201,9 @@ mod tests {
 
     #[test]
     fn refuses_unknown_kinds_flags_and_a_name_on_a_text() {
-        // [{1: 3, 2: 0}, b""], [{1: 0, 2: 4}, b""], [{1: 0, 2: 0, 4: "a"}, b""]
+        // [{1: 4, 2: 0}, b""], [{1: 0, 2: 4}, b""], [{1: 0, 2: 0, 4: "a"}, b""]
         for bytes in [
-            &[0x82, 0xa2, 1, 3, 2, 0, 0x40][..],
+            &[0x82, 0xa2, 1, 4, 2, 0, 0x40][..],
             &[0x82, 0xa2, 1, 0, 2, 4, 0x40],
             &[0x82, 0xa3, 1, 0, 2, 0, 4, 0x61, b'a', 0x40],
         ] {

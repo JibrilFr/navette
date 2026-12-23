@@ -3,8 +3,8 @@
 use super::inbox::Waiting;
 use super::links::CATCH_UP_TIME;
 use super::{
-    AcceptedItem, AckOutcome, BOOK_WAIT, Candidate, Clock, Engine, Event, HOUR, Key, Kind, Output, ReceivedFile, Route,
-    SHORT_LIFETIME, Zeroizing, inbox, packets, relay_frame,
+    AcceptedItem, AckOutcome, BOOK_WAIT, Candidate, Clock, Engine, Event, HOUR, Key, Kind, Message, Output,
+    ReceivedFile, Route, SHORT_LIFETIME, Zeroizing, inbox, packets, relay_frame,
 };
 use crate::storage::sync_directory;
 use crate::{Error, Result};
@@ -150,7 +150,8 @@ impl Engine {
             |storage, item, output| {
                 let Kind::File { name } = &item.description().kind else {
                     // Only files can be larger than what the relay takes.
-                    let is_small = length <= RELAY_MAX_PADDED_LEN;
+                    let is_message = item.description().kind == Kind::Message;
+                    let is_small = length <= if is_message { MAX_SMALL } else { RELAY_MAX_PADDED_LEN };
                     return if is_small { Ok(()) } else { Err(navette_core::Error::TooLarge.into()) };
                 };
                 if let Opened::Memory(content) = output {
@@ -188,6 +189,14 @@ impl Engine {
                 content
             }
         };
+        if accepted.description().kind == Kind::Message {
+            // A later version can say something that this one does not understand.
+            if let Ok(Some(message)) = Message::decode(&content) {
+                let (sender, created_at) = (accepted.sender(), accepted.created_at());
+                self.event(Event::Message { sender, created_at, message });
+            }
+            return self.acknowledge(&accepted, AckOutcome::Kept, clock);
+        }
         let candidate =
             Candidate { received_at: clock.steady, copied_at: self.inbox.copied_at(key), item: accepted, content };
         // If two copies have the same time, the last one received wins.

@@ -2,24 +2,82 @@
 
 use super::history::{Exchange, ExchangeContent, ExchangeKind};
 use super::state::{LinkState, Problem};
-use super::{IncomingFile, Inner, ReceivedCopy, hex};
+use super::{IncomingFile, Inner, Message, ReceivedCopy, ReceivedMessage, hex};
 use crate::Error;
 use crate::engine::{Clock, Engine, Event, ReceivedFile};
 use crate::relay::{Command, Host, Link};
 use navette_core::content::{Description, Kind};
 use navette_core::id::DeviceId;
+use navette_core::message::Notification;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::mpsc;
+
+/// How much later than its follower a message can arrive: it is forgotten after a minute.
+const OVERTAKING: u64 = 2 * 60 * 1000;
+const MAX_SUBJECTS: usize = 1024;
+
+/// What a message replaces.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Subject {
+    Call,
+    Ring,
+    Ringing,
+    Notification(String),
+}
+
+/// When the last message about each subject was made.
+#[derive(Default)]
+struct Latest(BTreeMap<(DeviceId, Subject), u64>);
+
+impl Latest {
+    /// Whether nothing later was already used about this subject.
+    fn accepts(&mut self, sender: DeviceId, subject: Subject, created_at: u64) -> bool {
+        let about = (sender, subject);
+        let last = self.0.get(&about).copied().unwrap_or_default();
+        // If the difference is larger, the clock of the sender was changed.
+        if created_at < last && last - created_at < OVERTAKING {
+            return false;
+        }
+        if self.0.len() >= MAX_SUBJECTS {
+            self.0.retain(|_, time| *time > created_at.saturating_sub(OVERTAKING));
+        }
+        if self.0.len() < MAX_SUBJECTS {
+            self.0.insert(about, created_at);
+        }
+        true
+    }
+}
 
 pub(super) struct AppHost {
     inner: Arc<Inner>,
     /// Weak, so that dropping the app stops the synchronisation.
     commands: mpsc::WeakUnboundedSender<Command>,
+    /// When the last message of each kind was sent, for those that tell a state.
+    latest: Latest,
 }
 
 impl AppHost {
     pub(super) fn new(inner: Arc<Inner>, commands: mpsc::WeakUnboundedSender<Command>) -> Self {
-        Self { inner, commands }
+        Self { inner, commands, latest: Latest::default() }
+    }
+
+    fn received_message(&mut self, sender: DeviceId, created_at: u64, message: Message) {
+        // The end of a call can overtake its start: only the latest state counts.
+        let subject = match &message {
+            Message::Call { .. } => Some(Subject::Call),
+            Message::Ring { .. } => Some(Subject::Ring),
+            Message::Ringing(_) => Some(Subject::Ringing),
+            Message::Notification(Notification { key, .. }) | Message::NotificationGone { key } => {
+                Some(Subject::Notification(key.clone()))
+            }
+            Message::Reply { .. } | Message::MuteApp { .. } | Message::ReplyFailed { .. } => None,
+        };
+        if subject.is_some_and(|subject| !self.latest.accepts(sender, subject, created_at)) {
+            return;
+        }
+        let (device_id, device) = (hex(sender.as_bytes()), self.inner.name_of(sender));
+        self.inner.config.platform.message(ReceivedMessage { device_id, device, message });
     }
 
     /// Does something with the engine, right after the current event.
@@ -44,6 +102,7 @@ impl Host for AppHost {
             Event::Clipboard { sender, description, content, .. } => {
                 self.inner.received_copy(sender, &description, &content);
             }
+            Event::Message { sender, created_at, message } => self.received_message(sender, created_at, message),
             Event::File(file) => self.later(move |inner, engine| inner.received_file(engine, &file)),
             Event::Failed(_) | Event::Expired(_) => self.inner.config.platform.not_delivered(),
             Event::WrongGeneration => self.inner.add_problem(Problem::WrongRecoveryKey),
@@ -94,7 +153,7 @@ impl Inner {
                 let mime_type = description.mime_type.clone().unwrap_or_else(|| "image/png".to_owned());
                 Some(ExchangeContent::Image { mime_type, bytes: content.to_vec() })
             }
-            Kind::File { .. } => None,
+            Kind::File { .. } | Kind::Message => None,
         };
         let Some(content) = content else { return };
         let device = self.name_of(sender);
@@ -147,5 +206,37 @@ pub(super) fn safe_name(name: &str) -> String {
         format!("_{name}")
     } else {
         name.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_does_not_undo_a_later_one() {
+        let (mut latest, now) = (Latest::default(), 1_800_000_000_000);
+        let (phone, other) = (DeviceId([1; 16]), DeviceId([2; 16]));
+        let notification = |key: &str| Subject::Notification(key.to_owned());
+        assert!(latest.accepts(phone, notification("a"), now));
+        assert!(!latest.accepts(phone, notification("a"), now - 1));
+        // Another notification, another subject and another phone have their own order.
+        assert!(latest.accepts(phone, notification("b"), now - 1));
+        assert!(latest.accepts(phone, Subject::Call, now - 1));
+        assert!(latest.accepts(other, notification("a"), now - 1));
+        // The clock of the phone went back.
+        assert!(latest.accepts(phone, notification("a"), now - OVERTAKING));
+        assert!(latest.accepts(phone, notification("a"), now - OVERTAKING + 1));
+    }
+
+    #[test]
+    fn what_is_remembered_has_a_limit() {
+        let (mut latest, phone) = (Latest::default(), DeviceId([1; 16]));
+        for key in 0..2 * MAX_SUBJECTS {
+            assert!(latest.accepts(phone, Subject::Notification(key.to_string()), 1));
+        }
+        assert_eq!(latest.0.len(), MAX_SUBJECTS);
+        assert!(latest.accepts(phone, Subject::Call, 2 * OVERTAKING));
+        assert_eq!(latest.0.len(), 1);
     }
 }

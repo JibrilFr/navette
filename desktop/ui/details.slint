@@ -1,7 +1,7 @@
 // The page of a device, the recent exchanges, the settings, and the choice of a device.
 import { Theme } from "theme.slint";
 import { Field, Frame, Icon, IconButton, Label, LinkRow, MainButton, Notice, Page, Separator, Soft, SwitchRow } from "components.slint";
-import { Device, Exchange, ExchangeKind, Model, Problem } from "model.slint";
+import { Device, DeviceKind, Exchange, ExchangeKind, Model, Problem } from "model.slint";
 import { Kinds } from "home.slint";
 import { Texts } from "texts.slint";
 
@@ -70,6 +70,18 @@ export component DeviceScreen inherits Page {
         text: @tr("Send a file");
         icon: @image-url("images/file.svg");
         clicked => { Model.pick-files(root.device.id); }
+    }
+    if root.device.kind == DeviceKind.phone && !root.device.is-this: MainButton {
+        property <bool> is-ringing: Model.ringing-device == root.device.id;
+        text: self.is-ringing ? @tr("Stop ringing") : @tr("Make it ring");
+        icon: @image-url("images/ring.svg");
+        is-main: false;
+        is-enabled: root.device.is-connected || self.is-ringing;
+        clicked => { Model.ring(root.device.id, !self.is-ringing); }
+    }
+    if Model.silent-device != "" && Model.silent-device == root.device.id: Notice {
+        text: @tr("This phone is not allowed to ring. Turn it on in Navette on the phone: Settings, then With your computers.");
+        is-problem: false;
     }
     if !root.device.is-this: Frame {
         SwitchRow {

@@ -28,6 +28,17 @@ const MAX_DOUBLINGS: u32 = 5;
 /// How many items are followed. The oldest ones that the relay already has are forgotten first, never the others.
 const MAX_ITEMS: usize = 512;
 
+/// Why an item is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Purpose {
+    /// It was copied. A later copy replaces it.
+    Clipboard,
+    /// The person sent it to some devices.
+    Direct,
+    /// It only makes sense for a moment: a restart forgets it, and nobody is told if it does not arrive.
+    Message,
+}
+
 /// What a packet holds.
 #[derive(Debug)]
 #[expect(clippy::large_enum_variant, reason = "there are only a few packets at a time")]
@@ -35,8 +46,7 @@ pub(super) enum Content {
     /// An item, whose chunks are in a file.
     Item {
         packet: ItemPacket,
-        /// A later copy replaces it.
-        is_clipboard: bool,
+        purpose: Purpose,
         /// Those that confirmed it.
         confirmed: BTreeSet<DeviceId>,
     },
@@ -90,7 +100,7 @@ impl Packet {
         match &self.content {
             Content::Small(bytes) if navette_core::packet::Packet::is_about_book(bytes) => Rank::Book,
             Content::Small(_) => Rank::Small,
-            Content::Item { is_clipboard: true, .. } => Rank::Copy,
+            Content::Item { purpose: Purpose::Clipboard | Purpose::Message, .. } => Rank::Copy,
             Content::Item { .. } => Rank::File,
         }
     }
@@ -124,6 +134,10 @@ impl Packet {
         let wait = RETRY_AFTER.saturating_mul(2_u64.saturating_pow(self.refusals.min(MAX_DOUBLINGS)));
         self.refusals = self.refusals.saturating_add(1);
         self.progress = Progress::Later(clock.steady.saturating_add(wait));
+    }
+
+    fn is_message(&self) -> bool {
+        matches!(self.content, Content::Item { purpose: Purpose::Message, .. })
     }
 
     /// Everything a restart must not lose: items, and confirmations. The rest is made again at each connection.
@@ -187,7 +201,8 @@ impl Outbox {
         for id in &self.withdrawn {
             writer.bytes(id);
         }
-        let kept: Vec<&Packet> = self.packets.iter().filter(|packet| packet.is_kept()).collect();
+        let kept: Vec<&Packet> =
+            self.packets.iter().filter(|packet| packet.is_kept() && !packet.is_message()).collect();
         writer.array(kept.len());
         for packet in kept {
             write_packet(&mut writer, packet);
@@ -256,7 +271,7 @@ impl Outbox {
     /// Forgets the previous copies, now that `recipients` get a later one.
     pub(super) fn replace_clipboard(&mut self, recipients: &[DeviceId]) {
         while let Some(position) = self.packets.iter().position(|packet| {
-            matches!(&packet.content, Content::Item { is_clipboard: true, .. })
+            matches!(&packet.content, Content::Item { purpose: Purpose::Clipboard, .. })
                 && packet.recipients.iter().all(|recipient| recipients.contains(recipient))
         }) {
             if let Some(packet) = self.remove(position) {
@@ -308,7 +323,7 @@ impl Outbox {
         while let Some(position) = self.packets.iter().position(|packet| packet.age(clock) >= packet.lifetime) {
             let packet = self.remove(position);
             expired.extend(packet.and_then(|packet| {
-                let is_clipboard = matches!(packet.content, Content::Item { is_clipboard: true, .. });
+                let is_clipboard = matches!(packet.content, Content::Item { purpose: Purpose::Clipboard, .. });
                 Some((packet.item()?.item_id(), packet.progress == Progress::Stored, is_clipboard))
             }));
         }
@@ -565,8 +580,8 @@ fn write_packet(writer: &mut Writer, packet: &Packet) {
         Content::Small(bytes) => {
             writer.uint(0).bytes(bytes);
         }
-        Content::Item { packet, is_clipboard, confirmed } => {
-            writer.uint(if *is_clipboard { 1 } else { 2 }).array(2).bytes(&packet.item().encode());
+        Content::Item { packet, purpose, confirmed } => {
+            writer.uint(if *purpose == Purpose::Clipboard { 1 } else { 2 }).array(2).bytes(&packet.item().encode());
             writer.array(confirmed.len());
             for device in confirmed {
                 writer.bytes(device.as_bytes());
@@ -593,7 +608,8 @@ fn read_packet(reader: &mut Reader<'_>) -> Result<Packet> {
         kind => {
             reader.array_of(2)?;
             let packet = ItemPacket::new(SealedItem::decode(reader.bytes()?)?)?;
-            Content::Item { packet, is_clipboard: kind == 1, confirmed: devices(reader)?.into_iter().collect() }
+            let purpose = if kind == 1 { Purpose::Clipboard } else { Purpose::Direct };
+            Content::Item { packet, purpose, confirmed: devices(reader)?.into_iter().collect() }
         }
     };
     Ok(Packet {

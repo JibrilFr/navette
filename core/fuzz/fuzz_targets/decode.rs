@@ -5,6 +5,7 @@ use libfuzzer_sys::fuzz_target;
 use navette_core::ack::Ack;
 use navette_core::book::{Book, Entry};
 use navette_core::item::SealedItem;
+use navette_core::message::Message;
 use navette_core::receive_key::Announcement;
 use navette_core::recovery::RecoveryWords;
 use navette_core::relay_url::RelayUrl;
@@ -26,6 +27,9 @@ fuzz_target!(|bytes: &[u8]| {
     if let Ok(entry) = Entry::decode(bytes) {
         assert_eq!(entry.encoded(), bytes);
         let _ = Book::from_entries(&[entry]);
+    }
+    if let Ok(Some(message)) = Message::decode(bytes) {
+        assert_eq!(message.encode(), bytes);
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
         let _ = RecoveryWords::parse(text);

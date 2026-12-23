@@ -12,8 +12,10 @@ import io.github.jibrilfr.navette.core.ExchangeContent
 import io.github.jibrilfr.navette.core.Failure
 import io.github.jibrilfr.navette.core.IncomingFile
 import io.github.jibrilfr.navette.core.LinkState
+import io.github.jibrilfr.navette.core.Message
 import io.github.jibrilfr.navette.core.Navette
 import io.github.jibrilfr.navette.core.State
+import io.github.jibrilfr.navette.phone.PhoneLink
 import io.github.jibrilfr.navette.platform.Clipboard
 import io.github.jibrilfr.navette.platform.KeystoreStorage
 import io.github.jibrilfr.navette.platform.LocalNetwork
@@ -66,6 +68,7 @@ class Session(
 
     val shown: StateFlow<Shown> = mutableShown.asStateFlow()
     val creator = Creator(this, storage)
+    val phone = PhoneLink(app, this)
 
     val isConnected: Boolean
         get() {
@@ -101,6 +104,7 @@ class Session(
                 )
         }
         watchNetwork()
+        phone.start()
     }
 
     /** The person looks at the app: what could not be done in the background can be done now. */
@@ -108,6 +112,7 @@ class Session(
         val current = shown.value
         if (current.isBroken) scope.launch(Dispatchers.IO) { open() }
         current.state?.network?.let { SyncService.update(app, it) }
+        phone.resume()
         checkConnection()
     }
 
@@ -201,6 +206,11 @@ class Session(
         ) {
             copies.trySend(Incoming(content, oneTime, sensitive))
         }
+
+        override fun message(
+            deviceId: String,
+            message: Message,
+        ) = phone.receive(deviceId, message)
 
         override fun file(file: IncomingFile) {
             scope.launch(Dispatchers.IO) {

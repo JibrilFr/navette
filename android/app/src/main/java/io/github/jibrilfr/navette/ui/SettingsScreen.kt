@@ -28,6 +28,7 @@ fun SettingsScreen(
     network: Network,
     usesSystemColors: Boolean,
     onSystemColors: (Boolean) -> Unit,
+    onPhone: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -36,6 +37,14 @@ fun SettingsScreen(
     var isLeaving by remember { mutableStateOf(false) }
     Page(stringResource(R.string.settings), onBack, modifier) {
         BackgroundNotice()
+        Frame {
+            LinkRow(
+                stringResource(R.string.with_computers),
+                R.drawable.ic_desktop,
+                onPhone,
+                detail = stringResource(R.string.with_computers_detail),
+            )
+        }
         Frame {
             LinkRow(
                 stringResource(R.string.hide_notification),

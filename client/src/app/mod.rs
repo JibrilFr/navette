@@ -24,6 +24,7 @@ use crate::storage::{SecretStore, Storage};
 use history::History;
 use navette_core::book::{Book, GroupSecrets, Operation};
 use navette_core::id::{DeviceId, ItemId};
+pub use navette_core::message::{Message, Notification, Ringing};
 use navette_core::recovery::{RecoveryKeys, RecoveryWords};
 use navette_core::relay_url::RelayUrl;
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -52,6 +53,17 @@ pub struct ReceivedCopy {
     pub one_time: bool,
     /// Its preview must be hidden.
     pub sensitive: bool,
+}
+
+/// What another device says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReceivedMessage {
+    /// The identifier of the device, to answer it.
+    pub device_id: String,
+    /// Its name.
+    pub device: String,
+    /// The message.
+    pub message: Message,
 }
 
 /// A file to save where the person finds it. Then call [`App::file_saved`].
@@ -89,6 +101,8 @@ pub trait Platform: Send + Sync {
     fn changed(&self);
     /// Puts something on the clipboard.
     fn clipboard(&self, copy: ReceivedCopy);
+    /// Does what another device asks, if the person allowed it here.
+    fn message(&self, message: ReceivedMessage);
     /// Saves a file.
     fn file(&self, file: IncomingFile);
     /// An item could not reach every device.

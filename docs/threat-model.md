@@ -60,6 +60,17 @@ If the words leak, replace them at once from any device: once the replacement is
 If an attacker uses the leaked key too, the two uses conflict: the network detects it and freezes rather than letting either
 side win, the apps explain what happened, and you start over with a new network.
 
+## Calls, notifications and ringing
+
+These functions are off until you turn them on, on the phone. The messages are encrypted like copies, expire after a
+minute and are not kept in the history. Once they are on:
+
+- The notifications of the apps you chose appear on **all** your connected computers, codes received by text message
+  included. Anyone who sees the screen of the computer sees them, and Windows keeps them in its notification center.
+  Notifications of a work profile, and those that their app marks as secret, are never sent.
+- A stolen and unlocked computer can read these notifications, answer them and make the phone ring until you remove it.
+- Computers learn that a call takes place, never who calls.
+
 ## What Navette does not promise
 
 - To protect a device that is already infected.

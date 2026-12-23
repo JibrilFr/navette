@@ -19,6 +19,7 @@ import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.IncomingFile
 import io.github.jibrilfr.navette.core.LinkState
 import io.github.jibrilfr.navette.core.Network
+import io.github.jibrilfr.navette.phone.RingingNotification
 
 /** The notifications. None of them shows a content. */
 object Notifications {
@@ -40,6 +41,7 @@ object Notifications {
                 connection,
                 channel(context, FILES, R.string.channel_files, NotificationManager.IMPORTANCE_DEFAULT),
                 channel(context, PROBLEMS, R.string.channel_problems, NotificationManager.IMPORTANCE_DEFAULT),
+                RingingNotification.channel(context),
             ),
         )
     }
@@ -112,7 +114,7 @@ object Notifications {
         .setContentIntent(open(context))
         .setAutoCancel(true)
 
-    private fun builder(
+    internal fun builder(
         context: Context,
         channel: String,
     ) = NotificationCompat
@@ -125,16 +127,17 @@ object Notifications {
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun show(
+    internal fun show(
         context: Context,
         id: Int,
         notification: NotificationCompat.Builder,
+        change: (Notification) -> Unit = {},
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val state = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             if (state != PackageManager.PERMISSION_GRANTED) return
         }
-        NotificationManagerCompat.from(context).notify(id, notification.build())
+        NotificationManagerCompat.from(context).notify(id, notification.build().also(change))
     }
 }
 

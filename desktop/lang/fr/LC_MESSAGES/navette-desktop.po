@@ -26,6 +26,18 @@ msgid "Send a file"
 msgstr "Envoyer un fichier"
 
 msgctxt "DeviceScreen"
+msgid "Stop ringing"
+msgstr "Arrêter la sonnerie"
+
+msgctxt "DeviceScreen"
+msgid "Make it ring"
+msgstr "Faire sonner"
+
+msgctxt "DeviceScreen"
+msgid "This phone is not allowed to ring. Turn it on in Navette on the phone: Settings, then With your computers."
+msgstr "Ce téléphone n’a pas le droit de sonner. Active-le dans Navette sur le téléphone : Réglages, puis Avec tes ordinateurs."
+
+msgctxt "DeviceScreen"
 msgid "Receives my copies"
 msgstr "Reçoit mes copies"
 
@@ -670,6 +682,26 @@ msgstr "Mots de secours : {}"
 msgctxt "Texts"
 msgid "Sent to {}"
 msgstr "Envoyé à {}"
+
+msgctxt "Texts"
+msgid "Reply"
+msgstr "Répondre"
+
+msgctxt "Texts"
+msgid "Send"
+msgstr "Envoyer"
+
+msgctxt "Texts"
+msgid "Do not show {} anymore"
+msgstr "Ne plus afficher {}"
+
+msgctxt "Texts"
+msgid "Your answer was not sent: the notification is gone from the phone"
+msgstr "Ta réponse n’est pas partie : la notification n’est plus sur le téléphone"
+
+msgctxt "Texts"
+msgid "The phone could not be reached"
+msgstr "Le téléphone n’a pas pu être joint"
 
 msgctxt "Texts"
 msgid "Your copy was sent"

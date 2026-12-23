@@ -157,4 +157,22 @@
     <string name="start_again">Recommencer</string>
     <string name="start_again_title">Recommencer sur cet appareil ?</string>
     <string name="start_again_text">Navette efface ses clés et ses échanges sur cet appareil. Relie-le ensuite à tes autres appareils.</string>
+    <string name="with_computers">Avec tes ordinateurs</string>
+    <string name="with_computers_detail">Appels, notifications, sonnerie</string>
+    <string name="with_computers_text">Tout est désactivé tant que tu ne l’actives pas. Ça passe par ton réseau, chiffré comme tes copies.</string>
+    <string name="pause_calls">Pause pendant les appels</string>
+    <string name="pause_calls_detail">La musique et les vidéos s’arrêtent sur les ordinateurs quand on t’appelle, puis reprennent</string>
+    <string name="can_ring">Faire sonner depuis un ordinateur</string>
+    <string name="can_ring_detail">Pour retrouver ce téléphone, même en silencieux</string>
+    <string name="share_notifications">Notifications sur les ordinateurs</string>
+    <string name="share_notifications_detail">Tu choisis les applis. Tu peux répondre depuis l’ordinateur quand l’appli le permet. Les codes reçus par SMS s’affichent aussi</string>
+    <string name="choose_apps">Choisir les applis</string>
+    <string name="choose_apps_detail">Aucune n’est activée au départ</string>
+    <string name="needs_notification_access">Android doit autoriser Navette à lire les notifications. Appuie pour ouvrir ses réglages.</string>
+    <string name="new_apps">Activer automatiquement les nouvelles applis</string>
+    <string name="new_apps_detail">Et celles que tu n’as pas réglées ci-dessous</string>
+    <string name="search_app">Chercher une appli</string>
+    <string name="channel_ringing">Retrouver ce téléphone</string>
+    <string name="ringing">Un ordinateur cherche ce téléphone</string>
+    <string name="stop_ringing">Arrêter</string>
 </resources>

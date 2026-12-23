@@ -1,5 +1,6 @@
 mod failures;
 mod links;
+mod messages;
 mod relay;
 
 use super::*;

@@ -3403,6 +3403,7 @@ dependencies = [
  "tauri-winrt-notification",
  "tempfile",
  "tokio",
+ "windows",
  "windows-dpapi",
  "windows-registry",
  "winresource",
