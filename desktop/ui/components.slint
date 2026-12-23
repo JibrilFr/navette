@@ -1,6 +1,5 @@
 // The pieces that every screen uses.
 import { Theme } from "theme.slint";
-import { ScrollView } from "std-widgets.slint";
 
 export component Label inherits Text {
     color: Theme.ink;
@@ -90,6 +89,9 @@ export component Clickable inherits Rectangle {
     scope := FocusScope {
         enabled: root.is-enabled;
         focus-on-click: false;
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { root.ensure-visible(ScrollBehavior.smooth); }
+        }
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == Key.Space) {
                 root.clicked();
@@ -176,6 +178,16 @@ export component SmallButton inherits Clickable {
     }
 }
 
+// Two buttons, side by side, or one above the other where there is no room.
+export component Pair inherits FlexboxLayout {
+    in property <bool> is-stacked: false;
+    flex-direction: is-stacked ? column : row;
+    flex-wrap: no-wrap;
+    height: is-stacked ? 108px : 48px;
+    alignment: stretch;
+    spacing: 12px;
+}
+
 // A white frame around rows.
 export component Frame inherits Rectangle {
     background: Theme.surface;
@@ -209,8 +221,6 @@ export component LinkRow inherits Clickable {
     in property <bool> has-arrow: true;
 
     label: text + text-end + (detail == "" ? "" : ", " + detail) + (state == "" ? "" : ", " + state);
-    min-height: 60px;
-
     HorizontalLayout {
         padding: 10px;
         padding-left: 16px;
@@ -291,8 +301,6 @@ export component SwitchRow inherits Clickable {
     accessible-description: detail;
     accessible-checkable: true;
     accessible-checked: is-on;
-    min-height: 64px;
-
     HorizontalLayout {
         padding: 12px;
         padding-left: 20px;
@@ -307,8 +315,10 @@ export component SwitchRow inherits Clickable {
             }
             if root.detail != "": SilentSoft { text: root.detail; }
         }
+        // The row is as high as its text, but never too thin.
         VerticalLayout {
             alignment: center;
+            min-height: 40px;
             Rectangle {
                 width: 46px;
                 height: 26px;
@@ -338,15 +348,15 @@ export component CheckRow inherits Clickable {
     accessible-role: checkbox;
     accessible-checkable: true;
     accessible-checked: is-checked;
-    min-height: 48px;
-
     HorizontalLayout {
         padding: 8px;
         padding-left: 20px;
         padding-right: 20px;
         spacing: 14px;
+        // The row is as high as its text, but never too thin.
         VerticalLayout {
             alignment: center;
+            min-height: 32px;
             Rectangle {
                 width: 22px;
                 height: 22px;
@@ -374,9 +384,12 @@ export component CheckRow inherits Clickable {
 export component Field inherits VerticalLayout {
     in property <string> label;
     in property <bool> is-multiline: false;
+    // It takes the keyboard when it appears.
+    in property <bool> is-first: false;
     in-out property <string> text <=> input.text;
     callback accepted();
     spacing: 6px;
+    init => { if (root.is-first) { input.focus(); } }
 
     Soft { text: root.label; }
     Rectangle {
@@ -403,46 +416,15 @@ export component Field inherits VerticalLayout {
             selection-background-color: Theme.soft;
             selection-foreground-color: Theme.background;
             accessible-label: root.label;
+            changed has-focus => { if (self.has-focus) { root.ensure-visible(ScrollBehavior.smooth); } }
             accepted => { root.accepted(); }
-        }
-    }
-}
-
-// A screen with a title, that scrolls.
-export component Page inherits Rectangle {
-    in property <string> title;
-    in property <bool> has-back: true;
-    callback back();
-
-    VerticalLayout {
-        HorizontalLayout {
-            padding: 20px;
-            padding-left: root.has-back ? 20px : 32px;
-            padding-bottom: 10px;
-            spacing: 8px;
-            if root.has-back: IconButton {
-                label: @tr("Back");
-                icon: @image-url("images/back.svg");
-                clicked => { root.back(); }
-            }
-            Label {
-                text: root.title;
-                font-size: 24px;
-                font-weight: 600;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                accessible-role: AccessibleRole.text;
-            }
-        }
-        ScrollView {
-            horizontal-scrollbar-policy: always-off;
-            vertical-stretch: 1;
-            VerticalLayout {
-                alignment: start;
-                padding: 32px;
-                padding-top: 6px;
-                spacing: 16px;
-                @children
+            // No text here needs several lines: they only wrap.
+            key-pressed(event) => {
+                if (root.is-multiline && event.text == Key.Return) {
+                    root.accepted();
+                    return accept;
+                }
+                reject
             }
         }
     }

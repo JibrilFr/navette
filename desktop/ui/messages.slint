@@ -1,6 +1,6 @@
 // What Navette says to the person: a problem, a question, how far something went.
 import { Theme } from "theme.slint";
-import { Icon, IconButton, Label, MainButton, Name, Silent, SilentSoft, SmallButton, Soft } from "components.slint";
+import { Icon, IconButton, Label, MainButton, Name, Pair, Silent, SilentSoft, SmallButton, Soft } from "components.slint";
 import { DeliveryStep, Model, NotSent, Problem, Sending } from "model.slint";
 import { Texts } from "texts.slint";
 
@@ -29,12 +29,13 @@ export component Question inherits VerticalLayout {
     callback confirmed();
     callback cancelled();
     spacing: 12px;
+    // It is often lower than the button that opened it.
+    init => { root.ensure-visible(ScrollBehavior.smooth); }
     Notice {
         text: root.question;
         is-problem: false;
     }
-    HorizontalLayout {
-        spacing: 12px;
+    Pair {
         MainButton {
             text: @tr("Cancel");
             is-main: false;
@@ -49,26 +50,43 @@ export component Question inherits VerticalLayout {
     }
 }
 
-// A button that asks a question.
-export component Confirmed inherits VerticalLayout {
+// A button that asks a question. Escape takes it back.
+export component Confirmed inherits FocusScope {
     in property <string> text;
     in property <string> question;
     in property <string> answer;
     property <bool> is-asking;
     callback confirmed();
-    if !root.is-asking: MainButton {
-        text: root.text;
-        icon: @image-url("images/delete.svg");
-        is-main: false;
-        clicked => { root.is-asking = true; }
-    }
-    if root.is-asking: Question {
-        question: root.question;
-        answer: root.answer;
-        cancelled => { root.is-asking = false; }
-        confirmed => {
+    focus-on-tab-navigation: false;
+    key-pressed(event) => {
+        if (root.is-asking && event.text == Key.Escape) {
             root.is-asking = false;
-            root.confirmed();
+            return accept;
+        }
+        reject
+    }
+    VerticalLayout {
+        if !root.is-asking: MainButton {
+            text: root.text;
+            icon: @image-url("images/delete.svg");
+            is-main: false;
+            clicked => {
+                root.is-asking = true;
+                root.focus();
+            }
+        }
+        if root.is-asking: Question {
+            question: root.question;
+            answer: root.answer;
+            cancelled => {
+                root.is-asking = false;
+                root.focus();
+            }
+            confirmed => {
+                root.is-asking = false;
+                root.focus();
+                root.confirmed();
+            }
         }
     }
 }
@@ -87,8 +105,7 @@ export component OutCard inherits Rectangle {
             font-weight: 500;
             accessible-live-region: assertive;
         }
-        if !root.is-joining && !root.is-leaving: HorizontalLayout {
-            spacing: 12px;
+        if !root.is-joining && !root.is-leaving: Pair {
             MainButton {
                 text: @tr("Join again");
                 horizontal-stretch: 1;
@@ -107,8 +124,7 @@ export component OutCard inherits Rectangle {
                 ? @tr("Navette forgets this network and its exchanges on this device, then you link it again from another one.")
                 : @tr("Navette forgets this network and its exchanges on this device. Your files stay in your downloads.");
         }
-        if root.is-joining || root.is-leaving: HorizontalLayout {
-            spacing: 12px;
+        if root.is-joining || root.is-leaving: Pair {
             MainButton {
                 text: @tr("Cancel");
                 is-main: false;

@@ -1,10 +1,9 @@
 // What is shown until this device has a network.
-import { Theme } from "theme.slint";
-import { CheckRow, Clickable, Field, Frame, Label, LinkRow, MainButton, Page, Separator, Silent, SmallButton, Soft } from "components.slint";
+import { CheckRow, Clickable, Field, Frame, Label, LinkRow, MainButton, Separator, Silent, SmallButton, Soft } from "components.slint";
 import { Notice } from "messages.slint";
-import { Model, Problem, Screen } from "model.slint";
+import { Page } from "page.slint";
+import { Model, Screen } from "model.slint";
 import { Kinds } from "home.slint";
-import { Texts } from "texts.slint";
 
 export component WelcomeScreen inherits Page {
     title: @tr("Welcome to Navette");
@@ -57,28 +56,34 @@ export component WayScreen inherits Page {
 
 export component CreateLocalScreen inherits Page {
     title: @tr("Locally only");
+    action: @tr("Start");
+    can-act: name.text != "" && !Model.is-busy;
+    problem: Model.problem;
+    has-first-field: true;
+    act => { Model.create-local(name.text); }
     Soft { text: @tr("Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back."); }
     name := Field {
         label: @tr("Name of this device");
         text: Model.own-name;
+        is-first: true;
+        accepted => { root.submit(); }
     }
     Soft { text: @tr("Windows may ask whether Navette can use your network: allow it on private networks."); }
-    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
-    MainButton {
-        text: @tr("Start");
-        is-enabled: name.text != "" && !Model.is-busy;
-        clicked => { Model.create-local(name.text); }
-    }
 }
 
 export component CreateScreen inherits Page {
     title: @tr("Your relay");
+    action: Model.is-busy ? @tr("Connecting…") : @tr("Connect");
+    can-act: relay.text != "" && name.text != "" && code.text != "" && !Model.is-busy;
+    problem: Model.problem;
+    act => { Model.create(relay.text, code.text, name.text); }
     Soft {
         text: @tr("Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data.");
     }
     code := Field {
         label: @tr("1. Copy this setup code");
         text: Model.setup-code;
+        accepted => { root.submit(); }
     }
     MainButton {
         text: @tr("Copy");
@@ -92,17 +97,15 @@ export component CreateScreen inherits Page {
         is-main: false;
         clicked => { Model.open-cloudflare(); }
     }
-    relay := Field { label: @tr("3. Enter the address of the relay, which ends in workers.dev"); }
+    relay := Field {
+        label: @tr("3. Enter the address of the relay, which ends in workers.dev");
+        accepted => { root.submit(); }
+    }
     Soft { text: @tr("On Cloudflare, open navette-relay, then the Domains tab. If the workers.dev address is off, turn it on. You can keep the copy on GitHub private."); }
     name := Field {
         label: @tr("Name of this device");
         text: Model.own-name;
-    }
-    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
-    MainButton {
-        text: Model.is-busy ? @tr("Connecting…") : @tr("Connect");
-        is-enabled: relay.text != "" && name.text != "" && code.text != "" && !Model.is-busy;
-        clicked => { Model.create(relay.text, code.text, name.text); }
+        accepted => { root.submit(); }
     }
 }
 
@@ -121,6 +124,10 @@ component MenuRow inherits Clickable {
 export component WordsScreen inherits Page {
     title: @tr("Your recovery words");
     has-back: false;
+    action: @tr("Next");
+    can-act: kept.is-checked;
+    problem: Model.problem;
+    act => { Model.words-kept(); }
     menu := PopupWindow {
         x: download.absolute-position.x - root.absolute-position.x + download.width - self.width;
         y: download.absolute-position.y - root.absolute-position.y + download.height;
@@ -179,7 +186,6 @@ export component WordsScreen inherits Page {
         text: @tr("Saved. This file is not encrypted: keep it somewhere safe.");
         is-problem: false;
     }
-    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
     Soft { text: @tr("Relay: {}", Model.relay); }
     kept := CheckRow {
         property <bool> is-on;
@@ -188,31 +194,33 @@ export component WordsScreen inherits Page {
         border-radius: 14px;
         clicked => { self.is-on = !self.is-on; }
     }
-    MainButton {
-        text: @tr("Next");
-        is-enabled: kept.is-checked;
-        clicked => { Model.words-kept(); }
-    }
 }
 
 export component RecoverScreen inherits Page {
+    // Kept if the relay refuses them.
+    property <string> relay: Model.relay;
+    property <string> words;
+    property <string> name: Model.own-name;
     title: @tr("Get your network back");
+    action: Model.is-busy ? @tr("Connecting…") : Model.is-choosing-devices ? @tr("Get it back") : @tr("Next");
+    can-act: !Model.is-busy && (Model.is-choosing-devices ? name != "" : relay != "" && words != "");
+    problem: Model.problem;
+    has-first-field: true;
+    act => { if (Model.is-choosing-devices) { Model.finish-recovery(name); } else { Model.start-recovery(relay, words); } }
     if !Model.is-choosing-devices: VerticalLayout {
         spacing: 16px;
         Soft { text: @tr("Enter the address of your relay and your 12 words."); }
-        relay := Field {
+        Field {
             label: @tr("Relay address");
-            text: Model.relay;
+            text <=> root.relay;
+            is-first: true;
+            accepted => { root.submit(); }
         }
-        words := Field {
+        Field {
             label: @tr("12 recovery words");
+            text <=> root.words;
             is-multiline: true;
-        }
-        if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
-        MainButton {
-            text: Model.is-busy ? @tr("Connecting…") : @tr("Next");
-            is-enabled: relay.text != "" && words.text != "" && !Model.is-busy;
-            clicked => { Model.start-recovery(relay.text, words.text); }
+            accepted => { root.submit(); }
         }
     }
     if Model.is-choosing-devices: VerticalLayout {
@@ -225,15 +233,10 @@ export component RecoverScreen inherits Page {
                 clicked => { Model.keep(index, !device.is-kept); }
             }
         }
-        name := Field {
+        Field {
             label: @tr("Name of this device");
-            text: Model.own-name;
-        }
-        if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
-        MainButton {
-            text: Model.is-busy ? @tr("Connecting…") : @tr("Get it back");
-            is-enabled: name.text != "" && !Model.is-busy;
-            clicked => { Model.finish-recovery(name.text); }
+            text <=> root.name;
+            accepted => { root.submit(); }
         }
     }
 }

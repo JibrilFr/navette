@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Separator, Silent, Soft } from "components.slint";
+import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Pair, Separator, Silent, Soft } from "components.slint";
 import { Notice, NotSentCard, OutCard, SendingRow } from "messages.slint";
 import { Device, DeviceKind, LinkStep, Model, Problem, Screen, Sharing } from "model.slint";
 import { Texts } from "texts.slint";
@@ -60,13 +60,16 @@ export component HomeScreen inherits Rectangle {
     property <bool> is-removed: Model.out == Problem.removed;
     property <bool> can-send: Model.devices.length > 1 && !root.is-removed;
 
+    property <length> side: max(32px, (root.width - 760px) / 2);
+
     VerticalLayout {
-        padding: 32px;
         padding-top: 24px;
         padding-bottom: 16px;
         spacing: 14px;
 
         HorizontalLayout {
+            padding-left: root.side;
+            padding-right: root.side;
             Label {
                 text: @tr("Your devices");
                 font-size: 18px;
@@ -86,6 +89,8 @@ export component HomeScreen inherits Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
                 alignment: start;
+                padding-left: root.side;
+                padding-right: root.side;
                 spacing: 14px;
                 if Model.out != Problem.none: OutCard { }
                 for problem in Model.problems: Rectangle {
@@ -119,8 +124,8 @@ export component HomeScreen inherits Rectangle {
                         clicked => { Model.invite(false); }
                     }
                 }
-                if !root.is-removed: HorizontalLayout {
-                    spacing: 12px;
+                if !root.is-removed: Pair {
+                    is-stacked: root.width < 500px;
                     MainButton {
                         text: @tr("Send a file");
                         icon: @image-url("images/file.svg");
@@ -153,6 +158,8 @@ export component HomeScreen inherits Rectangle {
 
         HorizontalLayout {
             alignment: start;
+            padding-left: root.side - 10px;
+            padding-right: root.side;
             spacing: 14px;
             SmallLink {
                 text: @tr("Recent exchanges");

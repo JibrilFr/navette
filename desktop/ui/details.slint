@@ -1,14 +1,16 @@
 // The page of a device, the recent exchanges, the settings, and the choice of a device.
 import { Theme } from "theme.slint";
-import { Field, Frame, IconButton, Label, LinkRow, MainButton, Page, Separator, SmallButton, Soft, SwitchRow } from "components.slint";
+import { Field, Frame, IconButton, Label, LinkRow, MainButton, Separator, SmallButton, Soft, SwitchRow } from "components.slint";
 import { Confirmed, Notice } from "messages.slint";
-import { DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, Problem } from "model.slint";
+import { Page } from "page.slint";
+import { DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model } from "model.slint";
 import { Kinds } from "home.slint";
 import { Texts } from "texts.slint";
 
 export component DeviceScreen inherits Page {
     property <Device> device: Model.device;
     title: Kinds.name(device);
+    problem: Model.problem;
     Soft { text: Kinds.state(root.device); }
     HorizontalLayout {
         spacing: 12px;
@@ -29,7 +31,6 @@ export component DeviceScreen inherits Page {
             }
         }
     }
-    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
     if !root.device.is-this: MainButton {
         text: @tr("Send a file");
         icon: @image-url("images/file.svg");
@@ -116,11 +117,11 @@ component ExchangeRow inherits HorizontalLayout {
 
 export component HistoryScreen inherits Page {
     title: @tr("Recent exchanges");
+    problem: Model.problem;
     if Model.exchanges.length == 0: Soft { text: @tr("What you send and receive will appear here."); }
     if Model.exchanges.length > 0: Soft {
         text: @tr("Kept 7 days, encrypted on this device. Click to copy again, or to show a file. A code of 6 digits is not kept here, and it leaves the clipboard after 2 minutes.");
     }
-    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
     if Model.exchanges.length > 0: Frame {
         for exchange[index] in Model.exchanges: VerticalLayout {
             if index > 0: Separator { }
@@ -137,7 +138,7 @@ export component HistoryScreen inherits Page {
 
 export component SettingsScreen inherits Page {
     title: @tr("Settings");
-    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
+    problem: Model.problem;
     Frame {
         SwitchRow {
             text: @tr("Start with Windows");
@@ -167,11 +168,14 @@ export component SettingsScreen inherits Page {
             clicked => { Model.set-system-colors(!Theme.uses-system-colors); }
         }
     }
-    Label {
-        text: @tr("Your relay");
-        font-weight: 600;
+    if Model.relay != "": VerticalLayout {
+        spacing: 4px;
+        Label {
+            text: @tr("Your relay");
+            font-weight: 600;
+        }
+        Soft { text: Model.relay; }
     }
-    Soft { text: Model.relay; }
     Confirmed {
         text: @tr("Leave the network");
         question: @tr("Navette erases its keys and its exchanges on this device. Then remove it from another device.");
@@ -183,8 +187,8 @@ export component SettingsScreen inherits Page {
 
 export component ChooseScreen inherits Page {
     title: @tr("Send to which device?");
+    problem: Model.problem;
     Soft { text: Model.files-to-send; }
-    if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
     Frame {
         for device[index] in Model.choices: VerticalLayout {
             if index > 0: Separator { }
