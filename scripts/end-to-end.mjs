@@ -44,7 +44,11 @@ function createCertificate() {
   const authority = ["-addext", "basicConstraints=critical,CA:FALSE"];
   const files = ["-keyout", key, "-out", certificate];
   const env = { ...process.env, MSYS_NO_PATHCONV: "1" };
-  const status = run("openssl", ["req", "-x509", "-nodes", "-days", "2", ...curve, ...subject, ...authority, ...files], { env });
+  const status = run(
+    "openssl",
+    ["req", "-x509", "-nodes", "-days", "2", ...curve, ...subject, ...authority, ...files],
+    { env },
+  );
   if (status !== 0) throw new Error("openssl failed");
 }
 
@@ -52,7 +56,16 @@ function createCertificate() {
 async function withRelay(name, action) {
   const port = await freePort();
   const wrangler = join(root, "server", "node_modules", "wrangler", "bin", "wrangler.js");
-  const options = ["--port", port, "--local-protocol", "https", "--https-key-path", key, "--https-cert-path", certificate];
+  const options = [
+    "--port",
+    port,
+    "--local-protocol",
+    "https",
+    "--https-key-path",
+    key,
+    "--https-cert-path",
+    certificate,
+  ];
   const state = ["--persist-to", join(directory, name)];
   const relay = spawn(process.execPath, [wrangler, "dev", ...options.map(String), ...state], {
     cwd: join(root, "server"),
@@ -86,14 +99,26 @@ try {
   createCertificate();
   if (process.argv.includes("--serve")) {
     await withRelay("serve", async (variables) => {
-      console.log(JSON.stringify(variables));
+      process.stdout.write(`${JSON.stringify(variables)}\n`);
       await new Promise((resolve) => process.stdin.once("data", resolve).once("end", resolve));
       process.stdin.destroy();
     });
   } else {
     for (const test of ["relay", "app"]) {
-      const args = ["test", "-p", "navette-client", "--test", test, ...process.argv.slice(2), "--", "--ignored", "--nocapture"];
-      status ||= await withRelay(test, async (variables) => run("cargo", args, { env: { ...process.env, ...variables } }));
+      const args = [
+        "test",
+        "-p",
+        "navette-client",
+        "--test",
+        test,
+        ...process.argv.slice(2),
+        "--",
+        "--ignored",
+        "--nocapture",
+      ];
+      status ||= await withRelay(test, async (variables) =>
+        run("cargo", args, { env: { ...process.env, ...variables } }),
+      );
     }
   }
 } finally {

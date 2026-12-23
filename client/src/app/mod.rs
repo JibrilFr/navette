@@ -26,7 +26,9 @@ use navette_core::book::{Book, GroupSecrets, Operation};
 use navette_core::id::{DeviceId, ItemId};
 use navette_core::recovery::{RecoveryKeys, RecoveryWords};
 use navette_core::relay_url::RelayUrl;
+use qrcodegen::{QrCode, QrCodeEcc};
 use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::PemObject as _;
 use state::Seen;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc as channel};
@@ -363,4 +365,17 @@ fn device_id(text: &str) -> Result<DeviceId> {
 
 fn item_id(text: &str) -> Result<ItemId> {
     from_hex(text).map(ItemId)
+}
+
+/// Draws a text as a QR code: its rows, where `true` is dark. It is empty if the text is too long.
+#[must_use]
+pub fn qr_code(text: &str) -> Vec<Vec<bool>> {
+    let Ok(code) = QrCode::encode_text(text, QrCodeEcc::Medium) else { return Vec::new() };
+    (0..code.size()).map(|y| (0..code.size()).map(|x| code.get_module(x, y)).collect()).collect()
+}
+
+/// Reads a certificate for [`Config::extra_certificates`].
+#[must_use]
+pub fn certificate_from_pem(pem: &[u8]) -> Option<CertificateDer<'static>> {
+    CertificateDer::from_pem_slice(pem).ok()
 }

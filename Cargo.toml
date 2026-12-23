@@ -14,6 +14,7 @@ repository = "https://github.com/JibrilFr/navette"
 publish = false
 
 [workspace.dependencies]
+navette-client = { path = "client" }
 navette-core = { path = "core" }
 
 # Cryptography (docs/adr/0003). Nothing here is ours: standard constructions, RustCrypto and dalek implementations.

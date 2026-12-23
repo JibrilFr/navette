@@ -1,7 +1,18 @@
-//! Bridge between the Navette core and the Android app.
+//! Bridge between Navette and its Android app.
 //!
-//! UniFFI generates the Kotlin bindings from the functions exported here. Only thin wrappers
-//! live in this crate: all the logic stays in `navette-core`.
+//! UniFFI generates the Kotlin side from what is exported here. Only thin wrappers live in this crate: all the logic is
+//! in `navette-client` and `navette-core`.
+
+mod types;
+
+pub use types::*;
+
+use navette_client::app::{App, Config, Platform, ReceivedCopy};
+use navette_client::engine::Clock;
+use navette_client::storage::SecretStore;
+use std::sync::Arc;
+use std::time::Duration;
+use zeroize::Zeroizing;
 
 uniffi::setup_scaffolding!();
 
@@ -12,11 +23,305 @@ pub fn core_version() -> String {
     navette_core::crate_version().to_owned()
 }
 
-/// Returns the version of the wire protocol implemented by the core.
+/// The protected storage could not do its work.
+#[derive(Debug, uniffi::Error)]
+pub enum StorageProblem {
+    /// Why, for the logs. It must not contain a secret.
+    Failed {
+        /// The name of the error.
+        reason: String,
+    },
+}
+
+impl std::fmt::Display for StorageProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self::Failed { reason } = self;
+        f.write_str(reason)
+    }
+}
+
+impl std::error::Error for StorageProblem {}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for StorageProblem {
+    fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        Self::Failed { reason: error.reason }
+    }
+}
+
+/// The protected storage of keys, made with the Android Keystore.
+#[uniffi::export(with_foreign)]
+pub trait ProtectedStorage: Send + Sync {
+    /// Reads a secret, if it exists.
+    ///
+    /// # Errors
+    /// If the storage does not work.
+    fn read(&self, name: String) -> Result<Option<Vec<u8>>, StorageProblem>;
+    /// Writes a secret, instead of the previous one.
+    ///
+    /// # Errors
+    /// If the storage does not work.
+    fn write(&self, name: String, secret: Vec<u8>) -> Result<(), StorageProblem>;
+    /// Erases a secret for good.
+    ///
+    /// # Errors
+    /// If the storage does not work.
+    fn erase(&self, name: String) -> Result<(), StorageProblem>;
+}
+
+struct Secrets(Arc<dyn ProtectedStorage>);
+
+fn failed(problem: StorageProblem) -> navette_client::Error {
+    let StorageProblem::Failed { reason } = problem;
+    navette_client::Error::SecretStore(reason)
+}
+
+impl SecretStore for Secrets {
+    fn get(&self, name: &str) -> navette_client::Result<Option<Zeroizing<Vec<u8>>>> {
+        Ok(self.0.read(name.to_owned()).map_err(failed)?.map(Zeroizing::new))
+    }
+    fn set(&self, name: &str, secret: &[u8]) -> navette_client::Result<()> {
+        self.0.write(name.to_owned(), secret.to_vec()).map_err(failed)
+    }
+    fn delete(&self, name: &str) -> navette_client::Result<()> {
+        self.0.erase(name.to_owned()).map_err(failed)
+    }
+}
+
+/// What Android does for the app. These functions return quickly and never call [`Navette`].
+#[uniffi::export(with_foreign)]
+pub trait AndroidPlatform: Send + Sync {
+    /// Unix time, in milliseconds.
+    fn wall_clock(&self) -> u64;
+    /// Milliseconds since the phone started, asleep or not.
+    fn steady_clock(&self) -> u64;
+    /// Something to show changed: read [`Navette::state`] again.
+    fn changed(&self);
+    /// Puts something on the clipboard.
+    fn clipboard(&self, device: String, content: ExchangeContent, one_time: bool, sensitive: bool);
+    /// Saves a file, then calls [`Navette::file_saved`] from another thread.
+    fn file(&self, file: IncomingFile);
+    /// An item could not reach every device.
+    fn not_delivered(&self);
+}
+
+struct Android(Arc<dyn AndroidPlatform>);
+
+impl Platform for Android {
+    fn clock(&self) -> Clock {
+        Clock { wall: self.0.wall_clock(), steady: self.0.steady_clock() }
+    }
+    fn changed(&self) {
+        self.0.changed();
+    }
+    fn clipboard(&self, copy: ReceivedCopy) {
+        self.0.clipboard(copy.device, copy.content, copy.one_time, copy.sensitive);
+    }
+    fn file(&self, file: navette_client::app::IncomingFile) {
+        self.0.file(file.into());
+    }
+    fn not_delivered(&self) {
+        self.0.not_delivered();
+    }
+}
+
+/// The app, without its screens. Its functions can wait for the storage or the network: never call them from the main
+/// thread.
+#[derive(Debug, uniffi::Object)]
+pub struct Navette(App);
+
+#[uniffi::export]
+impl Navette {
+    /// Opens what is stored in this directory, and connects if this device has a network.
+    ///
+    /// `test_certificate` is the certificate of a relay that runs on the computer of a developer.
+    ///
+    /// # Errors
+    /// If the storage does not work.
+    #[uniffi::constructor]
+    pub fn open(
+        directory: String,
+        secrets: Arc<dyn ProtectedStorage>,
+        platform: Arc<dyn AndroidPlatform>,
+        test_certificate: Option<Vec<u8>>,
+    ) -> Result<Self, Failure> {
+        let certificate = test_certificate.and_then(|pem| navette_client::app::certificate_from_pem(&pem));
+        let config = Config {
+            directory: directory.into(),
+            secrets: Arc::new(Secrets(secrets)),
+            platform: Arc::new(Android(platform)),
+            // Mobile networks forget a silent connection after five minutes or more.
+            keep_alive: Duration::from_mins(4),
+            extra_certificates: certificate.into_iter().collect(),
+        };
+        App::open(config).map(Self)
+    }
+
+    /// What to show now.
+    #[must_use]
+    pub fn state(&self) -> State {
+        self.0.state()
+    }
+
+    /// See [`App::check_connection`].
+    pub fn check_connection(&self) {
+        self.0.check_connection();
+    }
+
+    /// See [`App::create`].
+    ///
+    /// # Errors
+    /// If the relay cannot be used.
+    pub fn create(
+        &self,
+        relay: &str,
+        code: &str,
+        name: &str,
+        kind: DeviceKind,
+        language: Language,
+    ) -> Result<String, Failure> {
+        self.0.create(relay, code, name, kind, language)
+    }
+
+    /// See [`App::start_recovery`].
+    ///
+    /// # Errors
+    /// If the relay cannot be used, or if the words are wrong.
+    pub fn start_recovery(&self, relay: &str, words: &str) -> Result<Vec<Device>, Failure> {
+        self.0.start_recovery(relay, words)
+    }
+
+    /// See [`App::finish_recovery`].
+    ///
+    /// # Errors
+    /// If the relay cannot be used anymore.
+    pub fn finish_recovery(&self, kept: &[String], name: &str, kind: DeviceKind) -> Result<(), Failure> {
+        self.0.finish_recovery(kept, name, kind)
+    }
+
+    /// See [`App::leave`].
+    ///
+    /// # Errors
+    /// If the storage fails.
+    pub fn leave(&self) -> Result<(), Failure> {
+        self.0.leave()
+    }
+
+    /// See [`App::invite`].
+    ///
+    /// # Errors
+    /// If this device cannot invite.
+    pub fn invite(&self, language: Language) -> Result<(), Failure> {
+        self.0.invite(language)
+    }
+
+    /// See [`App::join`].
+    ///
+    /// # Errors
+    /// If the code is not valid.
+    pub fn join(&self, code: &str, name: &str, kind: DeviceKind) -> Result<(), Failure> {
+        self.0.join(code, name, kind)
+    }
+
+    /// See [`App::answer_words`].
+    pub fn answer_words(&self, are_same: bool) {
+        self.0.answer_words(are_same);
+    }
+
+    /// See [`App::close_pairing`].
+    pub fn close_pairing(&self) {
+        self.0.close_pairing();
+    }
+
+    /// See [`App::rename`].
+    ///
+    /// # Errors
+    /// If the name is not valid.
+    pub fn rename(&self, device: &str, name: &str) -> Result<(), Failure> {
+        self.0.rename(device, name)
+    }
+
+    /// See [`App::remove`].
+    ///
+    /// # Errors
+    /// If it is not allowed.
+    pub fn remove(&self, device: &str) -> Result<(), Failure> {
+        self.0.remove(device)
+    }
+
+    /// See [`App::share_clipboard`].
+    ///
+    /// # Errors
+    /// If there is no such device.
+    pub fn share_clipboard(&self, from: &str, to: &str, is_shared: bool) -> Result<(), Failure> {
+        self.0.share_clipboard(from, to, is_shared)
+    }
+
+    /// See [`App::copied`].
+    ///
+    /// # Errors
+    /// If it cannot be sent.
+    pub fn copied(&self, content: ExchangeContent, is_sensitive: bool) -> Result<bool, Failure> {
+        self.0.copied(content, is_sensitive)
+    }
+
+    /// See [`App::send_clipboard`].
+    ///
+    /// # Errors
+    /// If it cannot be sent.
+    pub fn send_clipboard(&self, content: ExchangeContent, is_sensitive: bool, one_time: bool) -> Result<(), Failure> {
+        self.0.send_clipboard(content, is_sensitive, one_time)
+    }
+
+    /// See [`App::send_text`].
+    ///
+    /// # Errors
+    /// If it cannot be sent.
+    pub fn send_text(&self, text: String, devices: &[String]) -> Result<(), Failure> {
+        self.0.send_text(text, devices)
+    }
+
+    /// See [`App::send_files`].
+    ///
+    /// # Errors
+    /// If one cannot be sent.
+    pub fn send_files(&self, files: Vec<OutgoingFile>, devices: &[String]) -> Result<(), Failure> {
+        self.0.send_files(files.into_iter().map(Into::into).collect(), devices)
+    }
+
+    /// See [`App::file_saved`].
+    ///
+    /// # Errors
+    /// If the storage fails.
+    pub fn file_saved(&self, id: &str, location: &str) -> Result<(), Failure> {
+        self.0.file_saved(id, location)
+    }
+
+    /// See [`App::history`].
+    #[must_use]
+    pub fn history(&self) -> Vec<Exchange> {
+        self.0.history()
+    }
+
+    /// See [`App::exchange_content`].
+    ///
+    /// # Errors
+    /// If it was forgotten.
+    pub fn exchange_content(&self, id: &str) -> Result<ExchangeContent, Failure> {
+        self.0.exchange_content(id)
+    }
+
+    /// See [`App::forget_exchanges`].
+    #[expect(clippy::needless_pass_by_value, reason = "UniFFI has no optional reference")]
+    pub fn forget_exchanges(&self, id: Option<String>) {
+        self.0.forget_exchanges(id.as_deref());
+    }
+}
+
+/// Draws a text as a QR code: its rows, where `true` is dark. It is empty if the text is too long.
 #[uniffi::export]
 #[must_use]
-pub fn protocol_version() -> u16 {
-    navette_core::PROTOCOL_VERSION
+pub fn qr_code(text: &str) -> Vec<Vec<bool>> {
+    navette_client::app::qr_code(text)
 }
 
 #[cfg(test)]
@@ -24,8 +329,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exposes_the_core_versions() {
+    fn exposes_the_core_version() {
         assert_eq!(core_version(), navette_core::crate_version());
-        assert_eq!(protocol_version(), navette_core::PROTOCOL_VERSION);
     }
 }
