@@ -92,6 +92,8 @@ pub enum Operation {
     Reset(Reset),
     /// Offers to move to another network: the first entries of its book.
     Move(Vec<Entry>),
+    /// Changes nothing: it only comes after several entries, so that the next one does not have to name them all.
+    Merge,
     /// Made by a later version: kept, without effect.
     Unknown {
         /// The code of the operation.
@@ -114,6 +116,7 @@ impl Operation {
             Self::NewGroupSecret(_) => 7,
             Self::Reset(_) => 8,
             Self::Move(_) => 9,
+            Self::Merge => 10,
             Self::Unknown { code, .. } => *code,
         }
     }
@@ -141,6 +144,9 @@ impl Operation {
                 for entry in entries {
                     writer.encoded(entry.encoded());
                 }
+            }
+            Self::Merge => {
+                writer.null();
             }
             Self::Unknown { body, .. } => {
                 writer.encoded(body);
@@ -171,6 +177,8 @@ impl Operation {
             8 => Self::Reset(read_reset(&mut reader)?),
             9 if nested => return Err(Error::InvalidEntry("a move inside a move")),
             9 => Self::Move(read_move(&mut reader)?),
+            10 if reader.take_null() => Self::Merge,
+            10 => return Err(DecodeError::UnexpectedType.into()),
             _ => return Ok(Self::Unknown { code, body: body.to_vec() }),
         };
         reader.finish()?;
@@ -401,8 +409,8 @@ fn read_move(reader: &mut Reader<'_>) -> Result<Vec<Entry>> {
     let mut map = reader.map()?;
     reader.key(&mut map, 1)?;
     let count = reader.array()?;
-    // A genesis, the other devices, the rules, a group secret and the relay.
-    if !(1..=MAX_DEVICES + 3).contains(&count) {
+    // A genesis and its group secret, the other devices, the rules, the relay and the last group secret.
+    if !(1..=MAX_DEVICES + 4).contains(&count) {
         return Err(DecodeError::OutOfRange.into());
     }
     let mut entries = Vec::with_capacity(count);

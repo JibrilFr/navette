@@ -7,24 +7,30 @@ use crate::recovery::RecoveryWords;
 use crate::rng::system_rng;
 use zeroize::Zeroizing;
 
-fn keys(seed: u8) -> DeviceKeys {
+pub(super) fn keys(seed: u8) -> DeviceKeys {
     DeviceKeys::from_secrets(&[seed; 32], Zeroizing::new([seed; 32]), Zeroizing::new([seed ^ 0x77; 32]))
 }
 
-fn record(keys: &DeviceKeys) -> DeviceRecord {
+pub(super) fn record(keys: &DeviceKeys) -> DeviceRecord {
     keys.record(DeviceKind::Phone, "device").unwrap()
 }
 
-fn words(seed: u8) -> RecoveryKeys {
+pub(super) fn words(seed: u8) -> RecoveryKeys {
     RecoveryWords::from_entropy([seed; 16]).keys().unwrap()
 }
 
-fn create(first: &DeviceKeys, recovery: Option<&RecoveryKeys>) -> (Book, GroupSecrets) {
+pub(super) fn create(first: &DeviceKeys, recovery: Option<&RecoveryKeys>) -> (Book, GroupSecrets) {
     Book::create(&mut system_rng().unwrap(), first, record(first), recovery, 1).unwrap()
 }
 
 /// Signs an entry after any entries, without the checks that an honest device makes first.
-fn forge(book: &Book, parents: &[EntryId], signer: Signer<'_>, operation: Operation, created_at: u64) -> Entry {
+pub(super) fn forge(
+    book: &Book,
+    parents: &[EntryId],
+    signer: Signer<'_>,
+    operation: Operation,
+    created_at: u64,
+) -> Entry {
     let mut parents = parents.to_vec();
     parents.sort_unstable();
     let lamport = 1 + parents.iter().map(|id| book.entry(*id).unwrap().body.lamport).max().unwrap();
@@ -36,15 +42,15 @@ fn forge(book: &Book, parents: &[EntryId], signer: Signer<'_>, operation: Operat
     Entry::sign(Body { network_id, parents, author, lamport, created_at, operation }, key)
 }
 
-fn add(book: &mut Book, author: &DeviceKeys, device: &DeviceKeys) {
+pub(super) fn add(book: &mut Book, author: &DeviceKeys, device: &DeviceKeys) {
     book.append(Signer::Device(author), Operation::Add(record(device)), 2).unwrap();
 }
 
-fn remove(book: &mut Book, author: &DeviceKeys, device: &DeviceKeys) {
+pub(super) fn remove(book: &mut Book, author: &DeviceKeys, device: &DeviceKeys) {
     book.append(Signer::Device(author), Operation::Remove(device.device_id()), 3).unwrap();
 }
 
-fn is_active(book: &Book, device: &DeviceKeys) -> bool {
+pub(super) fn is_active(book: &Book, device: &DeviceKeys) -> bool {
     book.state().active_device(device.device_id()).is_some()
 }
 
@@ -55,7 +61,7 @@ fn the_old_words_cannot_take_the_network_after_their_replacement() {
     let (mut book, mut secrets) = create(&owner, Some(&old));
     let mut tip = book.heads();
     let devices = [record(&owner)];
-    let restart = Restart { devices: &devices, new_recovery: Some(&new), relay: None };
+    let restart = Restart { device: owner.device_id(), devices: &devices, new_recovery: Some(&new), relay: None };
     book.reset(&mut rng, &mut secrets, &old, restart, 5).unwrap();
     assert!(is_active(&book, &owner) && !book.state().is_frozen());
 

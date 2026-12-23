@@ -221,6 +221,7 @@ that an entry with an unknown operation can still be checked and kept (§4.4).
 | 7 | new group secret | `group_secret` | an active device, or the recovery key |
 | 8 | recovery reset | `reset` | the recovery key only (§12) |
 | 9 | move to a new network | `move` | an active device, only in a network without a recovery key (§11.1) |
+| 10 | merge | `null` | anyone: it changes nothing (§4.3) |
 
 ```cddl
 genesis = {
@@ -265,7 +266,7 @@ still open it.
 
 ```cddl
 move = {
-  1: [+ signed_entry],       ; the first entries of the new book (§11.1), at most 35, none of them a move
+  1: [+ signed_entry],       ; the first entries of the new book (§11.1), at most 36, none of them a move
 }
 ```
 
@@ -297,6 +298,10 @@ entry and its ancestors**, never on what else has arrived:
    key, and carrying the same `RCK` and `RWK`) or that generation plus one (signed with the key of the previous generation, §12.2); for a device, the `IK` given by an `add`,
    `genesis` or `reset` entry among the ancestors (the highest in the order of §4.5 if there are several).
 
+An entry has at most 128 parents. A device that knows more heads first publishes `merge` entries, each naming up to 128
+of them, until 128 or fewer are left. Otherwise, whoever makes thousands of entries in parallel would leave no room in
+the next one, even for the recovery key.
+
 Whether an entry **takes effect** is decided by the state computation alone.
 
 ### 4.4 Unknown operations
@@ -322,9 +327,17 @@ now on, and the checkpoint gives the initial state. Without any reset, the initi
 considered.
 
 **Step 3: who added whom.** For every considered entry `E` authored by a device `D`, its **memberships** are the
-`add`, `genesis` and `reset` entries that list `D` among `E`'s considered ancestors (the checkpoint included), except
-an `add` that is not authored by the recovery key and descends from a removal of `D`: once removed, a device only comes
-back with the recovery key. Entries authored by the recovery key, the genesis and the checkpoint need no membership.
+`add`, `genesis` and `reset` entries that list `D` among `E`'s considered ancestors (the checkpoint included). Entries
+authored by the recovery key, the genesis and the checkpoint need no membership.
+
+Once removed, a device only comes back with the recovery key. So the membership given by an `add` that is not authored
+by the recovery key is **cancelled** by every attacker (step 4) that removes `D` and precedes the `add`, unless an `add`
+of `D` authored by the recovery key descends from this removal and precedes the `add`. The label of a membership is:
+
+- **out** if the entry that gives it is out, or if a removal that cancels it is in;
+- **in** if the entry that gives it is in and every removal that cancels it is out.
+
+A removal that is itself cancelled therefore does not prevent anyone from adding the device again.
 
 *Any* membership is enough. If only the latest one counted, a thief could add an honest device again and thereby make
 everything it does depend on the thief.
@@ -341,7 +354,8 @@ for `R`, and if `D` is listed by an `add`, `genesis` or `reset` entry among `R`'
 An attacker `R` **attacks** an entry `E ≠ R` authored by `D`, other than the genesis and the checkpoint, if:
 
 - `R` challenges `E`; or
-- `R` **settles** a conflict about `E`: `R` descends from `E`, and also from another attacker that challenges `E`.
+- `R` **settles** a conflict about `E`: `R` descends from `E`, and also from another attacker that challenges `E`; and `E`
+  is **not in** when this step is applied to the considered ancestors of `R` alone.
 
 Starting with every entry unknown, repeat until nothing changes:
 
@@ -357,7 +371,11 @@ In plain words: a removal cancels whatever the removed device did in parallel or
 added; devices that remove each other are left undecided; and whoever then removes one of them, knowing both sides,
 cancels everything it did that was contested, while its older, uncontested entries stay. A removal made **without**
 knowing about the contest settles nothing: otherwise a thief who had been removed could come back, once the device that
-removed it was itself removed for an ordinary reason (sold, for example), by pretending to have removed it first.
+removed it was itself removed for an ordinary reason (sold, for example), by pretending to have removed it first. For
+the same reason, a removal made **after** the contest was settled in favour of the device cancels nothing of what it did
+before.
+
+The labels among the ancestors of a removal never change, so they are computed once.
 
 **Step 5: label the devices.** Each device listed by a considered entry gets the label that its next entry would get if
 it knew every considered entry: its memberships are all those of step 3, and the attackers are all those that remove it,
@@ -366,7 +384,7 @@ as step 4, but has no influence on the entries.
 
 - A device that is **in** is **active**.
 - A device that is **undecided** is **paused**.
-- A device that is **out** is **removed** if a removal of it is in. Otherwise it is **unrelated**: nobody removed it, but
+- A device that is **out** is **removed** if one of these attackers is in. Otherwise it is **unrelated**: nobody removed it, but
   the devices that had added it lost their own place. The apps MUST show the unrelated devices, and let the person add
   them again.
 
@@ -410,9 +428,9 @@ book_head = H(L("book-head") ‖ enc(sorted list of head entry_ids))
 ### 4.6 Group secret
 
 Each device computes who **knows** the current group secret: the author of the entry that carries it, whether it says so
-or not, and its recipients (the recovery key among them only if it is a recipient). Then, going in order through the
-`add` entries that descend from it, whatever their label, each added device knows it if the author does: it received the
-secret while pairing.
+or not, and its recipients (the recovery key among them only if it is a recipient). A device added later may have
+received it while pairing, but nothing in the book proves it: the secret is renewed after every addition, normally by
+the device that made it.
 
 The secret is **stale** if those who know it are not exactly the active devices, and the recovery key if the network has
 one. A device MUST NOT seal anything with a stale secret. Every active device that notices a stale secret

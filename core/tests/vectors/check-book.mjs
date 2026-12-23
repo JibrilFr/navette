@@ -77,31 +77,49 @@ const compute = (all) => {
   const lists = (entry, device) => devicesOf(entry).some((record) => hex(record.get(1)) === device);
 
   const needsNone = (entry) => entry === first || entry.author === RECOVERY;
-  const memberships = (entry) => entries.filter((addition) => precedes(addition, entry) && lists(addition, entry.author)
-    && (addition.author === RECOVERY || !removals.some((removal) => target(removal) === entry.author && precedes(removal, addition))));
+  const memberships = (entry) => entries.filter((addition) => precedes(addition, entry) && lists(addition, entry.author));
   const attackers = removals.filter((removal) => (needsNone(removal) || memberships(removal).length > 0)
     && entries.some((addition) => precedes(addition, removal) && lists(addition, target(removal))));
   const challenges = (removal, entry) => (removal !== entry && !precedes(removal, entry) && !precedes(entry, removal))
     || (precedes(removal, entry) && !entries.some((addition) => addition.author === RECOVERY && lists(addition, entry.author)
       && precedes(removal, addition) && precedes(addition, entry)));
   const against = (entry) => attackers.filter((removal) => target(removal) === entry.author);
-  const attacking = (entry) => (needsNone(entry) ? [] : against(entry).filter((removal) => removal !== entry
-    && (challenges(removal, entry) || (precedes(entry, removal)
+  const cancelling = (addition, device) => (addition.author === RECOVERY || addition === first ? [] : attackers.filter((removal) =>
+    target(removal) === device && precedes(removal, addition) && !entries.some((back) => back.author === RECOVERY
+      && lists(back, device) && precedes(removal, back) && precedes(back, addition))));
+  const attacking = (entry, stood) => (needsNone(entry) ? [] : against(entry).filter((removal) => removal !== entry
+    && (challenges(removal, entry) || (precedes(entry, removal) && !stood.get(removal)?.has(entry)
       && against(entry).some((other) => precedes(other, removal) && challenges(other, entry))))));
 
   // A device stands exactly when the next entry it would make, knowing everything, stands.
   const listed = [...new Set(entries.flatMap(devicesOf).map((record) => hex(record.get(1))))];
   const next = new Map(listed.map((device) => [device, { author: device, before: new Set(entries.map((entry) => entry.id)) }]));
 
-  const labels = new Map();
-  for (let size = -1; size !== labels.size;) {
-    size = labels.size;
-    for (const entry of [...entries, ...next.values()].filter((other) => !labels.has(other))) {
-      const members = needsNone(entry) ? null : memberships(entry);
-      if ((members?.every((other) => labels.get(other) === "out") ?? false) || attacking(entry).some((other) => labels.get(other) === "in")) labels.set(entry, "out");
-      else if ((members?.some((other) => labels.get(other) === "in") ?? true) && attacking(entry).every((other) => labels.get(other) === "out")) labels.set(entry, "in");
+  const labelAll = (some, stood) => {
+    const labels = new Map();
+    const membership = (addition, device) => {
+      const cancels = cancelling(addition, device).map((removal) => labels.get(removal));
+      if (labels.get(addition) === "out" || cancels.includes("in")) return "out";
+      return labels.get(addition) === "in" && cancels.every((other) => other === "out") ? "in" : undefined;
+    };
+    for (let size = -1; size !== labels.size;) {
+      size = labels.size;
+      for (const entry of some.filter((other) => !labels.has(other))) {
+        const members = needsNone(entry) ? ["in"] : memberships(entry).map((addition) => membership(addition, entry.author));
+        const attacks = attacking(entry, stood).filter((other) => some.includes(other)).map((other) => labels.get(other));
+        if (members.every((other) => other === "out") || attacks.includes("in")) labels.set(entry, "out");
+        else if (members.includes("in") && attacks.every((other) => other === "out")) labels.set(entry, "in");
+      }
     }
+    return labels;
+  };
+  // What stood among the ancestors of each removal: it could not settle anything about that.
+  const stood = new Map();
+  for (const removal of removals) {
+    const past = labelAll(entries.filter((entry) => precedes(entry, removal)), stood);
+    stood.set(removal, new Set([...past].filter(([, given]) => given === "in").map(([entry]) => entry)));
   }
+  const labels = labelAll([...entries, ...next.values()], stood);
 
   const standing = entries.filter((entry) => labels.get(entry) === "in");
   const names = new Map();
@@ -122,9 +140,6 @@ const compute = (all) => {
   const knowers = new Set([...(sealed?.get(1).map((wrapped) => hex(wrapped.get(1))) ?? []), secret.author]);
   if (sealed?.has(2)) knowers.add(RECOVERY);
   else knowers.delete(RECOVERY);
-  for (const entry of entries.filter((other) => precedes(secret, other) && other.operation === ADD)) {
-    if (knowers.has(entry.author)) knowers.add(hex(entry.body.get(1)));
-  }
   const mustKnow = [...active.keys(), RECOVERY];
   const stale = mustKnow.length !== knowers.size || mustKnow.some((other) => !knowers.has(other));
   return { active, paused, secret, stale };
