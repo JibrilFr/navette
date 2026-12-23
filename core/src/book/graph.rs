@@ -1,19 +1,20 @@
 //! The entries a device knows, and which ones come before which (`docs/protocol.md` §4).
 
 use super::entry::Entry;
+use super::state::State;
 use crate::id::EntryId;
 use std::collections::HashMap;
 
 /// A set of small numbers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Bits(Vec<u64>);
+pub(crate) struct Numbers(Vec<u64>);
 
-impl Bits {
-    fn contains(&self, number: usize) -> bool {
+impl Numbers {
+    pub(crate) fn contains(&self, number: usize) -> bool {
         self.0.get(number / 64).is_some_and(|word| word >> (number % 64) & 1 == 1)
     }
 
-    fn insert(&mut self, number: usize) {
+    pub(crate) fn insert(&mut self, number: usize) {
         let word = number / 64;
         if self.0.len() <= word {
             self.0.resize(word + 1, 0);
@@ -39,13 +40,25 @@ pub(crate) struct Node {
     pub(crate) entry: Entry,
     /// Where the node is in [`Graph`]: a parent always has a smaller number.
     number: usize,
-    ancestors: Bits,
+    ancestors: Numbers,
+    /// The network that a move offers, if it is valid: verified only once.
+    pub(crate) offer: Option<Box<State>>,
 }
 
 impl Node {
     /// Tells whether this entry is an ancestor of `other`.
     pub(crate) fn precedes(&self, other: &Self) -> bool {
         other.ancestors.contains(self.number)
+    }
+
+    /// The number of the entry, for [`Numbers`].
+    pub(crate) fn number(&self) -> usize {
+        self.number
+    }
+
+    /// Tells whether one of these entries is an ancestor of this one.
+    pub(crate) fn descends_from_any(&self, others: &Numbers) -> bool {
+        self.ancestors.0.iter().zip(&others.0).any(|(ancestors, others)| ancestors & others != 0)
     }
 
     /// Tells whether neither entry is an ancestor of the other.
@@ -72,13 +85,13 @@ impl Graph {
 
     /// Places an entry after its parents, or returns `None` if one is unknown.
     pub(crate) fn place(&self, entry: Entry) -> Option<Node> {
-        let mut ancestors = Bits::default();
+        let mut ancestors = Numbers::default();
         for parent in &entry.body.parents {
             let parent = self.get(*parent)?;
             ancestors.union(&parent.ancestors);
             ancestors.insert(parent.number);
         }
-        Some(Node { entry, number: self.nodes.len(), ancestors })
+        Some(Node { entry, number: self.nodes.len(), ancestors, offer: None })
     }
 
     /// Adds a node that [`Self::place`] has just made.
@@ -90,7 +103,7 @@ impl Graph {
 
     /// The entries that have no child, sorted.
     pub(crate) fn heads(&self) -> Vec<EntryId> {
-        let mut has_child = Bits::default();
+        let mut has_child = Numbers::default();
         for node in &self.nodes {
             has_child.union(&node.ancestors);
         }
@@ -107,14 +120,14 @@ mod tests {
 
     #[test]
     fn sets_of_numbers() {
-        let mut bits = Bits::default();
+        let mut bits = Numbers::default();
         for number in [0, 63, 64, 200] {
             assert!(!bits.contains(number));
             bits.insert(number);
             assert!(bits.contains(number));
         }
         assert!(!bits.contains(65) && !bits.contains(10_000));
-        let mut other = Bits::default();
+        let mut other = Numbers::default();
         other.insert(1);
         other.union(&bits);
         assert!(other.contains(1) && other.contains(200));

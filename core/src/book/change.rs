@@ -184,11 +184,12 @@ impl Book {
                     && (is_recovery || !self.state.is_removed(device.device_id()))
                     && self.state.active().len() < MAX_DEVICES
             }
-            // Removing again a device settles a conflict it created.
+            // Removing a device again settles a conflict it created. Otherwise it would be useless, and could even open a
+            // new conflict.
             Operation::Remove(device) => {
                 is_active(device)
-                    || self.state.is_removed(*device)
                     || self.state.paused().any(|paused| paused.device_id() == *device)
+                    || self.state.conflicts().any(|conflict| conflict.author == *device)
             }
             Operation::Rename(device, name) => {
                 check_name(name)?;

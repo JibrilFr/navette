@@ -278,7 +278,7 @@ fn an_entry_of_a_later_version_is_kept_without_effect() {
     assert!(matches!(book.insert(wrong), Err(crate::Error::InvalidEntry("wrong lamport number"))));
 }
 
-/// The number of the last entry of the honest beginning: `A` has added `M` and the thief.
+/// The number of the last entry of the honest beginning: `A` has added `M` and the thief, in either order.
 const START: usize = 2;
 
 /// A history where a thief attacks, and the entry by which an honest device removed it, if it did.
@@ -303,10 +303,13 @@ fn continuations((world, removal): &Attack) -> Vec<Attack> {
             }
         }
     }
-    let mut views: Vec<Vec<usize>> = (START..world.len()).map(|position| vec![position]).collect();
+    // The thief can pretend that it acted long ago, as soon as it was in the network.
+    let mut views: Vec<Vec<usize>> = (1..world.len()).map(|position| vec![position]).collect();
     views.push(world.heads());
     for parents in views {
-        for act in [Act::Remove(A), Act::Remove(M), Act::Remove(T), Act::Add(X), Act::Add(M), Act::Add(T)] {
+        for act in
+            [Act::Remove(A), Act::Remove(M), Act::Remove(T), Act::Remove(X), Act::Add(X), Act::Add(M), Act::Add(T)]
+        {
             for author in [T, X] {
                 if world.knows(&parents, author) {
                     let mut next = world.clone();
@@ -340,7 +343,10 @@ fn check_attack((world, removal): &Attack) {
         }
     }
     // An active honest device can always act, and settle the conflicts of the thief.
-    for author in [A, M].into_iter().filter(|&author| is_active(&state, author)) {
+    // One exception: when a thief added first has `A` removed in the past, `M` may only owe its place to the thief, and
+    // loses it with the thief. The app shows it, and the recovery key adds it again.
+    let owes_its_place = |author| author == M && !is_active(&state, A) && super::labels::lists(&nodes[1], id(T));
+    for author in [A, M].into_iter().filter(|&author| is_active(&state, author) && !owes_its_place(author)) {
         let mut next = world.clone();
         next.append(Some(author), Act::Rename(author));
         let name = next.state().active_device(id(author)).and_then(|device| device.name().map(str::to_owned));
@@ -349,7 +355,11 @@ fn check_attack((world, removal): &Attack) {
         next.append(Some(author), Act::Remove(X));
         next.append(Some(author), Act::Remove(T));
         let state = next.state();
-        assert!(is_active(&state, author) && state.is_removed(id(T)), "cannot settle: {}", describe());
+        assert!(
+            is_active(&state, author) && !is_active(&state, T) && !is_paused(&state, T),
+            "cannot settle: {}",
+            describe()
+        );
         assert_eq!(state.conflicts().len(), 0, "conflicts remain: {}", describe());
     }
     // So can the recovery key, whatever happened.
@@ -357,12 +367,13 @@ fn check_attack((world, removal): &Attack) {
     next.append(None, Act::Remove(X));
     next.append(None, Act::Remove(T));
     let state = next.state();
-    assert!(state.is_removed(id(T)) && state.is_removed(id(X)) && state.conflicts().len() == 0, "{}", describe());
+    let is_gone = [T, X].into_iter().all(|thief| !is_active(&state, thief) && !is_paused(&state, thief));
+    assert!(is_gone && state.conflicts().len() == 0, "{}", describe());
 }
 
 #[test]
 fn a_thief_never_wins_on_any_small_graph() {
-    let mut histories: Vec<Attack> = vec![(World::new(&[M, T]), None)];
+    let mut histories: Vec<Attack> = vec![(World::new(&[M, T]), None), (World::new(&[T, M]), None)];
     let mut seen = HashSet::new();
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     for depth in 0..=4 {
@@ -512,7 +523,16 @@ proptest! {
         let world = build(&history);
         let mut nodes: Vec<&Node> = world.graph.nodes().iter().collect();
         nodes.sort_unstable_by_key(|node| node.entry.order());
-        prop_assert_eq!(label(&nodes), reference_labels(&nodes));
+        let labels = label(&nodes);
+        prop_assert_eq!(&labels.entries, &reference_labels(&nodes));
+        // A device stands exactly when the next thing it does stands.
+        for (device, label) in labels.devices {
+            let number = (0..5).find(|&number| id(number) == device).unwrap();
+            let mut next = world.clone();
+            let position = next.append(Some(number), Act::Rename(number));
+            let nodes: Vec<&Node> = next.graph.nodes().iter().collect();
+            prop_assert_eq!(label, reference_labels(&nodes)[position]);
+        }
     }
 
     #[test]
@@ -536,13 +556,18 @@ proptest! {
     /// Nobody is in two situations at once, and nobody inactive has a say.
     #[test]
     fn states_are_consistent(history in histories()) {
-        let state = build(&history).state();
+        let world = build(&history);
+        let state = world.state();
         for number in 0..5 {
-            let situations = [is_active(&state, number), is_paused(&state, number), state.is_removed(id(number))];
-            prop_assert!(situations.iter().filter(|&&is| is).count() <= 1, "{:?}", situations);
+            let is_unrelated = state.unrelated().any(|device| device.device_id() == id(number));
+            let situations =
+                [is_active(&state, number), is_paused(&state, number), state.is_removed(id(number)), is_unrelated];
+            let was_listed = world.graph.nodes().iter().any(|node| super::labels::lists(node, id(number)));
+            let count = situations.iter().filter(|&&is| is).count();
+            prop_assert_eq!(count, usize::from(was_listed), "{:?}", situations);
         }
         for conflict in state.conflicts() {
-            prop_assert!(state.active_device(conflict.author).is_none());
+            // The author may be active: the recovery key can bring it back before the conflict is settled.
             prop_assert!(state.active_device(conflict.target).is_none());
         }
     }
