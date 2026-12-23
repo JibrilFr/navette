@@ -12,6 +12,7 @@ import io.github.jibrilfr.navette.ui.Sentence
 import io.github.jibrilfr.navette.ui.names
 import io.github.jibrilfr.navette.ui.read
 import io.github.jibrilfr.navette.ui.sentence
+import java.util.UUID
 
 /** Tells what went wrong while nobody was looking: what it is, for which device, and what can be done. */
 object ProblemNotifications {
@@ -57,7 +58,8 @@ object ProblemNotifications {
         val title = context.getString(R.string.file_not_sent, file.name, context.resources.names(file.devices))
         val notification = problem(context, title)
         setLongText(notification, context.getString(file.reason))
-        Notifications.show(context, NOT_SENT_ID, notification, tag = file.name)
+        // Several files can have the same name.
+        Notifications.show(context, NOT_SENT_ID, notification, tag = UUID.randomUUID().toString())
     }
 
     fun fileNotSaved(
