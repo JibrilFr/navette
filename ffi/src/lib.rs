@@ -72,7 +72,7 @@ struct Secrets(Arc<dyn ProtectedStorage>);
 
 fn failed(problem: StorageProblem) -> navette_client::Error {
     let StorageProblem::Failed { reason } = problem;
-    navette_client::Error::SecretStore(reason)
+    navette_client::Error::ProtectedStorage(reason)
 }
 
 impl SecretStore for Secrets {

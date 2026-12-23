@@ -233,7 +233,7 @@ impl From<Error> for Failure {
             Error::Core(error) => error.into(),
             Error::Relay(error) => error.into(),
             Error::TooManyItems => Self::TooManyItems,
-            Error::Io(_) | Error::SecretStore(_) | Error::Damaged => Self::Storage,
+            Error::Io(_) | Error::ProtectedStorage(_) | Error::Damaged => Self::Storage,
         }
     }
 }

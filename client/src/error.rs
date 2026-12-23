@@ -14,7 +14,7 @@ pub enum Error {
     Io(#[from] std::io::Error),
     /// The protected storage of the platform failed.
     #[error("protected storage: {0}")]
-    SecretStore(String),
+    ProtectedStorage(String),
     /// Something stored is missing or was changed by something else than Navette.
     #[error("the stored data is damaged")]
     Damaged,
