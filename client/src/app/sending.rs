@@ -266,10 +266,13 @@ impl App {
             return Err(Failure::NoRecipient);
         }
         // A large file takes seconds: everything else goes on meanwhile.
-        let prepared = self.inner.seal(preparation, &path, (exchange.id.clone(), device, name))?;
-        let prepared = prepared.ok_or(Failure::Cancelled)?;
-        let inner = Arc::clone(&self.inner);
+        let (preparing, prepared) = self.inner.seal(preparation, &path, (exchange.id.clone(), device, name))?;
+        let (inner, ready) = (Arc::clone(&self.inner), Arc::clone(&preparing));
         let exchange = self.inner.run(move |engine, clock| {
+            // The person can stop it until here. Its exchange is recorded before anything else happens.
+            if !inner.end_preparing(&ready) {
+                return Ok(None);
+            }
             let sent = engine.send_prepared(prepared, clock)?;
             let source = Some((path, mime_type));
             Ok(inner.record_sent(
@@ -278,8 +281,13 @@ impl App {
                 &devices,
                 Record { exchange, content: None, is_passing: false, source },
             ))
-        })?;
-        exchange.ok_or(Failure::NoRecipient)
+        });
+        // The network may have been left meanwhile: then, nothing of the above was done.
+        if !self.inner.end_preparing(&preparing) {
+            self.inner.config.platform.changed();
+            return Err(Failure::Cancelled);
+        }
+        exchange?.ok_or(Failure::NoRecipient)
     }
 
     /// A received file was saved at this location: Navette erases its own copy.
