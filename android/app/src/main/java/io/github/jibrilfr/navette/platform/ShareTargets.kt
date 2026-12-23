@@ -2,9 +2,14 @@ package io.github.jibrilfr.navette.platform
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.applyCanvas
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import io.github.jibrilfr.navette.MainActivity
 import io.github.jibrilfr.navette.R
@@ -45,12 +50,36 @@ object ShareTargets {
     ) = ShortcutInfoCompat
         .Builder(context, id)
         .setShortLabel(label)
-        .setIcon(IconCompat.createWithResource(context, icon))
+        .setIcon(IconCompat.createWithAdaptiveBitmap(onDawn(context, icon)))
         .setCategories(setOf(CATEGORY))
         .setLongLived(true)
         // From the home screen of the phone. The share menu opens [ShareActivity] instead.
         .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
         .build()
+
+    /** Android shows it as it is, over a light or a dark menu: it brings its own background. */
+    private fun onDawn(
+        context: Context,
+        @DrawableRes icon: Int,
+    ): Bitmap {
+        val side = context.resources.getDimensionPixelSize(R.dimen.share_icon)
+        val glyph = (side * GLYPH).toInt()
+        val start = (side - glyph) / 2
+        return createBitmap(side, side).applyCanvas {
+            ContextCompat.getDrawable(context, R.drawable.share_background)?.run {
+                setBounds(0, 0, side, side)
+                draw(this@applyCanvas)
+            }
+            ContextCompat.getDrawable(context, icon)?.mutate()?.run {
+                setTint(Color.WHITE)
+                setBounds(start, start, start + glyph, start + glyph)
+                draw(this@applyCanvas)
+            }
+        }
+    }
+
+    /** Android may cut a third of the icon away. */
+    private const val GLYPH = .36f
 
     @DrawableRes
     fun icon(kind: DeviceKind): Int =
