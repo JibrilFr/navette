@@ -494,6 +494,7 @@ content = [
     2: uint,                 ; flags: bit 0 one-time, bit 1 sensitive
     ? 3: tstr,               ; MIME type, at most 255 bytes
     ? 4: tstr,               ; file name (files only), 1 to 1 024 bytes
+    * uint => any,           ; later versions: a receiver ignores the keys above 4
   },
   bstr,                      ; the bytes
 ]
@@ -639,7 +640,8 @@ message = [uint, {* uint => any}]     ; its kind, and what it says; at most 65 5
 | 10 | asks a phone for a photo | nothing |
 
 Texts are at most 8 192 bytes for the text of kinds 4 and 6 and for the address of kind 9, and 512 bytes for the others: a sender cuts them between two
-characters. A receiver MUST ignore a message whose kind it does not know.
+characters. A receiver MUST ignore a message whose kind it does not know, and the keys that it does not know after those
+of the table.
 
 - A message is only sent to devices that are connected, and expires after 60 seconds. It never changes the clipboard, and
   is not kept in the history.

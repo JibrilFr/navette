@@ -306,6 +306,23 @@ impl<'a> Reader<'a> {
         start.get(..length).ok_or(DecodeError::UnexpectedEnd)
     }
 
+    /// Skips the keys that a later version added after `last`, the last key known here.
+    ///
+    /// # Errors
+    /// If a key is repeated or out of order, or if a value is not complete.
+    pub fn skip_later_keys(&mut self, map: &mut MapReader, last: u64) -> Result<()> {
+        let mut last = last;
+        while let Some(remaining) = map.remaining.checked_sub(1) {
+            let key = self.uint()?;
+            if key <= last {
+                return Err(DecodeError::UnexpectedKey);
+            }
+            self.item()?;
+            (last, map.remaining) = (key, remaining);
+        }
+        Ok(())
+    }
+
     /// Checks that the map has no other key.
     ///
     /// # Errors
@@ -427,6 +444,24 @@ mod tests {
         reader.end(&map)?;
         reader.finish()?;
         Ok((first, second))
+    }
+
+    #[test]
+    fn later_keys_can_be_skipped() {
+        let read = |bytes: &[u8]| {
+            let mut reader = Reader::new(bytes);
+            let mut map = reader.map()?;
+            reader.key(&mut map, 1)?;
+            let first = reader.uint()?;
+            reader.skip_later_keys(&mut map, 2)?;
+            reader.finish().map(|()| first)
+        };
+        assert_eq!(read(&[0xa1, 1, 10]), Ok(10));
+        assert_eq!(read(&[0xa3, 1, 10, 3, 0x81, 0x61, b'a', 5, 0xa1, 1, 2]), Ok(10));
+        // A known key that is not at its place, repeated keys, and an incomplete value.
+        assert_eq!(read(&[0xa2, 1, 10, 2, 0]), Err(DecodeError::UnexpectedKey));
+        assert_eq!(read(&[0xa3, 1, 10, 3, 0, 3, 0]), Err(DecodeError::UnexpectedKey));
+        assert_eq!(read(&[0xa2, 1, 10, 3, 0x42, 0]), Err(DecodeError::UnexpectedEnd));
     }
 
     #[test]

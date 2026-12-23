@@ -247,7 +247,13 @@ impl Message {
                 _ => return Err(Error::InvalidContent),
             }
         };
-        reader.end(&map)?;
+        let last = match kind {
+            4 => 6,
+            6 => 2,
+            10 => 0,
+            _ => 1,
+        };
+        reader.skip_later_keys(&mut map, last)?;
         reader.finish()?;
         Ok(Some(message))
     }
@@ -302,10 +308,19 @@ mod tests {
     #[test]
     fn ignores_later_kinds_and_refuses_nonsense() {
         assert_eq!(Message::decode(&[0x82, 11, 0xa1, 1, 1]).unwrap(), None);
-        // An unknown value, a kind that cannot exist, something after the end, a missing key.
-        for bytes in
-            [&[0x82, 1, 0xa1, 1, 2][..], &[0x82, 0, 0xa0], &[0x82, 1, 0xa1, 1, 1, 0], &[0x82, 1, 0xa0], &[], &[0x82, 5]]
-        {
+        // A later version can say more.
+        assert_eq!(Message::decode(&[0x82, 1, 0xa2, 1, 1, 2, 7]).unwrap(), Some(Message::Call { is_active: true }));
+        assert_eq!(Message::decode(&[0x82, 10, 0xa1, 1, 0]).unwrap(), Some(Message::AskPhoto));
+        // An unknown value, a kind that cannot exist, something after the end, a missing key, a repeated one.
+        for bytes in [
+            &[0x82, 1, 0xa1, 1, 2][..],
+            &[0x82, 0, 0xa0],
+            &[0x82, 1, 0xa1, 1, 1, 0],
+            &[0x82, 1, 0xa0],
+            &[],
+            &[0x82, 5],
+            &[0x82, 1, 0xa2, 1, 1, 1, 1],
+        ] {
             assert!(Message::decode(bytes).is_err(), "{bytes:?}");
         }
     }

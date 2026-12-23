@@ -104,7 +104,7 @@ impl Description {
         let flags = reader.uint()?;
         let mime_type = if reader.optional_key(&mut map, 3)? { Some(reader.text()?.to_owned()) } else { None };
         let name = if reader.optional_key(&mut map, 4)? { Some(reader.text()?.to_owned()) } else { None };
-        reader.end(&map)?;
+        reader.skip_later_keys(&mut map, 4)?;
         let content_length = reader.bytes_head()?;
         let kind = match (kind, name) {
             (0, None) => Kind::Text,
@@ -197,6 +197,14 @@ mod tests {
         description.mime_type = Some("application/pdf".to_owned());
         let text = format!("{description:?}");
         assert!(text.contains("<redacted>") && !text.contains("salary") && !text.contains("pdf"));
+    }
+
+    #[test]
+    fn ignores_what_a_later_version_says() {
+        // [{1: 0, 2: 1, 5: "a", 7: [0]}, b"b"]
+        let bytes = [0x82, 0xa4, 1, 0, 2, 1, 5, 0x61, b'a', 7, 0x81, 0, 0x41, b'b'];
+        let (description, length, rest) = Description::decode_prefix(&bytes).unwrap();
+        assert_eq!((description.kind, description.one_time, length, rest), (Kind::Text, true, 1, &b"b"[..]));
     }
 
     #[test]

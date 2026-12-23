@@ -30,7 +30,8 @@ fuzz_target!(|bytes: &[u8]| {
         let _ = Book::from_entries(&[entry]);
     }
     if let Ok(Some(message)) = Message::decode(bytes) {
-        assert_eq!(message.encode(), bytes);
+        // A later version can add something, which is ignored.
+        assert_eq!(Message::decode(&message.encode()).unwrap(), Some(message));
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
         let _ = RecoveryWords::parse(text);
