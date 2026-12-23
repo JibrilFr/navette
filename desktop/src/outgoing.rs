@@ -2,13 +2,14 @@
 
 use crate::clipboard::{self, Clip};
 use crate::moves::{self, Moves};
+use crate::preparing::Preparing;
 use crate::sendings::Sendings;
 use crate::session::{Result, Session, lock};
 use crate::ui::{MainWindow, Model, Problem};
 use crate::{integration, sent, show};
 use navette_client::app::{Delivery, Exchange, OutgoingFile, Transfer};
 use slint::ComponentHandle as _;
-use std::fs::{File, Metadata};
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -21,6 +22,7 @@ pub(crate) struct Outgoing {
     waiting: Mutex<Vec<PathBuf>>,
     pub(crate) sendings: Mutex<Sendings>,
     pub(crate) moves: Mutex<Moves>,
+    pub(crate) preparing: Mutex<Preparing>,
     /// When what is shown changes by itself.
     alarm: Mutex<Option<Instant>>,
 }
@@ -42,10 +44,10 @@ fn name_of(path: &Path) -> String {
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 
-/// Puts apart the files that can never be sent.
+/// Puts apart the files and the folders that can never be sent.
 fn check(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<NotSent>) {
-    let is_readable =
-        |path: &PathBuf| File::open(path).and_then(|file| file.metadata()).is_ok_and(|file: Metadata| file.is_file());
+    let is_file = |path: &Path| File::open(path).and_then(|file| file.metadata()).is_ok_and(|file| file.is_file());
+    let is_readable = |path: &PathBuf| if path.is_dir() { fs::read_dir(path).is_ok() } else { is_file(path) };
     let (ready, others): (Vec<_>, Vec<_>) = files.into_iter().partition(is_readable);
     (ready, others.iter().map(|path| NotSent::new(path, Problem::FileNotRead)).collect())
 }
@@ -87,7 +89,9 @@ impl Session {
             let delivery = app.exchange(&transfer.id).map(|exchange| exchange.delivery);
             delivery.is_some_and(|delivery| !matches!(delivery, Delivery::Sending { .. } | Delivery::Waiting { .. }))
         };
-        let (transfers, first) = lock(&self.outgoing.moves).update(now, app.state().transfers, is_over);
+        let mut transfers = lock(&self.outgoing.preparing).transfers().to_vec();
+        transfers.append(&mut app.state().transfers);
+        let (transfers, first) = lock(&self.outgoing.moves).update(now, transfers, is_over);
         let (mut lines, second) = lock(&self.outgoing.sendings).lines(now, |id| app.exchange(id));
         // A large file has its own place, with its progress.
         lines.retain(|line| !line.ids.iter().all(|id| transfers.iter().any(|transfer| transfer.id == *id)));
@@ -130,6 +134,9 @@ impl Session {
 
     /// Stops a large file, here and on the other device.
     pub(crate) fn cancel_transfer(self: &Arc<Self>, id: String) {
+        if self.end_preparing(&id) {
+            return;
+        }
         lock(&self.outgoing.moves).stop(&id);
         self.cancel(vec![id]);
     }
@@ -160,6 +167,16 @@ impl Session {
         sent::tell_not_delivered(self, exchange);
     }
 
+    /// Lets the person choose a folder, then sends it.
+    pub(crate) fn pick_folder(self: &Arc<Self>) {
+        let this = Arc::clone(self);
+        thread::spawn(move || {
+            if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                this.send_files(vec![folder], None);
+            }
+        });
+    }
+
     /// Lets the person choose files, then sends them.
     pub(crate) fn pick_files(self: &Arc<Self>, device: Option<String>) {
         let this = Arc::clone(self);
@@ -170,7 +187,7 @@ impl Session {
         });
     }
 
-    /// Sends files to a device. Without one, asks which one if there are several.
+    /// Sends files and folders to a device. Without one, asks which one if there are several.
     pub(crate) fn send_files(self: &Arc<Self>, files: Vec<PathBuf>, device: Option<String>) {
         // The core may be busy with the disk.
         let this = Arc::clone(self);
@@ -215,7 +232,12 @@ impl Session {
         self.on_window(show::leave_choice);
         lock(&self.outgoing.sendings).clear();
         for path in files {
-            if let Err(problem) = self.send_file(&path, device) {
+            let result = if path.is_dir() {
+                self.send_folder(&path, device, device_name)
+            } else {
+                self.send_file(&path, name_of(&path), device).map(drop)
+            };
+            if let Err(problem) = result {
                 sent::show_not_sent(self, device_name, vec![NotSent::new(&path, problem)], false);
             }
         }
@@ -223,17 +245,20 @@ impl Session {
         let _ = integration::set_text(integration::LAST_DEVICE, device);
     }
 
-    fn send_file(self: &Arc<Self>, path: &Path, device: &str) -> Result<()> {
+    /// Sends one file. Returns whether it left.
+    pub(crate) fn send_file(self: &Arc<Self>, path: &Path, name: String, device: &str) -> Result<bool> {
         let (app, devices) = (self.app()?, [device.to_owned()]);
         let length = path.metadata().map_err(|_| Problem::FileNotRead)?.len();
         // Encrypting it for nothing would take long.
         if length > app.max_file_len(&devices)? {
             return Err(Problem::TooLarge);
         }
-        let file = OutgoingFile { path: path.to_owned(), name: name_of(path), mime_type: None };
+        let file = OutgoingFile { path: path.to_owned(), name, mime_type: None };
         let sent = app.send_files(vec![file], &devices)?;
+        // Without any, the person stopped it.
+        let has_left = !sent.exchanges.is_empty();
         sent.exchanges.into_iter().for_each(|id| self.follow_sending(id));
-        sent.failed.first().map_or(Ok(()), |failed| Err(failed.failure.into()))
+        sent.failed.first().map_or(Ok(has_left), |failed| Err(failed.failure.into()))
     }
 
     /// The person chose the device for the files that wait.
@@ -260,9 +285,9 @@ mod tests {
     fn one_bad_file_does_not_stop_the_others() {
         let directory = tempfile::tempdir().unwrap();
         let (good, missing) = (directory.path().join("good.txt"), directory.path().join("missing.txt"));
-        std::fs::write(&good, "content").unwrap();
-        let (ready, failed) = check(vec![missing, good.clone()]);
-        assert_eq!(ready, [good]);
+        fs::write(&good, "content").unwrap();
+        let (ready, failed) = check(vec![missing, good.clone(), directory.path().to_owned()]);
+        assert_eq!(ready, [good, directory.path().to_owned()], "a folder is sent too");
         assert_eq!(failed, [NotSent { name: "missing.txt".to_owned(), problem: Problem::FileNotRead }]);
     }
 }

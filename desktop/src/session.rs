@@ -7,7 +7,7 @@ use crate::outgoing::Outgoing;
 use crate::secrets::DpapiStore;
 use crate::toast::{self, Board};
 use crate::ui::{MainWindow, Model, Problem, Screen};
-use crate::{clipboard, passages, pause, phone, received, show};
+use crate::{clipboard, passages, pause, phone, preparing, received, show};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{App, Config, Exchange, IncomingFile, Platform, ReceivedCopy, ReceivedMessage, State};
 use navette_client::engine::Clock;
@@ -125,6 +125,7 @@ impl Session {
             clipboard::erase_one_time();
             toast::clean();
             received::clean(&this.directory);
+            preparing::clean(&this.directory);
             let (events, receiver) = channel();
             let (messages, waiting) = channel();
             let secrets: Arc<dyn SecretStore> = this.secrets.clone();

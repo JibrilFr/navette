@@ -116,6 +116,7 @@ export component Tray inherits SystemTrayIcon {
     callback set-paused(bool);
     callback send-clipboard();
     callback send-files();
+    callback send-folder();
     callback history();
     callback quit();
 
@@ -139,6 +140,11 @@ export component Tray inherits SystemTrayIcon {
             title: @tr("Send files…");
             enabled: root.has-devices;
             activated => { root.send-files(); }
+        }
+        MenuItem {
+            title: @tr("Send a folder…");
+            enabled: root.has-devices;
+            activated => { root.send-folder(); }
         }
         MenuItem {
             title: @tr("Send my last copy");

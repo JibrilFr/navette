@@ -98,6 +98,13 @@ export global Texts {
     public pure function not-sent(name: string, device: string) -> string {
         return device == "" ? @tr("{} was not sent", name) : @tr("{0} was not sent to {1}", name, device);
     }
+    public pure function preparing() -> string { return @tr("Preparing…"); }
+    public pure function left-out(count: int, folder: string) -> string {
+        return @tr("{n} item of {0} was not sent" | "{n} items of {0} were not sent" % count, folder);
+    }
+    public pure function why-left-out(count: int) -> string {
+        return @tr("Navette could not read it, or it leads to another folder." | "Navette could not read them, or they lead to another folder." % count);
+    }
     public pure function app-on(app: string, device: string) -> string { return app + " · " + device; }
     public pure function reply() -> string { return @tr("Reply"); }
     public pure function send() -> string { return @tr("Send"); }

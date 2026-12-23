@@ -8,7 +8,8 @@ use windows_registry::{CURRENT_USER, LOCAL_MACHINE, Result};
 /// The name of Navette for the notifications.
 pub(crate) const APP_ID: &str = "JibrilFr.Navette";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const MENU: &str = r"Software\Classes\*\shell\Navette";
+/// The menus of the files and of the folders.
+const MENUS: [&str; 2] = [r"Software\Classes\*\shell\Navette", r"Software\Classes\Directory\shell\Navette"];
 const CHOICES: &str = r"Software\Navette";
 const NAME: &str = "Navette";
 /// What a trial would have written elsewhere, and how it writes a yes.
@@ -80,23 +81,29 @@ pub(crate) fn has_menu() -> bool {
     if trial::directory().is_some() {
         return choice(TRIAL_MENU);
     }
-    CURRENT_USER.open(MENU).is_ok()
+    MENUS.iter().any(|menu| CURRENT_USER.open(menu).is_ok())
 }
 
-/// Shows Navette when the person clicks on a file with the right button.
+/// Shows Navette when the person clicks on a file or a folder with the right button.
 pub(crate) fn set_has_menu(is_on: bool, program: &Path, text: &str) -> Result<()> {
     if trial::directory().is_some() {
         return set_choice(TRIAL_MENU, is_on);
     }
-    if !is_on {
-        return if has_menu() { CURRENT_USER.remove_tree(MENU) } else { Ok(()) };
+    for menu in MENUS {
+        if !is_on {
+            if CURRENT_USER.open(menu).is_ok() {
+                CURRENT_USER.remove_tree(menu)?;
+            }
+            continue;
+        }
+        let key = CURRENT_USER.create(menu)?;
+        key.set_string("", text)?;
+        key.set_string("Icon", format!("\"{}\"", program.display()))?;
+        // Otherwise the entry disappears with more than fifteen files.
+        key.set_string("MultiSelectModel", "Player")?;
+        key.create("command")?.set_string("", format!("\"{}\" --send \"%1\"", program.display()))?;
     }
-    let key = CURRENT_USER.create(MENU)?;
-    key.set_string("", text)?;
-    key.set_string("Icon", format!("\"{}\"", program.display()))?;
-    // Otherwise the entry disappears with more than fifteen files.
-    key.set_string("MultiSelectModel", "Player")?;
-    key.create("command")?.set_string("", format!("\"{}\" --send \"%1\"", program.display()))
+    Ok(())
 }
 
 /// Takes its place in Windows, but for a trial. The first start of a final version also turns on what the settings can

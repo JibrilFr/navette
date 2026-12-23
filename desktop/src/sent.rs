@@ -162,21 +162,56 @@ pub(crate) fn tell_not_delivered(session: &Arc<Session>, exchange: Option<Exchan
     });
 }
 
+/// Tells that a folder is being prepared, if the window does not show it.
+pub(crate) fn tell_preparing(session: &Arc<Session>, id: &str, name: &str) {
+    let (session, id, title) = (Arc::clone(session), id.to_owned(), name.to_owned());
+    session.clone().on_window(move |window| {
+        if show::is_hidden(window) {
+            let text = window.global::<Texts>().invoke_preparing().into();
+            session.board.show((Group::Own, &id, ""), &Toast { title, text, ..Toast::default() }, |_| {});
+        }
+    });
+}
+
+/// The file itself has its own notification.
+pub(crate) fn forget_preparing(session: &Arc<Session>, id: &str) {
+    let (session, id) = (Arc::clone(session), id.to_owned());
+    session.clone().on_window(move |_| session.board.remove(&id));
+}
+
+/// A folder was sent without some of what it has.
+pub(crate) fn show_left_out(session: &Arc<Session>, folder: String, count: usize) {
+    let session = Arc::clone(session);
+    session.clone().on_window(move |window| {
+        let texts = window.global::<Texts>();
+        let count = i32::try_from(count).unwrap_or(i32::MAX);
+        let (title, reason) = (texts.invoke_left_out(count, folder.into()), texts.invoke_why_left_out(count));
+        add_not_sent(&session, window, title, reason);
+    });
+}
+
+fn add_not_sent(session: &Session, window: &MainWindow, title: SharedString, reason: SharedString) {
+    if show::is_hidden(window) {
+        crate::notify::show(&session.board, &title, &reason);
+    }
+    let model = window.global::<Model>();
+    let shown: Vec<_> = model.get_not_sent().iter().chain([ui::NotSent { title, reason }]).collect();
+    model.set_not_sent(shown.as_slice().into());
+}
+
 /// Shows the files that did not leave. The previous ones are kept if they were sent together.
 pub(crate) fn show_not_sent(session: &Arc<Session>, device: &str, files: Vec<NotSent>, is_new: bool) {
     let (session, device) = (Arc::clone(session), device.to_owned());
     session.clone().on_window(move |window| {
-        let (model, texts) = (window.global::<Model>(), window.global::<Texts>());
-        let mut shown: Vec<_> = if is_new { Vec::new() } else { model.get_not_sent().iter().collect() };
+        let texts = window.global::<Texts>();
+        if is_new {
+            window.global::<Model>().set_not_sent([].into());
+        }
         for file in &files {
             let title = texts.invoke_not_sent(file.name.as_str().into(), device.as_str().into());
             let reason = texts.invoke_problem(file.problem);
-            if show::is_hidden(window) {
-                crate::notify::show(&session.board, &title, &reason);
-            }
-            shown.push(ui::NotSent { title, reason });
+            add_not_sent(&session, window, title, reason);
         }
-        model.set_not_sent(shown.as_slice().into());
     });
 }
 

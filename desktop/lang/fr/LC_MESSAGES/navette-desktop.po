@@ -374,14 +374,6 @@ msgid "Without any window: only the icon near the clock"
 msgstr "Sans fenêtre : juste l’icône près de l’horloge"
 
 msgctxt "SettingsScreen"
-msgid "“Send with Navette” in the menu of files"
-msgstr "« Envoyer avec Navette » dans le menu des fichiers"
-
-msgctxt "SettingsScreen"
-msgid "Right click on a file, then “Show more options”"
-msgstr "Clic droit sur un fichier, puis « Afficher d’autres options »"
-
-msgctxt "SettingsScreen"
 msgid "Tell me when a copy arrives"
 msgstr "Me prévenir quand une copie arrive"
 
@@ -412,6 +404,14 @@ msgstr "Navette efface ses clés et ses échanges sur cet appareil. Retire-le en
 msgctxt "SettingsScreen"
 msgid "Version {}"
 msgstr "Version {}"
+
+msgctxt "SettingsScreen"
+msgid "“Send with Navette” in the menu of files and folders"
+msgstr "« Envoyer avec Navette » dans le menu des fichiers et des dossiers"
+
+msgctxt "SettingsScreen"
+msgid "Right click on one, then “Show more options”"
+msgstr "Clic droit dessus, puis « Afficher d’autres options »"
 
 msgctxt "ChooseScreen"
 msgid "Send to which device?"
@@ -502,8 +502,8 @@ msgid "What you copy here goes to your devices by itself."
 msgstr "Ce que tu copies ici part tout seul vers tes appareils."
 
 msgctxt "HomeScreen"
-msgid "To send files, drop them on this window, or press Ctrl+C three times in a row on them."
-msgstr "Pour envoyer des fichiers, dépose-les sur cette fenêtre, ou appuie trois fois de suite sur Ctrl+C dessus."
+msgid "To send files or folders, drop them on this window, or press Ctrl+C three times in a row on them."
+msgstr "Pour envoyer des fichiers ou des dossiers, dépose-les sur cette fenêtre, ou appuie trois fois de suite sur Ctrl+C dessus."
 
 msgctxt "MainWindow"
 msgid "Your copies, on all your devices"
@@ -574,6 +574,10 @@ msgstr "Reprendre"
 msgctxt "Tray"
 msgid "Pause for an hour"
 msgstr "Pause d’une heure"
+
+msgctxt "Tray"
+msgid "Send a folder…"
+msgstr "Envoyer un dossier…"
 
 msgctxt "Steps"
 msgid "Connecting…"
@@ -1183,6 +1187,22 @@ msgctxt "Texts"
 msgid "Navette is paused."
 msgstr "Navette est en pause."
 
+msgctxt "Texts"
+msgid "Preparing…"
+msgstr "Préparation…"
+
+msgctxt "Texts"
+msgid "{n} item of {0} was not sent"
+msgid_plural "{n} items of {0} were not sent"
+msgstr[0] "{n} élément de {0} n’est pas parti"
+msgstr[1] "{n} éléments de {0} ne sont pas partis"
+
+msgctxt "Texts"
+msgid "Navette could not read it, or it leads to another folder."
+msgid_plural "Navette could not read them, or they lead to another folder."
+msgstr[0] "Navette n’a pas pu le lire, ou il mène à un autre dossier."
+msgstr[1] "Navette n’a pas pu les lire, ou ils mènent à un autre dossier."
+
 msgctxt "Question"
 msgid "Cancel"
 msgstr "Annuler"
@@ -1242,10 +1262,6 @@ msgstr "En route vers {}"
 msgctxt "TransferCard"
 msgid "From {}"
 msgstr "De {}"
-
-msgctxt "TransferCard"
-msgid "Preparing…"
-msgstr "Préparation…"
 
 msgctxt "TransferCard"
 msgid "Checking…"

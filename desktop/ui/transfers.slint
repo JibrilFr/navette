@@ -8,7 +8,7 @@ import { Texts } from "texts.slint";
 export component TransferCard inherits Opening {
     in property <Transfer> transfer;
     property <string> way: transfer.device == "" ? "" : transfer.is-sent ? @tr("On its way to {}", transfer.device) : @tr("From {}", transfer.device);
-    property <string> state: transfer.step == TransferStep.preparing ? @tr("Preparing…")
+    property <string> state: transfer.step == TransferStep.preparing ? Texts.preparing()
         : transfer.step == TransferStep.checking ? @tr("Checking…") : transfer.amount;
     border-radius: 16px;
     background: Theme.hollow;

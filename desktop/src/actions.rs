@@ -336,6 +336,7 @@ pub(crate) fn connect_tray(tray: &Tray, window: &MainWindow, session: &Arc<Sessi
     on!(tray, session, on_history, |session| session.obey(Order::History));
     on!(tray, session, on_send_clipboard, |session| session.obey(Order::SendClipboard));
     on!(tray, session, on_send_files, |session| session.pick_files(None));
+    on!(tray, session, on_send_folder, |session| session.pick_folder());
     on!(tray, session, on_set_paused, |session, is_paused| set_paused(&session, is_paused));
     tray.on_quit(|| {
         let _ = slint::quit_event_loop();

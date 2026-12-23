@@ -155,8 +155,8 @@ export component SettingsScreen inherits Page {
         }
         Separator { }
         SwitchRow {
-            text: @tr("“Send with Navette” in the menu of files");
-            detail: @tr("Right click on a file, then “Show more options”");
+            text: @tr("“Send with Navette” in the menu of files and folders");
+            detail: @tr("Right click on one, then “Show more options”");
             is-on: Model.has-menu;
             clicked => { Model.set-has-menu(!Model.has-menu); }
         }
