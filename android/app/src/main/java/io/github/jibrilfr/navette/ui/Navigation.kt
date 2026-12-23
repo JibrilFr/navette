@@ -35,5 +35,5 @@ internal class Navigation(
         leave()
     }
 
-    fun leave() = courier.action.run { session.leave() }
+    fun leave() = courier.leaving.run { session.leave() }
 }

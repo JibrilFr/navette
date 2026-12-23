@@ -76,5 +76,5 @@ private fun BoxScope.Told(
             else -> null
         }
     if (sharing != null) ShareSheet(sharing.updated(devices), courier::send, courier::forget)
-    SnackbarHost(courier.messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
+    SnackbarHost(courier.messages.host, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
 }

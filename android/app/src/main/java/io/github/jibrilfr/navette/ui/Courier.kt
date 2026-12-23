@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +41,10 @@ class Courier(
     val clipboard = Journey(session, scope, shuttle)
     val files = Journey(session, scope, shuttle)
     val action = Action(scope)
-    val messages = SnackbarHostState()
+
+    /** On its own: what is being sent must not keep the person from leaving. */
+    val leaving = Action(scope)
+    val messages = Messages(scope)
 
     /** The files that wait for a device. */
     var picked by picked
@@ -60,7 +62,7 @@ class Courier(
         action.run {
             val copied = Clipboard.read(context)
             if (copied == null) {
-                messages.showSnackbar(context.getString(R.string.clipboard_empty))
+                messages.say(context.getString(R.string.clipboard_empty))
             } else {
                 clipboard.follow(listOf(session.ask { it.sendClipboard(copied.content, copied.isSensitive, false) }))
             }
@@ -131,8 +133,11 @@ fun rememberCourier(
         // The clipboard goes nowhere: the page of a device is where it can be changed.
         val device = courier.others().firstOrNull()?.takeIf { failure is Failure.NoRecipient }
         val text = resources.getString(failure.clipboardMessage())
-        val answer = courier.messages.showSnackbar(text, device?.let { resources.getString(R.string.change) })
+        val answer = courier.messages.host.showSnackbar(text, device?.let { resources.getString(R.string.change) })
         if (answer == SnackbarResult.ActionPerformed && device != null) open(device)
+    }
+    LaunchedEffect(courier.leaving.failure) {
+        courier.leaving.failure?.let { courier.messages.host.showSnackbar(resources.getString(it.message())) }
     }
     return courier
 }
