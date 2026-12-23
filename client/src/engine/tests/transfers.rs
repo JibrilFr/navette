@@ -84,7 +84,7 @@ fn halfway(is_linked: bool) -> (World, ItemId) {
     world.run();
     let item = send_file(&mut world, 0, &[1], &large());
     for _ in 0..1_000 {
-        let coming = world.engine(1).transfers();
+        let coming = transfers(&mut world, 1);
         if coming.first().is_some_and(|transfer| transfer.done > 2_000_000) {
             return (world, item);
         }
@@ -97,7 +97,7 @@ fn halfway(is_linked: bool) -> (World, ItemId) {
 fn both_sides_see_how_far_a_file_is() {
     let (mut world, item) = halfway(true);
     let ids = [world.devices[0].id, world.devices[1].id];
-    let (sent, received) = (world.engine(0).transfers(), world.engine(1).transfers());
+    let (sent, received) = (transfers(&mut world, 0), transfers(&mut world, 1));
     let ([sent], [received]) = (&sent[..], &received[..]) else { panic!("{sent:?} {received:?}") };
     assert_eq!((sent.item, sent.is_sent, sent.device, &sent.name), (item, true, Some(ids[1]), &None));
     let name = Some("photo.jpg".to_owned());
@@ -106,7 +106,7 @@ fn both_sides_see_how_far_a_file_is() {
     assert!(sent.done >= received.done && sent.length > 5_500_000);
     world.run();
     assert_received(&mut world);
-    assert!(world.engine(0).transfers().is_empty() && world.engine(1).transfers().is_empty());
+    assert!(transfers(&mut world, 0).is_empty() && transfers(&mut world, 1).is_empty());
 }
 
 #[test]
@@ -120,8 +120,8 @@ fn a_file_can_be_stopped_by_its_sender() {
             assert_eq!(world.waiting(1), 0);
             continue;
         }
-        assert!(world.engine(1).files().is_empty() && world.engine(1).transfers().is_empty());
-        assert!(world.engine(0).transfers().is_empty() && world.engine(0).awaited(item).is_empty());
+        assert!(world.engine(1).files().is_empty() && transfers(&mut world, 1).is_empty());
+        assert!(transfers(&mut world, 0).is_empty() && world.engine(0).awaited(item).is_empty());
     }
 }
 
@@ -133,9 +133,9 @@ fn a_file_can_be_refused_by_its_recipient() {
         world.engine(1).refuse(item, clock).unwrap();
         assert!(world.engine(1).refuse(item, clock).is_err());
         world.run();
-        assert!(world.engine(1).files().is_empty() && world.engine(1).transfers().is_empty());
+        assert!(world.engine(1).files().is_empty() && transfers(&mut world, 1).is_empty());
         assert!(world.devices[0].events.contains(&Event::Refused { item, device }));
-        assert!(world.engine(0).transfers().is_empty() && world.engine(0).awaited(item).is_empty());
+        assert!(transfers(&mut world, 0).is_empty() && world.engine(0).awaited(item).is_empty());
         assert_eq!(world.waiting(0) + world.waiting(1), 0);
         // Everything else still goes.
         send_file(&mut world, 0, &[1], b"other");
@@ -251,10 +251,9 @@ fn a_device_that_verifies_a_file_is_not_silent() {
 /// The disk of device 1 fails while it verifies the file.
 fn fail(world: &mut World, item: ItemId) {
     let (_, mut large) = world.opening.pop().unwrap();
-    let obstacle = world.devices[1].engine_directory().join("received").join(hex(item.as_bytes()));
-    std::fs::create_dir(&obstacle).unwrap();
+    block(world, item);
     large.run();
-    std::fs::remove_dir(&obstacle).unwrap();
+    std::fs::remove_dir(world.devices[1].engine_directory().join("received").join(hex(item.as_bytes()))).unwrap();
     let clock = world.clock();
     world.engine(1).opened(*large, clock).unwrap();
 }
@@ -329,9 +328,9 @@ fn nothing_in_clear_is_left_when_the_app_stops() {
 #[test]
 fn nothing_moves_without_a_connection() {
     let (mut world, _) = halfway(false);
-    assert_eq!(world.engine(1).transfers().len(), 1);
+    assert_eq!(transfers(&mut world, 1).len(), 1);
     world.disconnect(1);
-    assert_eq!(world.engine(1).transfers(), []);
+    assert_eq!(transfers(&mut world, 1), []);
     // It goes on from where it was.
     assert!(world.connect(1));
     world.run();
@@ -376,4 +375,16 @@ fn a_file_is_stopped_for_every_recipient() {
         world.run();
         assert_eq!(world.engine(2).files().len(), 0, "linked: {is_linked}");
     }
+}
+
+/// The relay then has nothing more to send, and does not say so.
+#[test]
+fn a_file_that_its_sender_stopped_does_not_seem_to_come() {
+    let (mut world, item) = halfway(false);
+    let clock = world.clock();
+    world.engine(0).cancel(item, clock).unwrap();
+    world.run();
+    assert_eq!(world.waiting(1), 0);
+    world.wait(60_000);
+    assert_eq!(transfers(&mut world, 1), []);
 }

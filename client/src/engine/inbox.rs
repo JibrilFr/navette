@@ -29,15 +29,20 @@ pub(super) const MAX_FROM_STRANGER: usize = 16;
 const FREE_SPACE: u64 = 64 * 1024 * 1024;
 /// A packet whose parts stop coming is forgotten after this time.
 const STALLED_AFTER: u64 = 3_600_000;
+/// Without another part for this long, a file does not seem to come anymore.
+const STILL_AFTER: u64 = 60_000;
 /// The start of a packet is kept from this length when a direct connection is lost, so that it can go on later.
 const KEPT_FROM: u64 = 1024 * 1024;
 /// How long it is kept. The sender does not keep the packet longer.
 const KEPT_FOR: Duration = Duration::from_hours(24);
+
 /// How many of them are kept.
 const MAX_KEPT: usize = 16;
 /// How long to wait before asking the relay again for a large packet that could not be stored: twice as long each time.
 const ASK_AFTER: u64 = 10 * 60_000;
 const MAX_DOUBLINGS: u32 = 5;
+/// How many of them. The relay sends nothing else while eight packets wait.
+const MAX_REFUSED: usize = 4;
 
 /// How a packet comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -294,51 +299,41 @@ impl Inbox {
             if self.packets.keys().filter(|key| key.route == Route::Relay).count() >= MAX_INCOMING {
                 return Ok(Next::Wait);
             }
-            let length = part.count.saturating_mul(to_u64(PART_LEN));
-            if length > super::MAX_SMALL && !self.has_room(needed(length), None) {
-                self.refuse(key, needed(length), clock);
-                return Ok(Next::NoSpace(length));
-            }
         }
         let path = self.path(key);
         let received = self.packets.get(&key).map_or(0, |known| known.received);
         if part.index != received {
             return Ok(Next::Wait);
         }
-        let file = if received == 0 { File::create(path) } else { OpenOptions::new().append(true).open(path) };
-        if let Err(error) = file.and_then(|mut file| file.write_all(&part.bytes)) {
-            // The file is not known to be right anymore: all of it must come again.
-            let is_large = self.ask_later(key, clock);
-            self.remove(key);
-            return if is_large { Ok(Next::NoSpace(0)) } else { Err(error.into()) };
-        }
+        let mut file = if received == 0 { File::create(path)? } else { OpenOptions::new().append(true).open(path)? };
+        file.write_all(&part.bytes)?;
         let packet = self.packets.entry(key).or_insert_with(|| Incoming::new(part.count, 0, None, part.age, clock));
         packet.received += 1;
         packet.last_part = clock.steady;
-        Ok(if packet.received == packet.count { Next::Complete } else { Next::Request(packet.received) })
+        let next = if packet.received == packet.count { Next::Complete } else { Next::Request(packet.received) };
+        let length = part.count.saturating_mul(to_u64(PART_LEN));
+        let is_refused = part.index == 0 && is_large(part.count) && !self.has_room(needed(length), None);
+        Ok(if is_refused { Next::NoSpace(length) } else { next })
     }
 
-    /// Asks for a packet of the relay again later, if it is large. The relay sends the others again at the next
-    /// connection.
-    pub(super) fn ask_later(&mut self, key: Key, clock: Clock) -> bool {
-        let count = self.packets.get(&key).map_or(0, |packet| packet.count);
-        let length = count.saturating_mul(to_u64(PART_LEN));
-        let is_large = key.route == Route::Relay && length > super::MAX_SMALL;
-        if is_large {
-            self.refuse(key, needed(length), clock);
-        }
-        is_large
+    /// How many parts a packet of the relay has, if it is large.
+    pub(super) fn large_count(&self, key: Key) -> Option<u64> {
+        let packet = self.packets.get(&key).filter(|_| key.route == Route::Relay)?;
+        is_large(packet.count).then_some(packet.count)
     }
 
-    fn refuse(&mut self, key: Key, needed: u64, clock: Clock) {
-        // Only a hostile relay has more of them.
-        if self.refused.len() < MAX_INCOMING || self.refused.contains_key(&key) {
-            let refused = self.refused.entry(key).or_insert(Refused { needed, ask_at: 0, times: 0, is_asked: false });
-            let wait = ASK_AFTER.saturating_mul(2_u64.saturating_pow(refused.times.min(MAX_DOUBLINGS)));
-            refused.times = refused.times.saturating_add(1);
-            refused.is_asked = false;
-            refused.ask_at = clock.steady.saturating_add(wait);
+    /// Asks the relay again later for a large packet that could not be stored. Returns false if too many of them wait.
+    pub(super) fn ask_later(&mut self, key: Key, count: u64, clock: Clock) -> bool {
+        if self.refused.len() >= MAX_REFUSED && !self.refused.contains_key(&key) {
+            return false;
         }
+        let needed = needed(count.saturating_mul(to_u64(PART_LEN)));
+        let refused = self.refused.entry(key).or_insert(Refused { needed, ask_at: 0, times: 0, is_asked: false });
+        let wait = ASK_AFTER.saturating_mul(2_u64.saturating_pow(refused.times.min(MAX_DOUBLINGS)));
+        refused.times = refused.times.saturating_add(1);
+        refused.is_asked = false;
+        refused.ask_at = clock.steady.saturating_add(wait);
+        true
     }
 
     /// The packets to ask the relay for again now, since the disk has room for them.
@@ -535,6 +530,11 @@ impl Inbox {
         }
     }
 
+    /// Whether the relay stopped sending this packet: its sender may have withdrawn it.
+    pub(super) fn is_still(&self, key: Key, clock: Clock) -> bool {
+        self.packets.get(&key).is_none_or(|packet| clock.steady >= packet.last_part.saturating_add(STILL_AFTER))
+    }
+
     /// The files that are coming: where from, what they are, how many bytes came and how many there are.
     pub(super) fn coming(&self) -> impl Iterator<Item = (Key, &SealedItem, Option<&str>, u64, u64)> {
         self.packets.iter().filter_map(|(key, packet)| {
@@ -617,6 +617,11 @@ impl Inbox {
         let refused = self.refused.values().map(|refused| refused.ask_at);
         self.packets.values().filter(|packet| packet.opening.is_none()).map(time).chain(refused).min()
     }
+}
+
+/// Whether a packet of the relay with this many parts is large.
+pub(super) fn is_large(count: u64) -> bool {
+    count.saturating_mul(to_u64(PART_LEN)) > super::MAX_SMALL
 }
 
 /// What a large packet takes on the disk: its content is written next to it once it is verified.

@@ -333,7 +333,7 @@ impl<H: Host> Synchronisation<H> {
         if self.told_at.is_some_and(|time| time.elapsed() < TELL_EVERY) {
             return;
         }
-        let transfers = self.engine.transfers();
+        let transfers = self.engine.transfers(self.host.clock());
         self.is_still = transfers == self.told;
         if self.is_still && self.told_at.is_none_or(|time| time.elapsed() < TELL_STILL_EVERY) {
             return;

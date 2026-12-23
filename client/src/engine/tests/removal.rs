@@ -82,6 +82,57 @@ fn a_device_removed_by_a_thief_comes_back() {
     assert_eq!(world.pasted(1), ["welcome back"]);
 }
 
+/// The same, with a relay: the owner is not allowed there anymore.
+#[test]
+fn a_device_removed_by_a_thief_comes_back_through_the_relay() {
+    let mut world = world(3);
+    let (owner, thief) = (world.devices[1].id, world.devices[2].id);
+    world.disconnect(0);
+    change(&mut world, 0, Operation::Rename(owner, "Marie's laptop".to_owned()));
+    change(&mut world, 2, Operation::Remove(owner));
+    world.run();
+    world.wait(RENEWAL_DELAY);
+    assert!(!world.is_connected(1) && !world.is_allowed(1));
+    assert!(world.link(1, 2));
+    world.run();
+    assert!(world.engine(1).is_removed());
+    assert_sleeps(&mut world, 1);
+    world.unlink(1);
+    assert_sleeps(&mut world, 1);
+    change(&mut world, 0, Operation::Remove(thief));
+    assert!(world.connect(0));
+    world.run();
+    world.wait(RENEWAL_DELAY);
+    assert!(world.is_allowed(1) && world.connect(1));
+    world.run();
+    assert!(!world.engine(1).is_removed());
+    copy(&mut world, 0, "welcome back");
+    world.run();
+    assert_eq!(world.pasted(1), ["welcome back"]);
+    assert!(!world.has_seen("Marie's laptop"));
+}
+
+/// Device 0 knows it, and device 1 does not at first.
+#[test]
+fn a_removed_device_keeps_nobody_awake() {
+    let mut world = local_world(3);
+    world.unlink(1);
+    let removed = world.devices[2].id;
+    change(&mut world, 0, Operation::Remove(removed));
+    world.wait(RENEWAL_DELAY);
+    assert!(world.link(0, 2));
+    world.run();
+    assert!(world.engine(2).is_removed());
+    for other in [0, 1, 0, 1] {
+        world.unlink(2);
+        assert!(world.link(2, other));
+        assert!((0..200).any(|_| !world.step()), "they never stop talking");
+        (0..3).for_each(|number| assert_sleeps(&mut world, number));
+        world.wait(16_000);
+        assert!(!world.is_linked(2, other));
+    }
+}
+
 /// Device 2 sends a large file to device 3, which does not know its removal, and learns it from device 1 meanwhile.
 #[test]
 fn a_device_that_knows_it_was_removed_says_nothing_more() {

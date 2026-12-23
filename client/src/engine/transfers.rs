@@ -36,7 +36,7 @@ impl std::fmt::Debug for Transfer {
 impl Engine {
     /// The large files that are on their way now.
     #[must_use]
-    pub fn transfers(&self) -> Vec<Transfer> {
+    pub fn transfers(&self, clock: Clock) -> Vec<Transfer> {
         let mut transfers = Vec::new();
         for (item, packet, length, at_relay) in self.outbox.leaving(SHOWN_FROM) {
             let sent = |device, done| Transfer { item, is_sent: true, device, name: None, done, length };
@@ -45,9 +45,12 @@ impl Engine {
                 transfers.extend(link.sent(packet, length).map(|done| sent(Some(*device), done)));
             }
         }
-        // Without a connection to the relay, nothing moves.
-        let is_moving = |key: Key, done, length| key.route == Route::Local || self.session.is_some() || done == length;
-        let coming = self.inbox.coming().filter(|(key, _, _, done, length)| is_moving(*key, *done, *length));
+        // Without a connection to the relay, nothing moves. With one, it does not say that it has nothing more to send.
+        let does_relay_send = |key| self.session.is_some() && !self.inbox.is_still(key, clock);
+        let coming = self
+            .inbox
+            .coming()
+            .filter(|(key, _, _, done, length)| key.route == Route::Local || done == length || does_relay_send(*key));
         transfers.extend(coming.map(|(_, item, name, done, length)| Transfer {
             item: item.item_id(),
             is_sent: false,

@@ -673,7 +673,7 @@ ack = {
   2: bstr .size 32,          ; H(L("sealed-item") ‖ enc(sealed_item))
   3: bstr .size 16,          ; recipient device_id (author of the ack)
   4: uint,                   ; received_at, ms
-  5: uint,                   ; 0 kept, 1 superseded by a later copy (§5.7), 2 refused by the person
+  5: uint,                   ; 0 kept, 1 superseded by a later copy (§5.7), 2 refused, by the person or for lack of space
 }
 signed_ack = [ack, bstr .size 64]   ; Sign(recipient IK, "ack", enc(ack))
 ```
@@ -831,8 +831,13 @@ relay  → device: [28, {1: [* device_id]}]   ; the other devices that are conne
   relay is full). The relay forgets a packet that stays incomplete for an hour.
 - The relay sends part 0 of a complete packet as soon as it can, and the receiver asks for the others one by one, so
   neither side holds a whole file in memory. If the packet has expired or was withdrawn, no answer comes.
+- The relay does not answer `withdraw` either. A cut is only noticed after a while, so a sender SHOULD send it again at
+  the next connections: Navette does it for an hour.
 - At most 8 packets are sent and not confirmed. A device confirms a packet once it has stored or refused it. What it
   did not confirm is sent again at its next connection.
+  A device that has no room for a large file leaves it at the relay and asks for its first part again later. It MUST NOT
+  do so with more than a few of them, since the relay sends nothing else meanwhile: Navette leaves 4, and refuses the
+  next ones (§6).
 - `age` is how long ago the packet was created. The sender measures it with its own clock, and the relay adds the time
   the packet waited: no clock is ever compared with another one (§5.7).
 - `lifetime` is how long the relay may keep the packet: what is left of the retention, at most 7 days.

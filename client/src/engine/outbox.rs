@@ -188,9 +188,24 @@ pub(super) enum Outcome {
 pub(super) struct Outbox {
     directory: PathBuf,
     packets: Vec<Packet>,
-    /// Packets that the relay must forget.
-    withdrawn: Vec<PacketId>,
+    withdrawn: Vec<Withdrawn>,
 }
+
+/// A packet that the relay must forget. It does not answer, so it is told again at each connection for a while: what
+/// was sent just before a cut may not have arrived.
+#[derive(Debug)]
+struct Withdrawn {
+    id: PacketId,
+    /// When the relay was first told, on the steady clock.
+    told_at: Option<u64>,
+    /// It was told on this connection.
+    is_told: bool,
+}
+
+/// How long to tell the relay again.
+const TOLD_FOR: u64 = super::HOUR;
+/// How many packets it is told about: without a relay, nothing else forgets them.
+const MAX_WITHDRAWN: usize = 256;
 
 impl Outbox {
     pub(super) fn load(storage: &Storage, directory: PathBuf) -> Result<Self> {
@@ -200,7 +215,7 @@ impl Outbox {
             let mut reader = Reader::new(&stored);
             reader.array_of(2)?;
             for _ in 0..reader.array()? {
-                outbox.withdrawn.push(reader.fixed()?);
+                outbox.withdraw_ids([reader.fixed()?]);
             }
             for _ in 0..reader.array()? {
                 outbox.packets.push(read_packet(&mut reader)?);
@@ -223,8 +238,8 @@ impl Outbox {
     pub(super) fn save(&self, storage: &Storage) -> Result<()> {
         let mut writer = Writer::new();
         writer.array(2).array(self.withdrawn.len());
-        for id in &self.withdrawn {
-            writer.bytes(id);
+        for withdrawn in &self.withdrawn {
+            writer.bytes(&withdrawn.id);
         }
         let kept: Vec<&Packet> =
             self.packets.iter().filter(|packet| packet.is_kept() && !packet.is_message()).collect();
@@ -293,8 +308,14 @@ impl Outbox {
         let is_it = |packet: &Packet| packet.item().is_some_and(|sealed| sealed.item_id() == item);
         while let Some(position) = self.packets.iter().position(is_it) {
             let packet = self.remove(position);
-            self.withdrawn.extend(packet.iter().flat_map(Packet::ids));
+            self.withdraw_ids(packet.iter().flat_map(Packet::ids));
         }
+    }
+
+    fn withdraw_ids(&mut self, ids: impl IntoIterator<Item = PacketId>) {
+        self.withdrawn.extend(ids.into_iter().map(|id| Withdrawn { id, told_at: None, is_told: false }));
+        let excess = self.withdrawn.len().saturating_sub(MAX_WITHDRAWN);
+        self.withdrawn.drain(..excess);
     }
 
     /// Takes back everything that was sent by the person, since this device was removed. Returns the items, and the
@@ -303,7 +324,7 @@ impl Outbox {
         let mut lost = Vec::new();
         while let Some(position) = self.packets.iter().position(|packet| packet.item().is_some()) {
             let Some(packet) = self.remove(position) else { break };
-            self.withdrawn.extend(packet.ids());
+            self.withdraw_ids(packet.ids());
             let Some(item) = packet.item().map(SealedItem::item_id) else { continue };
             lost.extend(packet.unconfirmed().into_iter().map(|device| (item, device)));
         }
@@ -348,7 +369,7 @@ impl Outbox {
                 && packet.recipients.iter().all(|recipient| recipients.contains(recipient))
         }) {
             if let Some(packet) = self.remove(position) {
-                self.withdrawn.extend(packet.ids());
+                self.withdraw_ids(packet.ids());
                 replaced.extend(packet.item().map(SealedItem::item_id));
             }
         }
@@ -357,6 +378,9 @@ impl Outbox {
 
     /// The connection is lost: what was in flight starts again at the next one.
     pub(super) fn disconnected(&mut self) {
+        for withdrawn in &mut self.withdrawn {
+            withdrawn.is_told = false;
+        }
         for packet in &mut self.packets {
             if packet.progress != Progress::Stored {
                 packet.progress = Progress::Waiting;
@@ -413,7 +437,14 @@ impl Outbox {
     /// The frames to send now, and the items given up because they cannot be read. The devices in `linked` do not need
     /// the relay.
     pub(super) fn next(&mut self, linked: &BTreeSet<DeviceId>, clock: Clock) -> (Vec<Vec<u8>>, Vec<ItemId>) {
-        let mut frames: Vec<Vec<u8>> = self.withdrawn.drain(..).map(relay_frame::withdraw).collect();
+        let mut frames = Vec::new();
+        self.withdrawn
+            .retain(|withdrawn| withdrawn.told_at.is_none_or(|at| clock.steady < at.saturating_add(TOLD_FOR)));
+        for withdrawn in self.withdrawn.iter_mut().filter(|withdrawn| !withdrawn.is_told) {
+            withdrawn.is_told = true;
+            withdrawn.told_at.get_or_insert(clock.steady);
+            frames.push(relay_frame::withdraw(withdrawn.id));
+        }
         let mut failed = Vec::new();
         let mut in_flight = self.packets.iter().filter(|packet| packet.progress == Progress::InFlight).count();
         let mut position = 0;
@@ -624,7 +655,7 @@ impl Outbox {
             let was_stored = *progress == Progress::Stored;
             let packet = self.remove(position);
             // After a cut, it was being sent again.
-            self.withdrawn.extend(packet.filter(|_| !was_stored).map(|packet| packet.id));
+            self.withdraw_ids(packet.filter(|_| !was_stored).map(|packet| packet.id));
         }
         is_new
     }
