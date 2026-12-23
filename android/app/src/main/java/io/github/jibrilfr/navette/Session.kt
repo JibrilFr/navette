@@ -150,14 +150,14 @@ class Session(
             if (core.isCompleted) return@withContext
             storage.eraseAll()
             directory().deleteRecursively()
-            forgetCopies(app)
+            forgetOutside(app)
             open()
         }
 
     /** Forgets the network, its keys and what was exchanged. */
     suspend fun leave() {
         ask(Navette::leave)
-        forgetCopies(app)
+        forgetOutside(app)
     }
 
     /** Asks something to the core. [Failure] says why it did not work. */
@@ -292,8 +292,9 @@ fun Session.closePairing() {
     scope.launch { ask(Navette::closePairing) }
 }
 
-/** What is not encrypted, because other apps read or write it. */
-internal fun forgetCopies(context: Context) {
+/** What is kept outside of the core: files that other apps read or write, and what was said of the exchanges. */
+internal fun forgetOutside(context: Context) {
+    ProblemNotifications.forgetNotDelivered(context)
     PastedImages.forget(context)
     Photos.forget(context)
 }

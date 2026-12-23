@@ -1,5 +1,6 @@
 package io.github.jibrilfr.navette.platform
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Resources
 import androidx.core.app.NotificationCompat
@@ -49,6 +50,14 @@ object ProblemNotifications {
         context: Context,
         exchange: String,
     ) = Notifications.hide(context, NOT_DELIVERED_ID, exchange)
+
+    /** All of them. */
+    fun forgetNotDelivered(context: Context) =
+        context
+            .getSystemService(NotificationManager::class.java)
+            .activeNotifications
+            .filter { it.id == NOT_DELIVERED_ID }
+            .forEach { Notifications.hide(context, it.id, it.tag) }
 
     /** These files did not even leave. */
     fun notSent(

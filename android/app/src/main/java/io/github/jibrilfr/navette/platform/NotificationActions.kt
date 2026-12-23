@@ -15,6 +15,7 @@ import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Failure
 import io.github.jibrilfr.navette.outcome
+import io.github.jibrilfr.navette.resend
 import io.github.jibrilfr.navette.ui.message
 import io.github.jibrilfr.navette.ui.read
 import io.github.jibrilfr.navette.ui.sentence
@@ -49,10 +50,9 @@ class NotificationActions : BroadcastReceiver() {
         session: Session,
         id: String,
     ) {
-        ProblemNotifications.forgetNotDelivered(context, id)
         val text =
             try {
-                val exchange = session.ask { it.resend(id) }
+                val exchange = session.resend(context, id)
                 session.outcome(listOf(exchange)).sentence()?.let(context.resources::read)
             } catch (failure: Failure) {
                 context.getString(failure.message())

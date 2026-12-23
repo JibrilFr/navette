@@ -40,8 +40,10 @@ import io.github.jibrilfr.navette.core.Delivery
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.Exchange
 import io.github.jibrilfr.navette.core.ExchangeKind
+import io.github.jibrilfr.navette.forget
+import io.github.jibrilfr.navette.forgetAll
 import io.github.jibrilfr.navette.platform.Clipboard
-import io.github.jibrilfr.navette.platform.PastedImages
+import io.github.jibrilfr.navette.resend
 
 /** What was sent and received lately. */
 @Composable
@@ -69,8 +71,8 @@ fun HistoryScreen(
                     exchange,
                     devices,
                     { action.run { use(context, session, exchange) } },
-                    { action.run { session.ask { it.forgetExchanges(exchange.id) } } },
-                    { action.run { session.ask { it.resend(exchange.id) } } },
+                    { action.run { session.forget(context, exchange.id) } },
+                    { action.run { session.resend(context, exchange.id) } },
                 )
             }
         }
@@ -83,10 +85,7 @@ fun HistoryScreen(
             stringResource(R.string.clear_history),
             { isClearing = false },
             {
-                action.run {
-                    session.ask { it.forgetExchanges(null) }
-                    PastedImages.forget(context)
-                }
+                action.run { session.forgetAll(context) }
             },
         )
     }
