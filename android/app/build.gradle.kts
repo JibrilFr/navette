@@ -48,6 +48,9 @@ android {
         buildConfig = true
     }
 
+    // The language of the app can be chosen in Android: each phone keeps all of them.
+    bundle { language { enableSplit = false } }
+
     // Android Lint, strict: every warning fails the check, and nothing is set aside (no baseline).
     lint {
         abortOnError = true

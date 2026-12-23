@@ -1,9 +1,10 @@
 package io.github.jibrilfr.navette.platform
 
 import android.app.PendingIntent
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -53,10 +54,16 @@ object Photos {
         return File(directory, "Photo $now.jpg")
     }
 
-    fun addressOf(
+    /** Opens the camera app, which may only write in this file. */
+    fun camera(
         context: Context,
         photo: File,
-    ): Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
+    ): Intent {
+        val address = FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
+        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, address)
+        intent.clipData = ClipData.newRawUri(null, address)
+        return intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
 
     internal fun dataOf(device: String) = "navette:$device".toUri()
 

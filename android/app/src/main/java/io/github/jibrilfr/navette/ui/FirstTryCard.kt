@@ -108,7 +108,7 @@ private fun Way(
     @DrawableRes icon: Int,
     text: String,
     modifier: Modifier = Modifier,
-    action: @Composable () -> Unit = {},
+    content: @Composable () -> Unit = {},
 ) = Row(
     modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 4.dp),
     Arrangement.spacedBy(12.dp),
@@ -116,7 +116,7 @@ private fun Way(
 ) {
     Icon(painterResource(icon), null, Modifier.size(20.dp))
     Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-    action()
+    content()
 }
 
 /** The person would otherwise have to look for the tile in the settings of the phone. */

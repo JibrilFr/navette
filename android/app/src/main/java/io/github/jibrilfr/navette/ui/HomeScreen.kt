@@ -41,6 +41,7 @@ import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.core.Problem
 import io.github.jibrilfr.navette.platform.ShareTargets
 
+/** [content] comes last, once there is something to send to. */
 @Composable
 fun HomeScreen(
     view: HomeView,
@@ -49,7 +50,7 @@ fun HomeScreen(
     shuttle: Shuttle,
     passage: Passage,
     modifier: Modifier = Modifier,
-    help: @Composable () -> Unit = {},
+    content: @Composable () -> Unit = {},
 ) {
     val network = view.network
     val isRemoved = Problem.REMOVED in network.problems
@@ -66,7 +67,7 @@ fun HomeScreen(
         RecentRow(view.last, actions.onRecent)
         if (!isRemoved) {
             SendButtons(view, actions)
-            help()
+            content()
         }
     }
 }

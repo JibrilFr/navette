@@ -1,16 +1,13 @@
 package io.github.jibrilfr.navette.platform
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import io.github.jibrilfr.navette.NavetteApp
 import io.github.jibrilfr.navette.R
@@ -20,12 +17,10 @@ import java.io.File
  * Opens the camera of the phone for a computer that asked for a photo, then sends it there. Nothing of its own is
  * drawn. Android can stop this app while the camera is open: the photo is found again afterwards.
  */
-class PhotoActivity : ComponentActivity() {
+class PhotoActivity : Activity() {
     private val answers by lazy { Answers(this) }
     private var photo: File? = null
     private var askedAt = 0L
-    private val camera = registerForActivityResult(Camera(), ::taken)
-    private val question = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answered() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,7 +33,7 @@ class PhotoActivity : ComponentActivity() {
 
             Access.CAN_ASK -> {
                 askedAt = SystemClock.elapsedRealtime()
-                question.launch(Manifest.permission.CAMERA)
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA)
             }
 
             Access.BLOCKED -> {
@@ -52,7 +47,12 @@ class PhotoActivity : ComponentActivity() {
         outState.putString(PHOTO, photo?.path)
     }
 
-    private fun answered() {
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val isInstant = SystemClock.elapsedRealtime() - askedAt < Answers.INSTANT
         answers.answered(Right.CAMERA, isInstant)
         when {
@@ -73,20 +73,25 @@ class PhotoActivity : ComponentActivity() {
         val next = Photos.next(this)
         photo = next
         try {
-            camera.launch(Photos.addressOf(this, next))
+            startActivityForResult(Photos.camera(this, next), CAMERA)
         } catch (_: ActivityNotFoundException) {
             end(R.string.photo_no_app)
         }
     }
 
-    private fun taken(isTaken: Boolean) {
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
         // Some camera apps say that they took a photo, and write nothing.
-        val photo = photo?.takeIf { isTaken && it.length() > 0 }
+        val taken = photo?.takeIf { resultCode == RESULT_OK && it.length() > 0 }
         val device = Photos.deviceIn(intent)
-        if (photo != null && device != null) {
-            (application as NavetteApp).session.outbox.sendPhoto(photo, device)
+        if (taken != null && device != null) {
+            (application as NavetteApp).session.outbox.sendPhoto(taken, device)
         } else {
-            this.photo?.delete()
+            photo?.delete()
         }
         finish()
     }
@@ -98,20 +103,9 @@ class PhotoActivity : ComponentActivity() {
         finish()
     }
 
-    /** The camera app may only write in this file. */
-    private class Camera : ActivityResultContracts.TakePicture() {
-        override fun createIntent(
-            context: Context,
-            input: Uri,
-        ): Intent {
-            val intent = super.createIntent(context, input)
-            intent.clipData = ClipData.newRawUri(null, input)
-            return intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }
-
     companion object {
         private const val PHOTO = "photo"
+        private const val CAMERA = 1
 
         fun intent(
             context: Context,
