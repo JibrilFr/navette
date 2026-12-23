@@ -68,15 +68,18 @@ object Notifications {
                 network?.link == LinkState.Local -> context.getString(R.string.headline_nobody)
                 else -> context.getString(R.string.waiting_for_network)
             }
-        val send = PendingIntent.getActivity(context, 1, SendActivity.intent(context), PendingIntent.FLAG_IMMUTABLE)
-        return builder(context, CONNECTION)
+        val notification = builder(context, CONNECTION)
+        if (canSend(network)) {
+            val send = PendingIntent.getActivity(context, 1, SendActivity.intent(context), PendingIntent.FLAG_IMMUTABLE)
+            notification.addAction(R.drawable.ic_stat_navette, context.getString(R.string.send_clipboard), send)
+        }
+        return notification
             .setContentTitle(text)
             .setContentIntent(open(context))
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
-            .addAction(R.drawable.ic_stat_navette, context.getString(R.string.send_clipboard), send)
             .build()
     }
 
@@ -113,6 +116,10 @@ object Notifications {
         tag: String? = null,
     ) = NotificationManagerCompat.from(context).cancel(tag, id)
 }
+
+/** Whether what is sent now can reach another device, even later. */
+internal fun canSend(network: Network?): Boolean =
+    network != null && Problem.REMOVED !in network.problems && network.devices.any { !it.isThis }
 
 internal fun channel(
     context: Context,
