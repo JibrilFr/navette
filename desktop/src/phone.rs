@@ -11,6 +11,8 @@ use navette_core::message::{Message, Notification, Ringing};
 use slint::ComponentHandle as _;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::{IPropertyValue, TypedEventHandler};
 use windows::Media::Control::{
@@ -29,6 +31,15 @@ const MUTE: &str = "mute";
 const REPLY: &str = "reply";
 /// Windows forgets the old ones too.
 const MAX_SHOWN: usize = 50;
+/// The longest title and text, in characters: Windows refuses a notification that is too large.
+const MAX_TITLE: usize = 120;
+const MAX_TEXT: usize = 700;
+/// A phone that is away for longer does not hold the next calls.
+const LONGEST_AWAY: Duration = Duration::from_mins(2);
+/// After this time, music that starts again would be a surprise.
+const LONGEST_PAUSE: Duration = Duration::from_hours(2);
+/// A phone stops by itself before.
+const LONGEST_RINGING: Duration = Duration::from_secs(75);
 
 /// The players that were paused for a call.
 #[derive(Default)]
@@ -36,12 +47,16 @@ struct Calls {
     /// The phones that are in a call.
     phones: BTreeSet<String>,
     paused: Vec<Player>,
+    paused_at: Option<Instant>,
+    /// Since when a phone in a call is not connected.
+    away: BTreeMap<String, Instant>,
 }
 
 /// The notifications that can still be clicked. Windows only tells it while they are kept here.
 #[derive(Default)]
 struct Shown {
-    toasts: BTreeMap<String, ToastNotification>,
+    /// With the phone of each.
+    toasts: BTreeMap<String, (String, ToastNotification)>,
     order: VecDeque<String>,
 }
 
@@ -62,22 +77,34 @@ impl Phones {
         match message {
             Message::Call { is_active } => self.call(device_id, is_active),
             Message::Notification(notification) => notify(session, device_id, device, notification),
-            Message::NotificationGone { key } => self.forget(&tag(&device_id, &key)),
-            Message::Ringing(ringing) => session.on_window(move |window| {
-                let model = window.global::<Model>();
-                let is_it = model.get_ringing_device() == device_id.as_str();
-                match ringing {
-                    Ringing::Started => model.set_ringing_device(device_id.into()),
-                    Ringing::Stopped if is_it => model.set_ringing_device("".into()),
-                    Ringing::Stopped => {}
-                    Ringing::NotAllowed => {
-                        if is_it {
-                            model.set_ringing_device("".into());
-                        }
-                        model.set_silent_device(device_id.into());
-                    }
+            Message::NotificationGone { key } => {
+                // In the same queue as those that appear.
+                let session = Arc::clone(session);
+                session.clone().on_window(move |_| session.phones.forget(&tag(&device_id, &key)));
+            }
+            Message::ReplyFailed { .. } => {
+                notify::tell(session, |texts| (texts.invoke_reply_failed(), None), None);
+            }
+            Message::Ringing(ringing) => {
+                if ringing == Ringing::Started {
+                    forget_ringing_later(session, device_id.clone());
                 }
-            }),
+                session.on_window(move |window| {
+                    let model = window.global::<Model>();
+                    let is_it = model.get_ringing_device() == device_id.as_str();
+                    match ringing {
+                        Ringing::Started => model.set_ringing_device(device_id.into()),
+                        Ringing::Stopped if is_it => model.set_ringing_device("".into()),
+                        Ringing::Stopped => {}
+                        Ringing::NotAllowed => {
+                            if is_it {
+                                model.set_ringing_device("".into());
+                            }
+                            model.set_silent_device(device_id.into());
+                        }
+                    }
+                });
+            }
             // Computers do not do that.
             Message::Ring { .. } | Message::Reply { .. } | Message::MuteApp { .. } => {}
         }
@@ -90,17 +117,49 @@ impl Phones {
             calls.phones.insert(phone);
         } else {
             calls.phones.remove(&phone);
+            calls.away.remove(&phone);
         }
-        match (was_calling, calls.phones.is_empty()) {
-            (false, false) => calls.paused = pause_players().unwrap_or_default(),
-            (true, true) => std::mem::take(&mut calls.paused).iter().for_each(resume),
-            _ => {}
+        if !calls.phones.is_empty() {
+            if !was_calling {
+                calls.paused.extend(pause_players().unwrap_or_default());
+                calls.paused_at = Some(Instant::now());
+            }
+            return;
+        }
+        let paused = std::mem::take(&mut calls.paused);
+        if calls.paused_at.take().is_some_and(|time| time.elapsed() < LONGEST_PAUSE) {
+            paused.iter().for_each(resume);
         }
     }
 
-    fn remember(&self, tag: String, toast: ToastNotification) {
+    /// Looks at the phones that are connected: one that left during a call cannot tell its end. If it comes back, it
+    /// does.
+    pub(crate) fn follow(&self, connected: &BTreeSet<&str>) {
+        // A player can take long to answer: this comes again soon.
+        let Ok(mut calls) = self.calls.try_lock() else { return };
+        let Calls { phones, away, .. } = &mut *calls;
+        away.retain(|phone, _| !connected.contains(phone.as_str()));
+        phones.retain(|phone| {
+            connected.contains(phone.as_str())
+                || away.entry(phone.clone()).or_insert_with(Instant::now).elapsed() < LONGEST_AWAY
+        });
+    }
+
+    /// Forgets what comes from phones that are not in the network anymore.
+    pub(crate) fn keep(&self, devices: &BTreeSet<&str>) {
+        let shown = lock(&self.shown);
+        let is_gone = |phone: &str| !devices.contains(phone);
+        let gone: Vec<_> =
+            shown.toasts.iter().filter(|(_, (phone, _))| is_gone(phone)).map(|(tag, _)| tag.clone()).collect();
+        drop(shown);
+        for tag in &gone {
+            self.forget(tag);
+        }
+    }
+
+    fn remember(&self, tag: String, phone: String, toast: ToastNotification) {
         let mut shown = lock(&self.shown);
-        if shown.toasts.insert(tag.clone(), toast).is_none() {
+        if shown.toasts.insert(tag.clone(), (phone, toast)).is_none() {
             shown.order.push_back(tag);
         }
         while shown.order.len() > MAX_SHOWN {
@@ -120,6 +179,13 @@ impl Phones {
                 .and_then(|history| history.RemoveGroupedTagWithId(&tag.into(), &GROUP.into(), &APP_ID.into()));
         }
     }
+}
+
+/// Removes the notifications of the last time: their buttons do nothing anymore.
+pub(crate) fn clean() {
+    // There may be none.
+    let _ = ToastNotificationManager::History()
+        .and_then(|history| history.RemoveGroupWithId(&GROUP.into(), &APP_ID.into()));
 }
 
 /// Pauses what plays, and returns it.
@@ -162,10 +228,10 @@ fn notify(session: &Arc<Session>, device_id: String, device: String, notificatio
             [&texts.invoke_reply(), &texts.invoke_send(), &texts.invoke_mute_app(app.into())],
         );
         let tag = tag(&device_id, &notification.key);
-        let target = Target { session: Weak::clone(&weak), device: device_id, notification };
+        let target = Target { session: Weak::clone(&weak), device: device_id.clone(), notification };
         // The person may have turned the notifications off.
         if let (Ok(toast), Some(session)) = (show(&xml, &tag, target), weak.upgrade()) {
-            session.phones.remember(tag, toast);
+            session.phones.remember(tag, device_id, toast);
         }
     });
 }
@@ -193,7 +259,7 @@ impl Target {
             _ => return Ok(()),
         };
         let (Some(session), device) = (self.session.upgrade(), self.device.clone()) else { return Ok(()) };
-        std::thread::spawn(move || {
+        thread::spawn(move || {
             let is_sent = session.app().is_ok_and(|app| app.send_message(message, &device).is_ok());
             if !is_sent {
                 notify::tell(&session, |texts| (texts.invoke_phone_not_reached(), None), None);
@@ -219,7 +285,8 @@ fn show(xml: &str, tag: &str, target: Target) -> Result<ToastNotification> {
 /// The notification as Windows reads it. `labels` are those of the answer, of its button, and of the menu.
 fn xml(notification: &Notification, origin: &str, labels: [&str; 3]) -> String {
     let [reply, send, mute] = labels.map(escape);
-    let (title, text, origin) = (escape(&notification.title), escape(&notification.text), escape(origin));
+    let (title, text, origin) =
+        (escape(&cut(&notification.title, MAX_TITLE)), escape(&cut(&notification.text, MAX_TEXT)), escape(origin));
     let answer = if notification.can_reply {
         format!(
             r#"<input id="{REPLY}" type="text" placeHolderContent="{reply}"/><action content="{send}" arguments="{SEND}" hint-inputId="{REPLY}"/>"#
@@ -230,6 +297,27 @@ fn xml(notification: &Notification, origin: &str, labels: [&str; 3]) -> String {
     format!(
         r#"<toast><visual><binding template="ToastGeneric"><text>{title}</text><text>{text}</text><text placement="attribution">{origin}</text></binding></visual><actions>{answer}<action placement="contextMenu" content="{mute}" arguments="{MUTE}"/></actions><audio silent="true"/></toast>"#
     )
+}
+
+fn cut(text: &str, length: usize) -> String {
+    let mut characters = text.chars();
+    let start: String = characters.by_ref().take(length).collect();
+    if characters.next().is_some() { start + "…" } else { start }
+}
+
+/// If the phone left, it cannot tell that it stopped.
+fn forget_ringing_later(session: &Arc<Session>, device: String) {
+    let session = Arc::downgrade(session);
+    thread::spawn(move || {
+        thread::sleep(LONGEST_RINGING);
+        let Some(session) = session.upgrade() else { return };
+        session.on_window(move |window| {
+            let model = window.global::<Model>();
+            if model.get_ringing_device() == device.as_str() {
+                model.set_ringing_device("".into());
+            }
+        });
+    });
 }
 
 /// Makes a text that can be anywhere in XML, which refuses some characters.
@@ -272,6 +360,25 @@ mod tests {
         assert_eq!((count("text"), count("action"), count("input")), (3, 2, 1));
         let title = document.GetElementsByTagName(&"text".into()).unwrap().Item(0).unwrap().InnerText().unwrap();
         assert_eq!(title.to_string(), "</text><action arguments=\"x\"/> & 'a' \nend");
+    }
+
+    #[test]
+    fn a_long_text_is_cut_between_two_characters() {
+        assert_eq!((cut("éàü", 2), cut("éàü", 3)), ("éà…".to_owned(), "éàü".to_owned()));
+    }
+
+    #[test]
+    fn a_phone_that_leaves_during_a_call_is_forgotten_later() {
+        let phones = Phones::default();
+        lock(&phones.calls).phones.insert("phone".to_owned());
+        phones.follow(&BTreeSet::from(["phone"]));
+        assert!(lock(&phones.calls).away.is_empty());
+        phones.follow(&BTreeSet::new());
+        assert_eq!(lock(&phones.calls).phones.len(), 1);
+        let Some(before) = Instant::now().checked_sub(LONGEST_AWAY) else { return };
+        lock(&phones.calls).away.insert("phone".to_owned(), before);
+        phones.follow(&BTreeSet::new());
+        assert!(lock(&phones.calls).phones.is_empty());
     }
 
     #[test]

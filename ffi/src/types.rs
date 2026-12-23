@@ -153,6 +153,7 @@ pub enum Message {
     NotificationGone { key: String },
     Reply { key: String, text: String },
     MuteApp { app: String },
+    ReplyFailed { key: String },
 }
 
 /// A file to save where the person finds it.

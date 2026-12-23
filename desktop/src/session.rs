@@ -5,7 +5,7 @@ use crate::instance::Order;
 use crate::phone::Phones;
 use crate::secrets::DpapiStore;
 use crate::ui::{MainWindow, Model, Problem, Screen};
-use crate::{downloads, integration, notify, show};
+use crate::{downloads, integration, notify, phone, show};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{
     App, Config, Exchange, ExchangeContent, ExchangeKind, IncomingFile, OutgoingFile, Platform, ReceivedCopy,
@@ -125,6 +125,7 @@ impl Session {
         thread::spawn(move || {
             // If Navette crashed, it could not do it in time.
             clipboard::erase_one_time();
+            phone::clean();
             let (events, receiver) = channel();
             let (messages, waiting) = channel();
             let secrets: Arc<dyn SecretStore> = this.secrets.clone();
@@ -214,6 +215,7 @@ impl Session {
 
     fn refresh(&self) {
         let Ok(app) = self.app() else { return };
+        self.follow_phones(app);
         // Held until the end, so that an older state never comes after.
         let mut shown = lock(&self.shown);
         let (state, history, day) = (app.state(), app.history(), ZonedDateTime::now().date());
@@ -229,6 +231,13 @@ impl Session {
                 show::history(window, &history);
             }
         });
+    }
+
+    fn follow_phones(&self, app: &App) {
+        let devices = app.state().network.map_or_default(|network| network.devices);
+        self.phones
+            .follow(&devices.iter().filter(|device| device.is_connected).map(|device| device.id.as_str()).collect());
+        self.phones.keep(&devices.iter().map(|device| device.id.as_str()).collect());
     }
 
     /// Puts a copy that arrived on the clipboard.
@@ -334,6 +343,9 @@ impl Session {
                 self.check_connection();
             }
             before = now;
+            if let Ok(app) = self.app() {
+                self.follow_phones(app);
+            }
             let day = ZonedDateTime::now().date();
             if lock(&self.shown).as_ref().is_some_and(|shown| shown.day != day) {
                 self.refresh();

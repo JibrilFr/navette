@@ -696,6 +696,10 @@ msgid "Do not show {} anymore"
 msgstr "Ne plus afficher {}"
 
 msgctxt "Texts"
+msgid "Your answer was not sent: the notification is gone from the phone"
+msgstr "Ta réponse n’est pas partie : la notification n’est plus sur le téléphone"
+
+msgctxt "Texts"
 msgid "The phone could not be reached"
 msgstr "Le téléphone n’a pas pu être joint"
 

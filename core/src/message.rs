@@ -82,6 +82,11 @@ pub enum Message {
         /// The identifier of the app.
         app: String,
     },
+    /// The answer to the notification with this key could not be used.
+    ReplyFailed {
+        /// Its identifier.
+        key: String,
+    },
 }
 
 impl fmt::Debug for Message {
@@ -94,6 +99,7 @@ impl fmt::Debug for Message {
             Self::NotificationGone { .. } => "NotificationGone",
             Self::Reply { .. } => "Reply(<redacted>)",
             Self::MuteApp { .. } => "MuteApp",
+            Self::ReplyFailed { .. } => "ReplyFailed",
         })
     }
 }
@@ -148,6 +154,7 @@ impl Message {
                 writer.uint(1).text(cut(key, MAX_NAME_LEN)).uint(2).text(cut(text, MAX_TEXT_LEN));
             }),
             Self::MuteApp { app } => name(7, app),
+            Self::ReplyFailed { key } => name(8, key),
         }
     }
 
@@ -164,7 +171,7 @@ impl Message {
         let kind = reader.uint()?;
         match kind {
             0 => return Err(Error::InvalidContent),
-            1..=7 => {}
+            1..=8 => {}
             _ => return Ok(None),
         }
         let mut map = reader.map()?;
@@ -205,7 +212,8 @@ impl Message {
                 }
                 5 => Self::NotificationGone { key: first },
                 6 => Self::Reply { key: first, text: text(&mut reader, 2, MAX_TEXT_LEN)? },
-                _ => Self::MuteApp { app: first },
+                7 => Self::MuteApp { app: first },
+                _ => Self::ReplyFailed { key: first },
             }
         };
         reader.end(&map)?;
@@ -242,7 +250,8 @@ mod tests {
             Message::Ringing(Ringing::NotAllowed),
             notification("hello"),
             Message::NotificationGone { key: key.clone() },
-            Message::Reply { key, text },
+            Message::Reply { key: key.clone(), text },
+            Message::ReplyFailed { key },
             Message::MuteApp { app },
         ] {
             assert_eq!(Message::decode(&message.encode()).unwrap(), Some(message));
@@ -259,7 +268,7 @@ mod tests {
 
     #[test]
     fn ignores_later_kinds_and_refuses_nonsense() {
-        assert_eq!(Message::decode(&[0x82, 8, 0xa1, 1, 1]).unwrap(), None);
+        assert_eq!(Message::decode(&[0x82, 9, 0xa1, 1, 1]).unwrap(), None);
         // An unknown value, a kind that cannot exist, something after the end, a missing key.
         for bytes in
             [&[0x82, 1, 0xa1, 1, 2][..], &[0x82, 0, 0xa0], &[0x82, 1, 0xa1, 1, 1, 0], &[0x82, 1, 0xa0], &[], &[0x82, 5]]

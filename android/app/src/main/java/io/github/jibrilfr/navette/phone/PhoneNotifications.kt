@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Intent
 import android.os.Bundle
+import android.os.Process
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -19,6 +20,13 @@ class PhoneNotifications : NotificationListenerService() {
     private val link get() = (application as NavetteApp).session.phone
 
     override fun onListenerConnected() {
+        // Those that were shared before the app was closed can still be answered.
+        synchronized(shared) {
+            for (posted in activeNotifications.orEmpty()) {
+                val notification = if (isWanted(posted)) read(posted) else null
+                if (notification != null) shared[posted.key] = notification
+            }
+        }
         current = this
     }
 
@@ -28,11 +36,24 @@ class PhoneNotifications : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(posted: StatusBarNotification) {
-        if (posted.packageName == packageName || !isMessage(posted)) return
-        Frequencies.count(this, posted.packageName)
-        val notification = if (isShared(posted.packageName)) read(posted) else null
+        val isUsed = link.store.choices.value.sharesNotifications
+        if (isUsed && isMessage(posted)) Frequencies.count(this, posted.packageName)
+        val notification = if (isWanted(posted)) read(posted) else null
         val before = notification?.let { synchronized(shared) { shared.put(posted.key, it) } }
         if (notification != null && notification != before) link.tell(Message.Notification(notification))
+    }
+
+    /** The person chose the apps of this profile: the same ones for work are something else. */
+    private fun isWanted(posted: StatusBarNotification): Boolean {
+        val isHere = posted.user == Process.myUserHandle() && posted.packageName != packageName
+        val isSecret = posted.notification.visibility == Notification.VISIBILITY_SECRET
+        return isHere && !isSecret && isMessage(posted) && isShared(posted.packageName)
+    }
+
+    /** The person turned an app off: what it showed leaves the computers. */
+    private fun forgetUnwanted() {
+        val unwanted = synchronized(shared) { shared.filterValues { !isShared(it.app) }.keys.onEach(shared::remove) }
+        unwanted.forEach { link.tell(Message.NotificationGone(it)) }
     }
 
     private fun isShared(app: String): Boolean {
@@ -57,32 +78,34 @@ class PhoneNotifications : NotificationListenerService() {
     private fun answer(
         key: String,
         text: String,
-    ) {
+    ): Boolean {
         val app = synchronized(shared) { shared[key] }?.app
         val isWanted = text.isNotBlank() && app != null && isShared(app)
         val posted = if (isWanted) getActiveNotifications(arrayOf(key)).orEmpty().firstOrNull() else null
-        val action = posted?.let(::replyTo) ?: return
+        val action = posted?.let(::replyTo) ?: return false
         val intent = Intent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val inputs = action.remoteInputs
         val field = inputs.first(RemoteInput::getAllowFreeFormInput)
         RemoteInput.addResultsToIntent(inputs, intent, Bundle().apply { putCharSequence(field.resultKey, text) })
-        try {
+        return try {
             action.actionIntent.send(this, 0, intent)
+            true
         } catch (problem: PendingIntent.CanceledException) {
             Log.w("Navette", "not answered: ${problem::class.simpleName}")
+            false
         }
     }
 
     companion object {
         @Volatile private var current: PhoneNotifications? = null
 
-        /** Answers a notification that was shared, as if the person wrote on the phone. */
+        fun forgetUnwanted() = current?.forgetUnwanted()
+
+        /** Answers a notification that was shared, as if the person wrote on the phone. Returns whether it worked. */
         fun reply(
             key: String,
             text: String,
-        ) {
-            current?.answer(key, text)
-        }
+        ): Boolean = current?.answer(key, text) ?: false
     }
 }
 

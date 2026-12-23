@@ -19,7 +19,10 @@ class Calls(
     private val onCall: (isActive: Boolean) -> Unit,
 ) {
     private val telephony = context.getSystemService(TelephonyManager::class.java)
-    private var isActive = false
+
+    @Volatile
+    var isActive = false
+        private set
     private var stop: (() -> Unit)? = null
 
     @Synchronized

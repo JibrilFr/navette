@@ -631,17 +631,21 @@ message = [uint, {* uint => any}]     ; its kind, and what it says; at most 65 5
 | 5 | a notification is gone from this phone | `1` key |
 | 6 | answers a notification | `1` key, `2` text |
 | 7 | the notifications of an app are not wanted anymore | `1` app identifier |
+| 8 | the answer to a notification could not be used | `1` key |
 
 Texts are at most 8 192 bytes for the text of kinds 4 and 6, and 512 bytes for the others: a sender cuts them between two
 characters. A receiver MUST ignore a message whose kind it does not know.
 
 - A message is only sent to devices that are connected, and expires after 60 seconds. It never changes the clipboard, and
   is not kept in the history.
-- For kinds 1, 2 and 3, a receiver ignores a message sent before the last one of the same kind that it used from this
-  sender (§5.7 gives the time).
+- A receiver ignores a message made before the last one that it used from this sender about the same thing, according to
+  `created_at`: the same kind for kinds 1, 2 and 3, the same key for kinds 4 and 5. If more than 2 minutes separate them,
+  the clock of the sender was changed, and the message is used.
+- A phone sends kind 1 again to a computer that connects: it may have missed the end of a call.
 - A phone MUST NOT send kinds 1, 4 and 5, nor do what kind 2 asks, unless the person turned on that function **on the
   phone**. They are all turned off at first, and each app is chosen for the notifications. A phone only answers a
-  notification that it shared itself, from an app that the person still shares. Computers follow what the phones say.
+  notification that it shared itself, from an app that the person still shares, and only follows computers. It never
+  shares the notifications of another profile (work, private space), nor those that their app keeps secret. Computers follow what the phones say.
 - Texts of notifications come from strangers: a receiver shows them as plain text, never as markup.
 
 ## 6. Acknowledgements

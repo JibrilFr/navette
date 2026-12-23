@@ -166,7 +166,7 @@
     <string name="can_ring">Ring from a computer</string>
     <string name="can_ring_detail">To find this phone, even if it is silent</string>
     <string name="share_notifications">Notifications on the computers</string>
-    <string name="share_notifications_detail">You choose the apps. You can answer from the computer when the app allows it</string>
+    <string name="share_notifications_detail">You choose the apps. You can answer from the computer when the app allows it. Codes received by text message are shown too</string>
     <string name="choose_apps">Choose the apps</string>
     <string name="choose_apps_detail">None is on at first</string>
     <string name="needs_notification_access">Android must allow Navette to read the notifications. Tap to open its settings.</string>

@@ -192,8 +192,8 @@ impl Engine {
         if accepted.description().kind == Kind::Message {
             // A later version can say something that this one does not understand.
             if let Ok(Some(message)) = Message::decode(&content) {
-                let (sender, sent_at) = (accepted.sender(), self.inbox.copied_at(key));
-                self.event(Event::Message { sender, sent_at, message });
+                let (sender, created_at) = (accepted.sender(), accepted.created_at());
+                self.event(Event::Message { sender, created_at, message });
             }
             return self.acknowledge(&accepted, AckOutcome::Kept, clock);
         }

@@ -165,7 +165,7 @@
     <string name="can_ring">Faire sonner depuis un ordinateur</string>
     <string name="can_ring_detail">Pour retrouver ce téléphone, même en silencieux</string>
     <string name="share_notifications">Notifications sur les ordinateurs</string>
-    <string name="share_notifications_detail">Tu choisis les applis. Tu peux répondre depuis l’ordinateur quand l’appli le permet</string>
+    <string name="share_notifications_detail">Tu choisis les applis. Tu peux répondre depuis l’ordinateur quand l’appli le permet. Les codes reçus par SMS s’affichent aussi</string>
     <string name="choose_apps">Choisir les applis</string>
     <string name="choose_apps_detail">Aucune n’est activée au départ</string>
     <string name="needs_notification_access">Android doit autoriser Navette à lire les notifications. Appuie pour ouvrir ses réglages.</string>

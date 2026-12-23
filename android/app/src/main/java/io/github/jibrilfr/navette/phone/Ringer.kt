@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.util.Log
+import androidx.core.content.edit
 import io.github.jibrilfr.navette.NavetteApp
 import io.github.jibrilfr.navette.core.Ringing
 import kotlinx.coroutines.CoroutineScope
@@ -22,24 +23,38 @@ class Ringer(
     private val scope: CoroutineScope,
 ) {
     private val audio = context.getSystemService(AudioManager::class.java)
+    private val loudest = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
     private var end: Job? = null
-    private var volume: Int? = null
-    private var answer: (Ringing) -> Unit = {}
+    private val answers = mutableMapOf<String, (Ringing) -> Unit>()
+
+    /** Kept on the disk: Android can close the app while it rings. */
+    private val stored = context.getSharedPreferences("ringer", Context.MODE_PRIVATE)
+
+    /** Stops what the last time left, if the app was closed while it rang. */
+    @Synchronized
+    fun recover() {
+        if (end == null) silence()
+    }
 
     @Synchronized
     fun start(
+        device: String,
         isAllowed: Boolean,
         onChange: (Ringing) -> Unit,
     ) {
-        stop()
         if (!isAllowed || !RingingNotification.isAllowed(context)) {
             onChange(Ringing.NOT_ALLOWED)
             return
         }
-        answer = onChange
-        volume = setVolume(audio.getStreamMaxVolume(AudioManager.STREAM_ALARM))
-        RingingNotification.show(context)
+        answers[device] = onChange
         onChange(Ringing.STARTED)
+        if (end != null) return
+        // If the last time could not be undone, the volume to give back is still the one before it.
+        if (!stored.contains(VOLUME) || !isLoudest()) {
+            stored.edit(commit = true) { putInt(VOLUME, audio.getStreamVolume(AudioManager.STREAM_ALARM)) }
+        }
+        setVolume(loudest)
+        RingingNotification.show(context)
         end =
             scope.launch {
                 delay(LONGEST)
@@ -49,29 +64,38 @@ class Ringer(
 
     @Synchronized
     fun stop() {
+        silence()
         val running = end ?: return
         end = null
-        RingingNotification.hide(context)
-        volume?.let(::setVolume)
-        volume = null
-        answer(Ringing.STOPPED)
+        answers.values.forEach { it(Ringing.STOPPED) }
+        answers.clear()
         running.cancel()
     }
 
-    /** Returns the volume before. */
-    private fun setVolume(volume: Int): Int? =
+    private fun silence() {
+        RingingNotification.hide(context)
+        if (!stored.contains(VOLUME)) return
+        val before = stored.getInt(VOLUME, 0)
+        // If it is not the loudest anymore, the person changed it.
+        if (isLoudest()) setVolume(before)
+        // Android can ignore the change while nobody looks at the app: it is tried again later.
+        if (!isLoudest() || before == loudest) stored.edit { remove(VOLUME) }
+    }
+
+    private fun isLoudest() = audio.getStreamVolume(AudioManager.STREAM_ALARM) == loudest
+
+    private fun setVolume(volume: Int) {
         try {
-            val before = audio.getStreamVolume(AudioManager.STREAM_ALARM)
             audio.setStreamVolume(AudioManager.STREAM_ALARM, volume, 0)
-            before
         } catch (problem: SecurityException) {
             // “Do not disturb” protects it: it rings with the volume of the person.
             Log.w("Navette", "volume not changed: ${problem::class.simpleName}")
-            null
         }
+    }
 
     private companion object {
         val LONGEST = 1.minutes
+        const val VOLUME = "volume"
     }
 }
 

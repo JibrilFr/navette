@@ -106,7 +106,7 @@ pub enum Event {
         /// The device that sent it.
         sender: DeviceId,
         /// When it was sent, on the steady clock: a message can overtake an older one.
-        sent_at: i128,
+        created_at: u64,
         /// The message.
         message: Message,
     },

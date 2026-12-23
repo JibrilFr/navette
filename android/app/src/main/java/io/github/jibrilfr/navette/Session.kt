@@ -112,6 +112,7 @@ class Session(
         val current = shown.value
         if (current.isBroken) scope.launch(Dispatchers.IO) { open() }
         current.state?.network?.let { SyncService.update(app, it) }
+        phone.resume()
         checkConnection()
     }
 
