@@ -263,6 +263,40 @@ impl<'a> Reader<'a> {
         Ok(true)
     }
 
+    /// Reads any complete value, and returns its bytes. Only the forms used by the protocol are accepted. The order of
+    /// the keys of a map is not checked: whoever decodes the bytes does it.
+    ///
+    /// # Errors
+    /// If the next value is not complete, or uses another form.
+    pub fn item(&mut self) -> Result<&'a [u8]> {
+        let start = self.rest;
+        let mut values: u64 = 1;
+        while let Some(left) = values.checked_sub(1) {
+            values = left;
+            let major = self.rest.first().ok_or(DecodeError::UnexpectedEnd)? >> 5;
+            match major {
+                UINT => {
+                    self.head(UINT)?;
+                }
+                BYTES => {
+                    self.bytes()?;
+                }
+                TEXT => {
+                    self.text()?;
+                }
+                ARRAY => values = values.checked_add(self.head(ARRAY)?).ok_or(DecodeError::OutOfRange)?,
+                MAP => {
+                    let nested = self.head(MAP)?.checked_mul(2).ok_or(DecodeError::OutOfRange)?;
+                    values = values.checked_add(nested).ok_or(DecodeError::OutOfRange)?;
+                }
+                _ if self.take_null() => {}
+                _ => return Err(DecodeError::UnexpectedType),
+            }
+        }
+        let length = start.len().saturating_sub(self.rest.len());
+        start.get(..length).ok_or(DecodeError::UnexpectedEnd)
+    }
+
     /// Checks that the map has no other key.
     ///
     /// # Errors
@@ -314,6 +348,23 @@ fn length(value: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_value_can_be_taken() {
+        let mut writer = Writer::new();
+        writer.map(2).uint(1).array(3).uint(500).bytes(b"abc").null().uint(2).text("d");
+        let value = writer.into_bytes();
+        let bytes = [value.as_slice(), &[7]].concat();
+        let mut reader = Reader::new(&bytes);
+        assert_eq!(reader.item(), Ok(value.as_slice()));
+        assert_eq!(reader.uint(), Ok(7));
+        for end in 0..value.len() {
+            assert_eq!(Reader::new(&value[..end]).item(), Err(DecodeError::UnexpectedEnd));
+        }
+        for refused in [&[0xf5][..], &[0x20], &[0x81, 0xf5], &[0xc0, 0], &[0x9f]] {
+            assert!(Reader::new(refused).item().is_err());
+        }
+    }
 
     #[test]
     fn writes_the_examples_of_rfc_8949() {

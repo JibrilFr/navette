@@ -87,10 +87,23 @@ pub enum Error {
     /// The words are not a valid recovery key.
     #[error("invalid recovery words")]
     InvalidWords,
+    /// The QR code or the text is not an invitation, or it has expired.
+    #[error("invalid or expired invitation")]
+    InvalidInvitation,
+    /// The other device did not follow the protocol, does not hold the right key, or was too slow.
+    #[error("the secure connection with the other device failed")]
+    Handshake,
     /// The secure random generator of the system failed.
     #[error("the system could not provide random bytes")]
     Random,
     /// Reading the content or writing the result failed.
     #[error("input or output failed")]
     Io(#[from] std::io::Error),
+}
+
+impl From<snow::Error> for Error {
+    /// The cause is not kept: whatever it is, the connection is over.
+    fn from(_: snow::Error) -> Self {
+        Self::Handshake
+    }
 }

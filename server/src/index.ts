@@ -5,14 +5,10 @@
 
 import { isRole, network } from "./connection";
 import { Limits } from "./frames";
+import { HEALTH_PATH, PROTOCOL_VERSION } from "./version";
 
+// Cloudflare refuses to start a Worker whose main file exports anything but handlers and classes.
 export { Relay } from "./relay";
-
-/** Version of the Navette wire protocol this relay speaks (same value as `PROTOCOL_VERSION` in the core). */
-export const PROTOCOL_VERSION = 1;
-
-/** Path of the health check, used by the apps to tell whether an address is a Navette relay. */
-export const HEALTH_PATH = "/v1/health";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

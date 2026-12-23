@@ -9,6 +9,8 @@ yanked = "deny"
 [licenses]
 version = 2
 confidence-threshold = 0.9
+# The list of certificate authorities of Mozilla is data, not code: its license lets anyone share it.
+exceptions = [{ allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" }]
 # Licenses compatible with GPL-3.0-or-later.
 allow = [
   "GPL-3.0-or-later",

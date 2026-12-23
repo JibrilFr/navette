@@ -163,7 +163,8 @@ kept aside and checked again after each book synchronisation.
 Announcements are **not** book entries: they are stored by the relay (§8.5) and exchanged on local connections
 (§10.4).
 
-A sender MUST use the recipient's key for the current epoch, or, if there is none, its **most recent unexpired** key. A
+A sender MUST use the recipient's key for the current epoch, or, if there is none, its **most recent unexpired** key. An
+item MUST NOT be kept (§8.5) longer than the `not_after` of the keys it is sealed for: nobody could open it. A
 receiver destroys `RK[e]` after `not_after`, and MUST store receive keys so that destroying them really erases them
 (hardware key store on Android, a per-epoch wrapping key on Windows).
 
@@ -446,7 +447,8 @@ device therefore MUST publish a `new group secret` right after the genesis entry
 ### 4.7 Synchronising the book
 
 Every item (§5) and every local connection (§10.3) carries the sender's `book_head`; through the relay, devices also
-exchange `book_sync` messages (§8.5) when they connect.
+exchange `book_sync` messages (§8.5) when they connect, along with their receive key announcements: a device that was
+connected before them would not know their new keys otherwise.
 
 - When a device sees a head it does not have, it MUST synchronise before **sending** anything to that peer, waiting at
   most 10 seconds; it sends anyway after that, and shows a warning if the heads still differ after 10 minutes.
@@ -469,7 +471,8 @@ sealed_entry = {
 ```
 
 `new group secret` and `reset` entries are also sent **unencrypted**, so that a device can learn a new group secret
-before it can read the entries encrypted with it. They contain only identifiers, public keys and HPKE ciphertexts:
+before it can read the entries encrypted with it. A device keeps the ones it cannot place in its book yet, and uses
+their secret at once to open the others: those they follow can be sealed with that very secret. They contain only identifiers, public keys and HPKE ciphertexts:
 resets carry no names (§12.2).
 
 ## 5. Items: clipboard and files
@@ -736,7 +739,9 @@ signed_order = [order, bstr .size 64]   ; Sign(author key, "relay-order", enc([r
 
 Frame `[10, signed_order]` sends an order; the relay answers `[11, {1: uint}]` with the new sequence, or `[12, {1:
 uint, 2: uint}]` with its current sequence and the reason: 0 the sequence of the order was wrong, so the device can
-retry; 1 the list is full (64 devices). A device that applies a
+retry; 1 the list is full (64 devices). An order that changes nothing is accepted without adding one to the sequence.
+A device sends its orders again when it finds a sequence that it does not expect: another device changed the list, which
+may allow a removed device again. A device that applies a
 removal or an addition in the book MUST send the matching order. Revoking a device closes its connection and deletes
 its pending packets. A device whose own book says a device is removed but the relay still allows it sends the missing
 revocation. **Paused** devices are not revoked: they must still be able to reach the relay to settle the conflict.
@@ -760,11 +765,15 @@ relay  → device: [21, {1: sender device_id, 2: packet_id, 3: index, 4: number 
 device → relay : [26, {1: sender device_id, 2: packet_id, 3: index}]   ; send this part
 device → relay : [22, {1: sender device_id, 2: packet_id}]   ; delivered: the relay deletes its copy for this device
 relay  → device: [23, {}]                   ; every packet that was waiting at connection has been sent once
+relay  → device: [28, {1: [* device_id]}]   ; the other devices that are connected now
 ```
 
 - The sender sends the parts in order. The relay stores a part only if it is the next one, and frame 24 always tells
   where to go on: after a cut, the sender sends part 0 again and continues from there. The packet is safe on the relay
   when frame 24 gives the number of parts.
+- The relay sends frame 28 after the welcome, and each time a device connects or leaves. It is only meant to be shown:
+  the relay can lie, and it can take minutes to notice that a phone lost its network. A device MUST NOT decide what to
+  send, or that something was delivered, from it.
 - The relay skips the recipients that are not on its allow list, and those for which too many packets wait already.
 - A refused packet is not kept at all: the sender starts again with part 0 (at once if it was unknown, later if the
   relay is full). The relay forgets a packet that stays incomplete for an hour.
@@ -793,7 +802,7 @@ The relay also keeps, for any device that connects later:
 device → relay : [30, {1: [* [entry_id, bstr]]}]   ; store sealed or unencrypted book entries, at most 80 KiB each
 relay  → device: [34, {1: uint}]                   ; how many were stored, from the first one: fewer if it is full (§14)
 device → relay : [31, {}]                          ; fetch every entry
-relay  → device: [35, {1: [* [entry_id, bstr]], 2: bool}]   ; in as many frames as needed; true with the last one
+relay  → device: [35, {1: [* [entry_id, bstr]], 2: uint}]   ; in as many frames as needed; 1 with the last one, otherwise 0
 device → relay : [32, {1: [* bstr]}]               ; my receive key announcements, at most 9, instead of the last ones
 device → relay : [33, {}]
 relay  → device: [36, {1: [* [device_id, bstr]]}]  ; enc([* bstr]) of each device
@@ -838,7 +847,9 @@ rendezvous = [0, tstr]                  ; through the relay at this URL
            / [1, [+ tstr], uint]        ; directly: local addresses and TCP port of the inviter
 ```
 
-The QR code holds `navette:1:` followed by the base64url of `enc(invitation)`.
+The QR code holds `navette:1:` followed by the base64url of `enc(invitation)`, without padding. There are at most 16
+addresses of at most 64 characters. The **inviter** enforces `expires_at`; the new device ignores it, since its clock may
+be wrong.
 
 ### 9.2 Handshake
 
@@ -859,11 +870,13 @@ address. The inviter connects first and sends a frame with empty bytes, which op
 no message for a side that is not there. When one side leaves, the relay closes the other. Directly, they travel over
 TCP, each frame prefixed with its length as `uint16_be`.
 
-Let `h` be the Noise handshake hash at the end of the handshake.
+Let `h` be the Noise handshake hash at the end of the handshake. The three handshake messages carry no payload.
 
 ### 9.3 What is exchanged
 
-Inside the encrypted channel:
+Inside the encrypted channel, a message is cut into fragments of 65 518 bytes (the last one may be shorter), each in one
+Noise transport message, after one byte: `01` if more follows, `00` for the last one. The inviter accepts at most
+4 KiB, the new device at most 15 MiB.
 
 1. The new device sends `[device, Sign(new IK, "pairing-joiner", h ‖ enc(device))]`. The inviter MUST check: the
    signature, that `device_id` matches `IK`, that `IK` passes the checks of §1.3, and that `device.LK` equals the
@@ -1042,7 +1055,7 @@ The app uses `wss://<relay>/v1/recover`, which needs no other authentication tha
 relay  → device : [1, {1: relay_nonce (bstr .size 32), 2: current order sequence, 3: recovery generation,
                        4: network_id}]
 device → relay  : [111, {1: Sign(RCK, "relay-recover-read", enc([relay_id, relay_nonce, network_id]))}]
-relay  → device : [112, {1: [* [entry_id, bstr]], 2: bool}]   ; every stored entry, in several frames as in §8.5
+relay  → device : [112, {1: [* [entry_id, bstr]], 2: uint}]   ; every stored entry, in several frames as in §8.5
 device → relay  : [110, {1: uint (generation), 2: RCK public key of that generation,
                          3: [* [device_id, IK public key]],
                          4: [* [entry_id, bstr]],       ; the whole book, reset included (§8.5)
@@ -1105,7 +1118,7 @@ device.
 | Frames per device | 1 200 per minute |
 | New connections per IP address (IPv6: per /64) | 60 per minute |
 | Connections that are not authenticated | 64 to connect, 32 to pair, 16 to set up, 16 to recover; from one IP address 16, 4, 4 and 4 |
-| Frames | 1 MiB + 4 KiB; frame 110: 16 MiB, with at most 8 192 entries |
+| Frames | 1 MiB + 4 KiB, with at most 4 096 entries; frame 110: 16 MiB, with at most 8 192 entries |
 | Values (numbers, strings, lists…) in one frame | 16 384; frame 110: 32 768 |
 | Pairing through the relay | 512 messages and 16 MiB per connection |
 | Clock tolerance for items from the future | 10 minutes |

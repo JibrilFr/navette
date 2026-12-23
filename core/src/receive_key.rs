@@ -110,6 +110,12 @@ impl Announcement {
         self.device_id
     }
 
+    /// The epoch the key is for. It is as much a claim as [`Self::device_id`].
+    #[must_use]
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     /// Reads an announcement, without verifying it.
     ///
     /// # Errors
@@ -205,6 +211,12 @@ impl RecipientKey {
     #[must_use]
     pub fn device_id(&self) -> DeviceId {
         self.device_id
+    }
+
+    /// When the device destroys the secret part: what comes later cannot be opened.
+    #[must_use]
+    pub fn not_after(&self) -> u64 {
+        self.not_after
     }
 
     /// Chooses the key to use now for one device: the one of the current epoch, or else the most recent one that has

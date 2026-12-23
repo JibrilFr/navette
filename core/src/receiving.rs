@@ -65,6 +65,12 @@ pub struct AcceptedItem {
 }
 
 impl AcceptedItem {
+    /// The identifier of the item.
+    #[must_use]
+    pub fn item_id(&self) -> ItemId {
+        self.item_id
+    }
+
     /// The device that sent the item.
     #[must_use]
     pub fn sender(&self) -> DeviceId {

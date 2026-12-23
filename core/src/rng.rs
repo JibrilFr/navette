@@ -18,7 +18,7 @@ pub fn system_rng() -> Result<impl CryptoRng> {
 }
 
 /// Draws `N` random bytes.
-pub(crate) fn random<const N: usize>(rng: &mut impl CryptoRng) -> [u8; N] {
+pub fn random<const N: usize>(rng: &mut impl CryptoRng) -> [u8; N] {
     let mut bytes = [0; N];
     rng.fill_bytes(&mut bytes);
     bytes
