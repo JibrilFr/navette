@@ -33,7 +33,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
-/** Sends what another app shares. The person chooses where, unless they picked a device in the share menu. */
+/**
+ * Sends what another app shares, or a text selected in it. The person chooses where, unless they picked a device in the
+ * share menu, or selected a text while there is only one other device.
+ */
 class ShareActivity : ComponentActivity() {
     private val session by lazy { (application as NavetteApp).session }
     private var sharing by mutableStateOf<Sharing>(Sharing.Sending)
@@ -81,6 +84,7 @@ class ShareActivity : ComponentActivity() {
             devices.isEmpty() -> end(getString(R.string.failure_no_recipient))
             chosen.isNotEmpty() -> send(chosen)
             target == ShareTargets.ALL -> send(devices)
+            intent.isSelection && devices.size == 1 -> send(devices)
             else -> sharing = Sharing.Choosing(lastFirst(devices))
         }
     }
@@ -90,7 +94,7 @@ class ShareActivity : ComponentActivity() {
         isSending = true
         sharing = Sharing.Sending
         val files = intent.files()
-        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        val text = intent.text()
         // It goes on even if the person leaves.
         session.scope.launch(Dispatchers.Main) {
             // Android then suggests first the devices that are used the most.
@@ -167,3 +171,9 @@ internal fun Intent.files(): List<Uri> =
     } else {
         listOfNotNull(IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java))
     }
+
+/** The person selected a text, and chose this app in its menu. */
+internal val Intent.isSelection get() = action == Intent.ACTION_PROCESS_TEXT
+
+internal fun Intent.text(): String? =
+    getCharSequenceExtra(if (isSelection) Intent.EXTRA_PROCESS_TEXT else Intent.EXTRA_TEXT)?.toString()

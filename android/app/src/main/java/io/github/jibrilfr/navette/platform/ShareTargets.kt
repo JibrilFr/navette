@@ -16,12 +16,13 @@ import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.DeviceKind
 
-/** Shows each device directly in the share menu of Android. */
+/** Shows each device directly in the share menu of Android, and what a long press on the icon of the app offers. */
 object ShareTargets {
     private const val CATEGORY = "io.github.jibrilfr.navette.category.DEVICE"
 
     /** The shortcut that sends to every device: no device has this identifier. */
     const val ALL = "all"
+    private const val CLIPBOARD = "send-clipboard"
 
     fun update(
         context: Context,
@@ -33,14 +34,27 @@ object ShareTargets {
                 .takeIf { others.size > 1 }
         val named = others.filter { it.name.isNotEmpty() }.map { shortcut(context, it.id, it.name, icon(it.kind)) }
         val limit = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)
-        val shortcuts = (listOfNotNull(all) + named).take(limit)
+        // Without another device, there is nobody to send the clipboard to.
+        val clipboard = clipboard(context).takeIf { others.isNotEmpty() }
+        val targets = (listOfNotNull(all) + named).take(limit - 1)
+        val shortcuts = listOfNotNull(clipboard) + targets
         val kept = shortcuts.map(ShortcutInfoCompat::getId).toSet()
         val old = ShortcutManagerCompat.getDynamicShortcuts(context).map(ShortcutInfoCompat::getId) - kept
         ShortcutManagerCompat.removeLongLivedShortcuts(context, old)
         ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
         // Android ranks higher what is said to be used: a device that was just linked is likely to be.
-        shortcuts.forEach { ShortcutManagerCompat.reportShortcutUsed(context, it.id) }
+        targets.forEach { ShortcutManagerCompat.reportShortcutUsed(context, it.id) }
     }
+
+    /** It has no category: the share menu does not show it. Android opens [SendActivity] in the name of this app. */
+    private fun clipboard(context: Context) =
+        ShortcutInfoCompat
+            .Builder(context, CLIPBOARD)
+            .setShortLabel(context.getString(R.string.send_clipboard))
+            .setIcon(IconCompat.createWithAdaptiveBitmap(onDawn(context, R.drawable.ic_copy)))
+            .setIntent(SendActivity.intent(context).setAction(Intent.ACTION_VIEW))
+            .setRank(0)
+            .build()
 
     private fun shortcut(
         context: Context,
@@ -53,6 +67,7 @@ object ShareTargets {
         .setIcon(IconCompat.createWithAdaptiveBitmap(onDawn(context, icon)))
         .setCategories(setOf(CATEGORY))
         .setLongLived(true)
+        .setRank(1)
         // From the home screen of the phone. The share menu opens [ShareActivity] instead.
         .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
         .build()
