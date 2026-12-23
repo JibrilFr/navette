@@ -4,6 +4,7 @@
 //! Everything it must not forget is stored before it is confirmed to anyone.
 
 mod inbox;
+mod latest;
 mod links;
 mod network;
 mod opening;
@@ -20,6 +21,7 @@ use crate::membership::{Membership, next_renewal};
 use crate::packets::{self, ItemPacket};
 use crate::{Error, Result};
 use inbox::{Inbox, Key, KnownHeads, Route};
+use latest::CopiedAt;
 use links::Link;
 use navette_core::ack::Outcome as AckOutcome;
 use navette_core::book::{Operation, Signer};
@@ -226,7 +228,7 @@ pub struct Sent {
 /// A copy received while the older ones may still arrive.
 struct Candidate {
     received_at: u64,
-    copied_at: i128,
+    copied_at: CopiedAt,
     item: AcceptedItem,
     content: Zeroizing<Vec<u8>>,
 }
@@ -250,8 +252,8 @@ pub struct Engine {
     replies: VecDeque<ItemId>,
     /// It has stopped what must stop when this device is removed.
     was_removed: bool,
-    /// When the clipboard last changed, on the steady clock.
-    clipboard_at: i128,
+    /// When the clipboard last changed.
+    clipboard_at: CopiedAt,
     /// When to replace a stale group secret, if nobody else did.
     renew_at: Option<u64>,
     /// Tells the items that are being opened to stop.
@@ -290,7 +292,7 @@ impl Engine {
             candidate: None,
             refused_len: None,
             messages: VecDeque::new(),
-            clipboard_at: i128::MIN,
+            clipboard_at: CopiedAt::NEVER,
             renew_at: None,
             is_stopped: Arc::default(),
             output: VecDeque::new(),

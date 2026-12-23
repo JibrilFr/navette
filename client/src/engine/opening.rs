@@ -3,7 +3,7 @@
 use super::inbox::Key;
 use super::preparing::Body;
 use super::{
-    AcceptedItem, AckOutcome, Candidate, Clock, Engine, Event, Kind, MAX_SMALL_ITEM, Message, Output,
+    AcceptedItem, AckOutcome, Candidate, Clock, CopiedAt, Engine, Event, Kind, MAX_SMALL_ITEM, Message, Output,
     RELAY_MAX_PADDED_LEN, ReceivedFile, Route, Zeroizing, packets,
 };
 use crate::packets::Opening;
@@ -183,9 +183,9 @@ impl Engine {
             }
             return self.acknowledge(&item, AckOutcome::Kept, clock);
         }
-        let candidate = Candidate { received_at: clock.steady, copied_at: self.inbox.copied_at(key), item, content };
-        // If two copies have the same time, the last one received wins.
-        let is_later = self.candidate.as_ref().is_none_or(|other| candidate.copied_at >= other.copied_at);
+        let copied_at = CopiedAt::there(self.inbox.copied_at(key), item.sender(), item.created_at());
+        let candidate = Candidate { received_at: clock.steady, copied_at, item, content };
+        let is_later = self.candidate.as_ref().is_none_or(|other| candidate.copied_at.replaces(&other.copied_at));
         let superseded = if is_later { self.candidate.replace(candidate) } else { Some(candidate) };
         if let Some(superseded) = superseded {
             self.acknowledge(&superseded.item, AckOutcome::Superseded, clock)?;
