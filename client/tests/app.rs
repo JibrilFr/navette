@@ -380,14 +380,14 @@ fn a_large_file_can_be_stopped_on_both_sides() {
     let transfer = |device: &Phone, stage: TransferStage| {
         device.wait("a transfer", |state| state.transfers.iter().find(|transfer| transfer.stage == stage).cloned())
     };
-    let send = || {
+    let start = || {
         let file = OutgoingFile { path: path.clone(), name: "film.mp4".to_owned(), mime_type: None };
         laptop.app().send_files(vec![file], &to).unwrap()
     };
     wait("the keys", || laptop.app().send_text("hello".to_owned(), &to).ok());
 
     let sent = std::thread::scope(|scope| {
-        let sent = scope.spawn(send);
+        let sent = scope.spawn(start);
         let preparing = transfer(&laptop, TransferStage::Preparing);
         assert_eq!(
             (preparing.name.as_str(), preparing.device.as_str(), preparing.is_sent),
@@ -398,13 +398,13 @@ fn a_large_file_can_be_stopped_on_both_sides() {
     });
     assert_eq!((sent, laptop.app().history().len()), (SentFiles::default(), 1));
 
-    let sent = send();
+    let sent = start();
     let coming = transfer(&phone, TransferStage::Moving);
     assert_eq!((coming.name.as_str(), coming.device.as_str(), coming.is_sent), ("film.mp4", "Laptop", false));
     phone.app().cancel(&coming.id).unwrap();
     laptop.wait_delivery(&sent.exchanges[0], &Delivery::Refused { devices: vec!["Phone".to_owned()] });
 
-    let sent = send();
+    let sent = start();
     let going = transfer(&laptop, TransferStage::Moving);
     assert_eq!(going.id, sent.exchanges[0]);
     laptop.app().cancel(&going.id).unwrap();
