@@ -1,6 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { HEALTH_PATH, PROTOCOL_VERSION } from "../src/index";
+import { HEALTH_PATH, PROTOCOL_VERSION } from "../src/version";
 
 const BASE = "https://relay.test";
 

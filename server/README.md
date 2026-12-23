@@ -34,6 +34,7 @@ npm run typecheck   # TypeScript, strict mode
 npm test            # tests inside workerd, Cloudflare's real runtime
 cp .dev.vars.example .dev.vars   # then choose a SETUP_CODE of at least 16 characters
 npm run dev         # local relay on http://localhost:8787
+node ../scripts/end-to-end.mjs   # the real client against this relay (needs cargo and openssl)
 ```
 
 After changing `wrangler.jsonc`, regenerate the runtime types with `npx wrangler types`.

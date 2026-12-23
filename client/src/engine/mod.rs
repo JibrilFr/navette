@@ -219,6 +219,12 @@ impl Engine {
         self.membership.book().state().relay().map(|relay| &relay.url)
     }
 
+    /// Whether the relay has accepted this device.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        self.session.is_some()
+    }
+
     /// The next thing to do, in order.
     pub fn next_output(&mut self) -> Option<Output> {
         self.output.pop_front()

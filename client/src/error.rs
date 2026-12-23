@@ -18,6 +18,9 @@ pub enum Error {
     /// Something stored is missing or was changed by something else than Navette.
     #[error("the stored data is damaged")]
     Damaged,
+    /// The relay cannot be used now.
+    #[error(transparent)]
+    Relay(#[from] crate::relay::RelayError),
 }
 
 impl From<navette_core::cbor::DecodeError> for Error {

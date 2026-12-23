@@ -1,0 +1,343 @@
+//! Keeps an engine connected to its relay, for as long as the app runs.
+
+use super::{Connector, Received, RelayError, Socket, Stream, read};
+use crate::Error;
+use crate::engine::{Clock, Engine, Event, Output};
+use futures_util::stream::{SplitSink, SplitStream};
+use futures_util::{SinkExt as _, StreamExt as _};
+use navette_core::relay_url::RelayUrl;
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::Message;
+
+/// The answer to a `ping` takes less than this on any usable network.
+const PONG_TIMEOUT: Duration = Duration::from_secs(15);
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+const LAST_RETRY: Duration = Duration::from_mins(5);
+/// Limits of the relay are counted by minute.
+const BUSY_RETRY: Duration = Duration::from_mins(1);
+/// When trying again is useless most of the time.
+const REFUSED_RETRY: Duration = Duration::from_mins(30);
+
+/// The state of the connection, to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// The network has no relay.
+    NoRelay,
+    /// It is being opened.
+    Connecting,
+    /// The relay accepted this device.
+    Connected,
+    /// It is closed, and will be opened again later.
+    Waiting(RelayError),
+}
+
+/// What the platform provides.
+pub trait Host: Send {
+    /// The time now.
+    fn clock(&self) -> Clock;
+    /// Something happened.
+    fn event(&mut self, event: Event);
+    /// The connection changed.
+    fn link(&mut self, link: Link);
+    /// The storage failed: what was being done will be done again after the next connection.
+    fn storage_failed(&mut self, error: Error);
+}
+
+/// Something to do with the engine.
+pub type Action = Box<dyn FnOnce(&mut Engine, Clock) + Send>;
+
+/// What the app asks.
+pub enum Command {
+    /// Does something with the engine, between two frames.
+    Run(Action),
+    /// The network of the device changed, or it was woken up: checks the connection, or opens it at once.
+    CheckConnection,
+    /// Closes the connection and gives the engine back.
+    Stop,
+}
+
+impl std::fmt::Debug for Command {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Run(_) => "Run",
+            Self::CheckConnection => "CheckConnection",
+            Self::Stop => "Stop",
+        })
+    }
+}
+
+type Opening = JoinHandle<Result<Box<Socket>, RelayError>>;
+
+struct Open {
+    receiver: SplitStream<Stream>,
+    sender: mpsc::UnboundedSender<Message>,
+    writer: JoinHandle<()>,
+    /// When to send a `ping`, or until when to wait for its answer.
+    check_at: Instant,
+    is_waiting_for_pong: bool,
+    has_been_accepted: bool,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.writer.abort();
+    }
+}
+
+enum Connection {
+    None,
+    Opening(Opening),
+    Open(Box<Open>),
+    Closed(Instant),
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if let Self::Opening(opening) = self {
+            opening.abort();
+        }
+    }
+}
+
+enum Happened {
+    Command(Option<Command>),
+    Opened(Result<Box<Socket>, RelayError>),
+    Received(Result<Option<Received>, RelayError>),
+    /// It is time to check the connection, or to open it.
+    ConnectionTime,
+    EngineTime,
+}
+
+/// Sends the frames in order. It works apart, since sending a large frame can take long.
+async fn write(mut sender: SplitSink<Stream, Message>, mut messages: mpsc::UnboundedReceiver<Message>) {
+    while let Some(message) = messages.recv().await {
+        if sender.send(message).await.is_err() {
+            // The reader notices it too, and knows why.
+            return;
+        }
+    }
+    let _ = sender.close().await;
+}
+
+struct Synchronisation<H> {
+    engine: Engine,
+    connector: Connector,
+    host: H,
+    /// How long the connection can stay silent before it is checked.
+    keep_alive: Duration,
+    connection: Connection,
+    /// The relay of the current connection.
+    relay: Option<RelayUrl>,
+    failures: u32,
+}
+
+/// Runs until [`Command::Stop`], or until every sender of commands is dropped, and gives the engine back.
+///
+/// `keep_alive` is how long the connection can stay silent before it is checked: short enough that the routers on the
+/// way do not forget it, long enough to save the battery.
+pub async fn synchronise<H: Host>(
+    engine: Engine,
+    connector: Connector,
+    host: H,
+    keep_alive: Duration,
+    mut commands: mpsc::UnboundedReceiver<Command>,
+) -> Engine {
+    let connection = Connection::None;
+    let mut this = Synchronisation { engine, connector, host, keep_alive, connection, relay: None, failures: 0 };
+    this.follow_relay();
+    loop {
+        this.flush();
+        match this.next(&mut commands).await {
+            Happened::Command(Some(Command::Run(run))) => {
+                let clock = this.host.clock();
+                run(&mut this.engine, clock);
+                this.follow_relay();
+            }
+            Happened::Command(Some(Command::CheckConnection)) => this.check_connection(),
+            Happened::Command(Some(Command::Stop) | None) => break,
+            Happened::Opened(Ok(socket)) => this.opened(*socket),
+            Happened::Received(Ok(received)) => this.received(received),
+            Happened::Opened(Err(error)) | Happened::Received(Err(error)) => this.closed(error),
+            Happened::ConnectionTime => this.connection_time(),
+            Happened::EngineTime => {
+                let clock = this.host.clock();
+                let result = this.engine.tick(clock);
+                this.check(result);
+            }
+        }
+    }
+    this.engine.disconnected();
+    this.flush();
+    this.engine
+}
+
+impl<H: Host> Synchronisation<H> {
+    async fn next(&mut self, commands: &mut mpsc::UnboundedReceiver<Command>) -> Happened {
+        let clock = self.host.clock();
+        // The timers of the system can stop while the device sleeps: a long wait is cut, and the clock read again.
+        let wait = self.engine.next_time(clock).saturating_sub(clock.steady).min(60_000);
+        let engine_time = tokio::time::sleep(Duration::from_millis(wait));
+        let connection = async {
+            match &mut self.connection {
+                Connection::None => std::future::pending().await,
+                Connection::Opening(opening) => Happened::Opened(opening.await.unwrap_or(Err(RelayError::Unreachable))),
+                Connection::Closed(until) => {
+                    tokio::time::sleep_until(*until).await;
+                    Happened::ConnectionTime
+                }
+                Connection::Open(open) => tokio::select! {
+                    message = open.receiver.next() => Happened::Received(read(message)),
+                    () = tokio::time::sleep_until(open.check_at) => Happened::ConnectionTime,
+                },
+            }
+        };
+        tokio::select! {
+            biased;
+            command = commands.recv() => Happened::Command(command),
+            happened = connection => happened,
+            () = engine_time => Happened::EngineTime,
+        }
+    }
+
+    /// Sends the frames of the engine, and tells its events.
+    fn flush(&mut self) {
+        while let Some(output) = self.engine.next_output() {
+            match (output, &mut self.connection) {
+                (Output::Event(event), _) => self.host.event(event),
+                (Output::Send(frame), Connection::Open(open)) => {
+                    // If the writer has stopped, the reader is about to say why.
+                    let _ = open.sender.send(Message::Binary(frame.into()));
+                }
+                (Output::Send(_), _) => {}
+            }
+        }
+    }
+
+    /// Connects to the relay of the book, which may just have changed.
+    fn follow_relay(&mut self) {
+        if self.engine.relay() == self.relay.as_ref() && self.relay.is_some() {
+            return;
+        }
+        if self.relay.is_some() {
+            self.engine.disconnected();
+        }
+        self.relay = self.engine.relay().cloned();
+        self.failures = 0;
+        if self.relay.is_some() {
+            self.open();
+        } else {
+            self.connection = Connection::None;
+            self.host.link(Link::NoRelay);
+        }
+    }
+
+    fn open(&mut self) {
+        let Some(relay) = self.relay.clone() else { return };
+        let connector = self.connector.clone();
+        self.connection =
+            Connection::Opening(tokio::spawn(async move { connector.open(&relay, "connect").await.map(Box::new) }));
+        self.host.link(Link::Connecting);
+    }
+
+    fn opened(&mut self, socket: Socket) {
+        let (sink, receiver) = socket.0.split();
+        let (sender, messages) = mpsc::unbounded_channel();
+        let writer = tokio::spawn(write(sink, messages));
+        let check_at = Instant::now() + super::ANSWER_TIMEOUT;
+        let (is_waiting_for_pong, has_been_accepted) = (false, false);
+        let open = Open { receiver, sender, writer, check_at, is_waiting_for_pong, has_been_accepted };
+        self.connection = Connection::Open(Box::new(open));
+    }
+
+    fn received(&mut self, received: Option<Received>) {
+        let Connection::Open(open) = &mut self.connection else { return };
+        // Whatever it is, the connection works.
+        open.is_waiting_for_pong = false;
+        if open.has_been_accepted {
+            open.check_at = Instant::now() + self.keep_alive;
+        }
+        let Some(Received::Frame(frame)) = received else { return };
+        let clock = self.host.clock();
+        let result = self.engine.receive(&frame, clock);
+        self.check(result);
+        if let Connection::Open(open) = &mut self.connection
+            && !open.has_been_accepted
+            && self.engine.is_connected()
+        {
+            open.has_been_accepted = true;
+            open.check_at = Instant::now() + self.keep_alive;
+            self.failures = 0;
+            self.host.link(Link::Connected);
+        }
+        self.follow_relay();
+    }
+
+    /// Closes the connection if the engine failed.
+    fn check(&mut self, result: crate::Result<()>) {
+        match result {
+            Ok(()) => {}
+            Err(Error::Core(_) | Error::Relay(_)) => self.closed(RelayError::Unexpected),
+            Err(error) => {
+                self.host.storage_failed(error);
+                self.closed(RelayError::Unreachable);
+            }
+        }
+    }
+
+    fn connection_time(&mut self) {
+        match &mut self.connection {
+            Connection::Closed(_) => self.open(),
+            Connection::Open(open) if open.has_been_accepted && !open.is_waiting_for_pong => {
+                open.is_waiting_for_pong = true;
+                open.check_at = Instant::now() + PONG_TIMEOUT;
+                let _ = open.sender.send(Message::text("ping"));
+            }
+            Connection::Open(_) => self.closed(RelayError::Unreachable),
+            Connection::None | Connection::Opening(_) => {}
+        }
+    }
+
+    fn check_connection(&mut self) {
+        self.failures = 0;
+        if let Connection::Open(open) = &self.connection
+            && open.is_waiting_for_pong
+        {
+            return;
+        }
+        self.connection_time();
+    }
+
+    fn closed(&mut self, error: RelayError) {
+        if matches!(self.connection, Connection::None | Connection::Closed(_)) {
+            return;
+        }
+        // The events first: they do not depend on the connection.
+        self.flush();
+        self.engine.disconnected();
+        let growing = FIRST_RETRY.saturating_mul(2_u32.saturating_pow(self.failures));
+        let exponential = growing.min(LAST_RETRY);
+        self.failures = self.failures.saturating_add(1);
+        let wait = match error {
+            RelayError::Busy | RelayError::Replaced | RelayError::OutOfService => exponential.max(BUSY_RETRY),
+            RelayError::Refused
+            | RelayError::Revoked
+            | RelayError::NotSetUp
+            | RelayError::NoSetupCode
+            // A device that was just paired can come before the relay knows it.
+            | RelayError::NotARelay => growing.min(REFUSED_RETRY),
+            RelayError::Unreachable | RelayError::PeerLeft | RelayError::Unexpected => exponential,
+        };
+        // So that all the devices do not come back at the same moment.
+        self.connection = Connection::Closed(Instant::now() + wait.mul_f64(1.0 + jitter() / 4.0));
+        self.host.link(Link::Waiting(error));
+    }
+}
+
+/// A random number between 0 and 1.
+fn jitter() -> f64 {
+    let byte = navette_core::rng::system_rng().map_or(128, |mut rng| navette_core::rng::random::<1>(&mut rng)[0]);
+    f64::from(byte) / 255.0
+}

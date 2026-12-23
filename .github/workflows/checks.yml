@@ -66,7 +66,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test -p navette-core -p navette-ffi --locked
+      - run: cargo test -p navette-core -p navette-client -p navette-ffi --locked
       # Navette's own test vectors, checked from the specification without any code of the core.
       - if: runner.os == 'Linux'
         run: node core/tests/vectors/check.mjs
@@ -109,6 +109,25 @@ jobs:
       - run: npm run typecheck
       - run: npx wrangler types --check
       - run: npm test
+
+  # The client against the real relay, started by wrangler: this is what proves that the relay can be deployed.
+  end-to-end:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/.nvmrc
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+        working-directory: server
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: node scripts/end-to-end.mjs --locked
 
   # The Android app: formatting (ktlint, with the Compose rules), static analysis (detekt), unit tests,
   # strict Android Lint, and a debug APK. Every dependency is checked against gradle/verification-metadata.xml.

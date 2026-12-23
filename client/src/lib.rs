@@ -9,6 +9,7 @@ pub mod engine;
 mod error;
 pub mod membership;
 pub mod packets;
+pub mod relay;
 pub mod storage;
 #[cfg(test)]
 mod testing;

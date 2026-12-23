@@ -446,7 +446,8 @@ device therefore MUST publish a `new group secret` right after the genesis entry
 ### 4.7 Synchronising the book
 
 Every item (§5) and every local connection (§10.3) carries the sender's `book_head`; through the relay, devices also
-exchange `book_sync` messages (§8.5) when they connect.
+exchange `book_sync` messages (§8.5) when they connect, along with their receive key announcements: a device that was
+connected before them would not know their new keys otherwise.
 
 - When a device sees a head it does not have, it MUST synchronise before **sending** anything to that peer, waiting at
   most 10 seconds; it sends anyway after that, and shows a warning if the heads still differ after 10 minutes.
@@ -469,7 +470,8 @@ sealed_entry = {
 ```
 
 `new group secret` and `reset` entries are also sent **unencrypted**, so that a device can learn a new group secret
-before it can read the entries encrypted with it. They contain only identifiers, public keys and HPKE ciphertexts:
+before it can read the entries encrypted with it. A device keeps the ones it cannot place in its book yet, and uses
+their secret at once to open the others: those they follow can be sealed with that very secret. They contain only identifiers, public keys and HPKE ciphertexts:
 resets carry no names (§12.2).
 
 ## 5. Items: clipboard and files

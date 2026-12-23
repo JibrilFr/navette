@@ -4,6 +4,7 @@ use super::{
     Clock, DeviceId, ENTRIES_LEN, Engine, EntryId, Event, InviterReady, Operation, Packet, RENEWAL_DELAY, RecoveryKeys,
     Result, SHORT_LIFETIME, Signer, rng,
 };
+use navette_core::book::{Book, GroupSecrets};
 
 impl Engine {
     /// Changes the network: renames or removes a device, changes a setting.
@@ -42,6 +43,20 @@ impl Engine {
     pub fn add_device(&mut self, ready: InviterReady, clock: Clock) -> Result<Vec<Vec<u8>>> {
         self.change(Operation::Add(ready.device().clone()), clock)?;
         Ok(ready.accept(self.membership.keys(), self.membership.book(), self.membership.secrets())?)
+    }
+
+    /// Uses the book of a recovery that was done on this device ([`crate::relay::Recovery::finish`]).
+    ///
+    /// # Errors
+    /// If the storage fails.
+    pub fn recovered(&mut self, book: Book, secrets: GroupSecrets, clock: Clock) -> Result<()> {
+        let before = self.membership.book().heads();
+        self.membership.change_book(|_, current, known| {
+            *current = book;
+            *known = secrets;
+            Ok(())
+        })?;
+        self.book_changed(&before, clock)
     }
 
     /// Tells the relay and the other devices what this device changed in the book.
