@@ -5,12 +5,12 @@ import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.icu.text.IDNA
 import android.os.Bundle
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import io.github.jibrilfr.navette.R
-import java.net.IDN
 
 /** A link that another device sent: the person chooses whether to open it. */
 object Links {
@@ -63,8 +63,14 @@ class LinkActivity : Activity() {
     }
 }
 
-/** Where a web address really leads. It is null for anything else, which must not be opened. */
-internal fun hostOf(address: String): String? {
+/**
+ * Where a web address really leads. It is null for anything else, which must not be opened. [toAscii] gives the name
+ * that a browser looks for when there are letters of other alphabets, or null if it looks for none.
+ */
+internal fun hostOf(
+    address: String,
+    toAscii: (host: String) -> String? = ::lookedUp,
+): String? {
     val scheme = address.substringBefore("://", "").lowercase()
     val isClean = address.none { it.isWhitespace() || it.isISOControl() }
     if (scheme !in WEB || !isClean) return null
@@ -76,7 +82,20 @@ internal fun hostOf(address: String): String? {
             .substringAfterLast('@')
             .let { if (it.startsWith('[')) it.substringBefore(']') + "]" else it.substringBefore(':') }
     // Letters of another alphabet can look the same: they are shown as they are really called.
-    return runCatching { IDN.toASCII(host) }.getOrNull()?.lowercase()?.takeIf(String::isNotEmpty)
+    val name = if (host.all { it.code < FIRST_OTHER }) host else toAscii(host)
+    return name?.lowercase()?.takeIf(String::isNotEmpty)
+}
+
+/** The same rules as the browsers. Those of `java.net` are older: a few letters would lead to another site. */
+private fun lookedUp(host: String): String? {
+    val rules =
+        IDNA.NONTRANSITIONAL_TO_ASCII or IDNA.USE_STD3_RULES or IDNA.CHECK_BIDI or IDNA.CHECK_CONTEXTJ
+    val info = IDNA.Info()
+    val name = IDNA.getUTS46Instance(rules).nameToASCII(host, StringBuilder(), info)
+    return name.toString().takeIf { !info.hasErrors() }
 }
 
 private val WEB = setOf("http", "https")
+
+/** The first letter that is not in ASCII. */
+private const val FIRST_OTHER = 128
