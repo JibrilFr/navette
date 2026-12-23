@@ -29,10 +29,13 @@ internal fun Transfer.detail(context: Context): String =
 
         TransferStage.MOVING -> {
             val (now, total) = listOf(done, length).map { size(context, it) }
-            if (speed == 0uL) {
-                context.getString(R.string.transfer_done, now, total)
-            } else {
-                context.getString(R.string.transfer_speed, now, total, size(context, speed))
+            when {
+                // Android would write "0 byte(s)".
+                done == 0uL -> total
+
+                speed == 0uL -> context.getString(R.string.transfer_done, now, total)
+
+                else -> context.getString(R.string.transfer_speed, now, total, size(context, speed))
             }
         }
     }
