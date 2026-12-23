@@ -25,6 +25,10 @@ export component MainWindow inherits Window {
     default-font-size: 15px;
 
     in property <bool> is-dropping;
+    // The title bar of Windows continues the sky.
+    out property <color> bar: Theme.sky-high;
+    callback bar-changed();
+    changed bar => { root.bar-changed(); }
     out property <string> headline: !Model.has-network ? @tr("Your copies, on all your devices")
         : Model.out == Problem.removed ? @tr("Out of the network")
         : Model.connected-count == 1 && Model.connected-name != "" ? @tr("Connected to {}", Model.connected-name)

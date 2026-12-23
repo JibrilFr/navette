@@ -1,19 +1,34 @@
 //! Gives the state of the core to the window. Everything here runs in the thread of the window.
 
 use crate::ui::{self, LinkStep, MainWindow, Model, PairingStep, Problem, Screen, Sharing, Texts};
-use crate::{integration, names, sent};
+use crate::{integration, names, sent, trial};
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use navette_client::app::{self, Exchange, ExchangeKind, LinkState, Network, Pairing, State};
 use navette_core::device::DeviceKind;
+use slint::winit_030::{
+    WinitWindowAccessor as _, winit::platform::windows::Color, winit::platform::windows::WindowExtWindows as _,
+};
 use slint::{ComponentHandle as _, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel};
 
 /// Shows the window, in front of the others.
 pub(crate) fn open(window: &MainWindow) {
-    use slint::winit_030::WinitWindowAccessor as _;
     // Without a window, the icon near the clock is still there.
     let _ = window.show();
     window.window().set_minimized(false);
-    window.window().with_winit_window(slint::winit_030::winit::window::Window::focus_window);
+    // A trial does not take the keyboard while its developer types elsewhere.
+    if trial::directory().is_none() {
+        window.window().with_winit_window(slint::winit_030::winit::window::Window::focus_window);
+    }
+    paint_bar(window);
+}
+
+/// Gives the title bar the color of the sky. Windows 10 keeps its own.
+pub(crate) fn paint_bar(window: &MainWindow) {
+    let sky = window.get_bar();
+    window.window().with_winit_window(|bar| {
+        bar.set_title_background_color(Some(Color::from_rgb(sky.red(), sky.green(), sky.blue())));
+        bar.set_title_text_color(Color::from_rgb(u8::MAX, u8::MAX, u8::MAX));
+    });
 }
 
 /// Goes back to the first screen, or to the recovery words if the person has not kept them yet.

@@ -3,6 +3,7 @@
 //! downloads and the rest are files of that directory instead. The final version has nothing of this.
 
 use navette_client::app::ExchangeContent;
+use slint::BackendSelector;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -47,6 +48,14 @@ pub(crate) fn language() -> Option<String> {
 
 pub(crate) fn is_dark() -> Option<bool> {
     option(COLORS).map(|colors| colors == "dark")
+}
+
+/// The window of a trial does not take the keyboard when it appears.
+pub(crate) fn keep_behind(selector: BackendSelector) -> BackendSelector {
+    if directory().is_none() {
+        return selector;
+    }
+    selector.with_winit_window_attributes_hook(|attributes| attributes.with_active(false))
 }
 
 /// Whether notifications are really shown.

@@ -3,7 +3,7 @@
 use crate::instance::Order;
 use crate::session::Session;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
-use crate::{downloads, integration, outgoing, show};
+use crate::{downloads, integration, notify, outgoing, show};
 use navette_client::app::{App, Failure};
 use navette_client::sheet::Sheet;
 use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit::event::WindowEvent};
@@ -249,7 +249,17 @@ fn connect_settings(window: &MainWindow, model: &Model<'_>, program: &Path) {
 
 /// Closing the window leaves the icon, and files can be dropped on it.
 fn connect_window(window: &MainWindow, session: &Arc<Session>) {
-    window.window().on_close_requested(|| CloseRequestResponse::HideWindow);
+    let closer = Arc::clone(session);
+    window.window().on_close_requested(move || {
+        tell_once_that_it_stays(&closer);
+        CloseRequestResponse::HideWindow
+    });
+    let weak = window.as_weak();
+    window.on_bar_changed(move || {
+        if let Some(window) = weak.upgrade() {
+            show::paint_bar(&window);
+        }
+    });
     let files = Gatherer::new(session);
     let (weak, session) = (window.as_weak(), Arc::clone(session));
     window.window().on_winit_window_event(move |_, event| {
@@ -271,6 +281,15 @@ fn connect_window(window: &MainWindow, session: &Arc<Session>) {
         }
         EventResult::Propagate
     });
+}
+
+/// Closing the window may look like the end of Navette: this is explained the first time.
+fn tell_once_that_it_stays(session: &Arc<Session>) {
+    if !integration::choice(integration::KNOWS_ICON) {
+        // If it is not written, the person is only told again.
+        let _ = integration::set_choice(integration::KNOWS_ICON, true);
+        notify::tell(session, |texts| (texts.invoke_stays_open(), Some(texts.invoke_how_to_quit().into())));
+    }
 }
 
 /// Puts together the files that arrive one after the other.

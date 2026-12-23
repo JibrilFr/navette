@@ -1068,10 +1068,6 @@ msgid "{} did not get it"
 msgstr "{} ne l’a pas reçu"
 
 msgctxt "Texts"
-msgid "Refused by {}"
-msgstr "Refusé par {}"
-
-msgctxt "Texts"
 msgid "Cancelled"
 msgstr "Annulé"
 
@@ -1108,6 +1104,18 @@ msgstr "{0} n’est pas parti vers {1}"
 msgctxt "Texts"
 msgid "It could not be read."
 msgstr "Navette n’a pas pu le lire."
+
+msgctxt "Texts"
+msgid "Navette stays near the clock"
+msgstr "Navette reste près de l’horloge"
+
+msgctxt "Texts"
+msgid "Click on its icon to open it again. To quit, right click on it."
+msgstr "Clique sur son icône pour la rouvrir. Pour quitter, fais un clic droit dessus."
+
+msgctxt "Texts"
+msgid "Refused by {}"
+msgstr "Refusé par {}"
 
 msgctxt "Question"
 msgid "Cancel"

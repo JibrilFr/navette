@@ -41,6 +41,8 @@ export global Texts {
     public pure function file-from(device: string) -> string { return @tr("File from {}", device); }
     public pure function copy-from(device: string) -> string { return @tr("Copied from {}", device); }
     public pure function file-not-saved() -> string { return @tr("A file could not be saved"); }
+    public pure function stays-open() -> string { return @tr("Navette stays near the clock"); }
+    public pure function how-to-quit() -> string { return @tr("Click on its icon to open it again. To quit, right click on it."); }
     public pure function menu-entry() -> string { return @tr("Send with Navette"); }
     public pure function recovery-note(relay: string, words: string) -> string {
         return @tr("Navette relay: {}", relay) + "\n" + @tr("Recovery words: {}", words);

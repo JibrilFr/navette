@@ -19,6 +19,8 @@ const ON: &str = "1";
 /// The choices of the person.
 pub(crate) const NOTIFIES_COPIES: &str = "NotifiesCopies";
 pub(crate) const SYSTEM_COLORS: &str = "SystemColors";
+/// The person was told that closing the window does not stop Navette.
+pub(crate) const KNOWS_ICON: &str = "KnowsIcon";
 /// The device that received the last files.
 pub(crate) const LAST_DEVICE: &str = "LastDevice";
 /// The first start was done.

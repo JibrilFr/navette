@@ -75,7 +75,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
 
     if std::env::var_os(BACKEND_OVERRIDE).is_none() {
-        slint::BackendSelector::new().backend_name("winit".into()).renderer_name("skia".into()).select()?;
+        trial::keep_behind(slint::BackendSelector::new().backend_name("winit".into()).renderer_name("skia".into()))
+            .select()?;
     }
     let program = std::env::current_exe()?;
     let window = MainWindow::new()?;
