@@ -76,7 +76,7 @@ impl Engine {
 
     /// Sends the entries that do not precede `heads`.
     pub(super) fn send_entries_after(&mut self, heads: &[EntryId], to: &[DeviceId], clock: Clock) -> Result<()> {
-        if self.session.is_none() || to.is_empty() {
+        if (self.session.is_none() && self.links.is_empty()) || to.is_empty() {
             return Ok(());
         }
         let (book, secrets) = (self.membership.book(), self.membership.secrets());
@@ -109,11 +109,13 @@ impl Engine {
     /// Brings the group secret and the relay in line with the book.
     pub(super) fn settle(&mut self, clock: Clock) -> Result<()> {
         self.heads.insert(self.membership.book().head());
-        if self.session.as_ref().is_none_or(|session| session.synchronisations == 0) {
+        self.check_links(clock)?;
+        let is_synchronised = self.session.as_ref().is_some_and(|session| session.synchronisations > 0);
+        if !is_synchronised && !self.is_local_only() {
             return Ok(());
         }
         self.renew_secret(clock)?;
-        let Some(session) = &mut self.session else { return Ok(()) };
+        let Some(session) = &mut self.session else { return self.flush(clock) };
         let mut frames = session.store_missing(&self.membership)?;
         frames.extend(session.next_order(&self.orders, &self.membership));
         for frame in frames {

@@ -3,11 +3,14 @@
 use super::{Connector, Received, RelayError, Socket, Stream, read};
 use crate::Error;
 use crate::engine::{Clock, Engine, Event, Output};
+use crate::lan::{Lan, LanEvent};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
+use navette_core::id::DeviceId;
 use navette_core::relay_url::RelayUrl;
+use std::net::SocketAddr;
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
@@ -60,7 +63,13 @@ pub enum Command {
     Run(Action),
     /// The network of the device changed, or it was woken up: checks the connection, or opens it at once.
     CheckConnection,
-    /// Closes the connection and gives the engine back.
+    /// Uses the local network, or stops.
+    LocalNetwork(bool),
+    /// Calls the device at this address of the local network, when it does not find it by itself.
+    Call(SocketAddr),
+    /// Asks on which port the other devices of the local network can call.
+    LocalPort(oneshot::Sender<Option<u16>>),
+    /// Closes the connections and gives the engine back.
     Stop,
 }
 
@@ -69,6 +78,9 @@ impl std::fmt::Debug for Command {
         f.write_str(match self {
             Self::Run(_) => "Run",
             Self::CheckConnection => "CheckConnection",
+            Self::LocalNetwork(_) => "LocalNetwork",
+            Self::Call(_) => "Call",
+            Self::LocalPort(_) => "LocalPort",
             Self::Stop => "Stop",
         })
     }
@@ -114,6 +126,7 @@ enum Happened {
     /// It is time to check the connection, or to open it.
     ConnectionTime,
     EngineTime,
+    Lan(LanEvent),
 }
 
 /// Sends the frames in order. It works apart, since sending a large frame can take long.
@@ -139,6 +152,7 @@ struct Synchronisation<H> {
     /// When to leave this relay at the latest, once the book gives another one.
     leave_at: Option<Instant>,
     failures: u32,
+    lan: Option<Lan>,
 }
 
 /// Runs until [`Command::Stop`], or until every sender of commands is dropped, and gives the engine back.
@@ -154,7 +168,11 @@ pub async fn synchronise<H: Host>(
 ) -> Engine {
     let connection = Connection::None;
     let (relay, leave_at) = (None, None);
-    let mut this = Synchronisation { engine, connector, host, keep_alive, connection, relay, leave_at, failures: 0 };
+    let mut this =
+        Synchronisation { engine, connector, host, keep_alive, connection, relay, leave_at, failures: 0, lan: None };
+    if this.engine.relay().is_none() {
+        this.host.link(Link::NoRelay);
+    }
     this.follow_relay();
     loop {
         this.flush();
@@ -163,8 +181,24 @@ pub async fn synchronise<H: Host>(
                 let clock = this.host.clock();
                 run(&mut this.engine, clock);
                 this.follow_relay();
+                this.follow_lan();
             }
-            Happened::Command(Some(Command::CheckConnection)) => this.check_connection(),
+            Happened::Command(Some(Command::CheckConnection)) => {
+                this.check_connection();
+                if let Some(lan) = &mut this.lan {
+                    lan.look_again();
+                }
+                this.follow_lan();
+            }
+            Happened::Command(Some(Command::LocalNetwork(is_used))) => this.use_lan(is_used).await,
+            Happened::Command(Some(Command::Call(address))) => {
+                if let Some(lan) = &mut this.lan {
+                    lan.call(address);
+                }
+            }
+            Happened::Command(Some(Command::LocalPort(answer))) => {
+                let _ = answer.send(this.lan.as_ref().and_then(Lan::port));
+            }
             Happened::Command(Some(Command::Stop) | None) => break,
             Happened::Opened(Ok(socket)) => this.opened(*socket),
             Happened::Received(Ok(received)) => this.received(received),
@@ -175,9 +209,12 @@ pub async fn synchronise<H: Host>(
                 let result = this.engine.tick(clock);
                 this.check(result);
                 this.follow_relay();
+                this.follow_lan();
             }
+            Happened::Lan(event) => this.lan_event(event),
         }
     }
+    this.use_lan(false).await;
     this.engine.disconnected();
     this.flush();
     this.engine
@@ -204,10 +241,16 @@ impl<H: Host> Synchronisation<H> {
                 },
             }
         };
+        let lan = async {
+            match &mut self.lan {
+                Some(lan) => Happened::Lan(lan.next().await),
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
-            biased;
             command = commands.recv() => Happened::Command(command),
             happened = connection => happened,
+            happened = lan => happened,
             () = engine_time => Happened::EngineTime,
         }
     }
@@ -222,13 +265,120 @@ impl<H: Host> Synchronisation<H> {
                     let _ = open.sender.send(Message::Binary(frame.into()));
                 }
                 (Output::Send(_), _) => {}
+                (Output::CloseLink(device), _) => self.close_link(device),
+            }
+        }
+        self.feed_links();
+    }
+
+    /// Gives frames to the direct connections, as many as they can take.
+    fn feed_links(&mut self) {
+        let Some(lan) = &self.lan else { return };
+        let clock = self.host.clock();
+        let mut failed = Vec::new();
+        for link in lan.links() {
+            while let Ok(permit) = link.frames.try_reserve() {
+                match self.engine.link_next(link.device, clock) {
+                    Ok(Some(frame)) => permit.send(frame),
+                    Ok(None) => break,
+                    Err(error) => {
+                        failed.push((link.device, error));
+                        break;
+                    }
+                }
+            }
+        }
+        for (device, error) in failed {
+            self.link_failed(device, error);
+        }
+    }
+
+    fn close_link(&mut self, device: DeviceId) {
+        if let Some(lan) = &mut self.lan {
+            lan.close(device);
+        }
+        let result = self.engine.link_closed(device, self.host.clock());
+        self.check_storage(result);
+    }
+
+    fn link_failed(&mut self, device: DeviceId, error: Error) {
+        self.check_storage(Err(error));
+        self.close_link(device);
+    }
+
+    /// What goes wrong between two devices does not concern the relay.
+    fn check_storage(&mut self, result: crate::Result<()>) {
+        match result {
+            Ok(()) | Err(Error::Core(_) | Error::Relay(_)) => {}
+            Err(error) => self.host.storage_failed(error),
+        }
+    }
+
+    async fn use_lan(&mut self, is_used: bool) {
+        if is_used == self.lan.is_some() {
+            return;
+        }
+        if is_used {
+            self.lan = Some(Lan::start(self.keep_alive).await);
+            self.follow_lan();
+        } else if let Some(lan) = self.lan.take() {
+            let devices: Vec<_> = lan.links().map(|link| link.device).collect();
+            drop(lan);
+            for device in devices {
+                self.close_link(device);
             }
         }
     }
 
+    fn follow_lan(&mut self) {
+        let clock = self.host.clock();
+        if let Some(lan) = &mut self.lan {
+            lan.follow(&self.engine, clock);
+        }
+    }
+
+    fn lan_event(&mut self, event: LanEvent) {
+        let clock = self.host.clock();
+        let Some(lan) = &mut self.lan else { return };
+        match event {
+            LanEvent::Ask(question) => question(&self.engine, clock),
+            LanEvent::Frame(link, frame) => {
+                let Some(device) = lan.device(link) else { return };
+                if let Err(error) = self.engine.link_received(device, frame, clock) {
+                    self.link_failed(device, error);
+                }
+                self.follow_relay();
+                return;
+            }
+            // `flush` uses it.
+            LanEvent::Room => return,
+            LanEvent::Opened(link, hello) => {
+                let device = link.device;
+                // A connection that is not used must not close the one that works.
+                if self.engine.can_link(&hello, clock)
+                    && lan.accepts(&link, self.engine.membership().keys().device_id())
+                {
+                    match self.engine.link_opened(hello, clock) {
+                        Ok(()) => lan.opened(link),
+                        Err(error) => self.link_failed(device, error),
+                    }
+                }
+            }
+            LanEvent::Closed(link) => {
+                if let Some(device) = lan.device(link) {
+                    self.close_link(device);
+                }
+            }
+            LanEvent::Found(name, addresses) => lan.found(name, addresses),
+            LanEvent::Lost(name) => lan.lost(&name),
+            LanEvent::Called(name) => lan.called(&name),
+        }
+        self.follow_lan();
+    }
+
     /// Connects to the relay of the book, which may just have changed.
     fn follow_relay(&mut self) {
-        if self.engine.relay() == self.relay.as_ref() && self.relay.is_some() {
+        if self.engine.relay() == self.relay.as_ref() {
             self.leave_at = None;
             return;
         }

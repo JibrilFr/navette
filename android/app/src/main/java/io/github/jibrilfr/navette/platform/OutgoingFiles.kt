@@ -29,15 +29,22 @@ object OutgoingFiles {
                 .getOrNull()
         }
 
-    /** Copies the files, gives them to [send], and erases the copies. Returns false if one could not be read. */
+    /**
+     * Copies the files, up to [limit] bytes each, gives them to [send], and erases the copies. Returns false if one
+     * could not be read.
+     */
     inline fun use(
         context: Context,
         opened: List<Opened?>,
+        limit: Long,
         send: (List<OutgoingFile>) -> Unit,
     ): Boolean {
         val directory = File(directory(context), System.nanoTime().toString()).apply { mkdirs() }
         try {
-            val files = opened.mapIndexedNotNull { at, file -> file?.let { copy(it, File(directory, at.toString())) } }
+            val files =
+                opened.mapIndexedNotNull { at, file ->
+                    file?.let { copy(it, File(directory, at.toString()), limit) }
+                }
             if (files.isNotEmpty()) send(files)
             return files.size == opened.size
         } finally {
@@ -55,9 +62,10 @@ object OutgoingFiles {
     fun copy(
         file: Opened,
         target: File,
+        limit: Long,
     ): OutgoingFile? =
         runCatching {
-            file.input.use { input -> target.outputStream().use { input.copyAtMost(it, MAX_BYTES + 1L) } }
+            file.input.use { input -> target.outputStream().use { input.copyAtMost(it, limit + 1) } }
             OutgoingFile(target.path, file.name, file.type)
         }.onFailure { Log.w("Navette", "file not read: ${it::class.simpleName}") }.getOrNull()
 

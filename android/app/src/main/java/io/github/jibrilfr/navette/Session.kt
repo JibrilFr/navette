@@ -16,6 +16,7 @@ import io.github.jibrilfr.navette.core.Navette
 import io.github.jibrilfr.navette.core.State
 import io.github.jibrilfr.navette.platform.Clipboard
 import io.github.jibrilfr.navette.platform.KeystoreStorage
+import io.github.jibrilfr.navette.platform.LocalNetwork
 import io.github.jibrilfr.navette.platform.Notifications
 import io.github.jibrilfr.navette.platform.ReceivedFiles
 import io.github.jibrilfr.navette.platform.SendTile
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -66,10 +68,10 @@ class Session(
     val creator = Creator(this, storage)
 
     val isConnected: Boolean
-        get() =
-            shown.value.state
-                ?.network
-                ?.link == LinkState.Connected
+        get() {
+            val network = shown.value.state?.network ?: return false
+            return network.link == LinkState.Connected || network.devices.any { it.isConnected && !it.isThis }
+        }
 
     fun start() {
         scope.launch(Dispatchers.IO) { open() }
@@ -84,6 +86,19 @@ class Session(
         scope.launch(Dispatchers.IO) {
             val core = core.await()
             for (change in changes) refresh(core)
+        }
+        scope.launch {
+            LocalNetwork
+                .listenWhile(
+                    app,
+                    shown.map {
+                        it.state
+                            ?.network
+                            ?.devices
+                            .orEmpty()
+                            .any { device -> !device.isConnected && !device.isThis }
+                    },
+                )
         }
         watchNetwork()
     }
@@ -120,6 +135,7 @@ class Session(
         try {
             val opened = Navette.open(directory().path, storage, Platform(), TestRelay.certificate(app))
             creator.restore()
+            opened.useLocalNetwork(LocalNetwork.isAllowed(app))
             core.complete(opened)
             changes.trySend(Unit)
         } catch (failure: Failure) {
@@ -130,7 +146,16 @@ class Session(
 
     /** Checks the connection: the person is looking, or the phone has another network. */
     fun checkConnection() {
+        scope.launch { LocalNetwork.listen(app) }
         scope.launch { ask(Navette::checkConnection) }
+    }
+
+    /** The person may have just allowed the local network. */
+    fun useLocalNetwork() {
+        scope.launch { LocalNetwork.listen(app) }
+        scope.launch {
+            ask { it.useLocalNetwork(LocalNetwork.isAllowed(app)) }
+        }
     }
 
     fun closePairing() {
@@ -148,9 +173,6 @@ class Session(
         val devices = network?.devices.orEmpty()
         if (devices.map(::target) != before?.devices.orEmpty().map(::target)) ShareTargets.update(app, devices)
     }
-
-    /** What the share menu shows of a device. Android limits how often it changes. */
-    private fun target(device: Device) = Triple(device.id, device.name, device.kind)
 
     private fun watchNetwork() {
         val callback =
@@ -207,3 +229,6 @@ class Session(
         const val TAG = "Navette"
     }
 }
+
+/** What the share menu shows of a device. Android limits how often it changes. */
+private fun target(device: Device) = Triple(device.id, device.name, device.kind)

@@ -23,6 +23,7 @@ mod hash;
 pub mod id;
 pub mod invitation;
 pub mod item;
+pub mod lan;
 pub mod packet;
 pub mod padding;
 pub mod pairing;

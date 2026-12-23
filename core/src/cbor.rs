@@ -221,6 +221,15 @@ impl<'a> Reader<'a> {
         if items > self.rest.len() { Err(DecodeError::UnexpectedEnd) } else { Ok(items) }
     }
 
+    /// Reads the beginning of an array whose items are read separately, and returns their number. Nothing says that
+    /// they are there: no memory may be reserved for them.
+    ///
+    /// # Errors
+    /// If the next value is not an array.
+    pub fn array_head(&mut self) -> Result<u64> {
+        self.head(ARRAY)
+    }
+
     /// Reads the beginning of an array that must have exactly `items` items.
     ///
     /// # Errors

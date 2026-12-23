@@ -54,6 +54,24 @@ impl App {
         Ok(words)
     }
 
+    /// Creates a network that only works on the local network. There is nothing to recover without a relay, so it has no
+    /// recovery words.
+    ///
+    /// # Errors
+    /// If this device already has a network, or if the name is not valid.
+    pub fn create_local(&self, name: &str, kind: DeviceKind) -> Result<()> {
+        if self.inner.shared().running.is_some() {
+            return Err(Failure::NotAllowed);
+        }
+        let storage = self.inner.network_storage()?;
+        let keys = device_keys(&storage)?;
+        let record = keys.record(kind, name.trim()).map_err(|_| Failure::InvalidName)?;
+        let now = self.inner.now();
+        let (book, secrets) = Book::create(&mut system_rng()?, &keys, record, None, now)?;
+        let membership = Membership::join(storage, book, secrets, now)?;
+        self.runtime.block_on(async { self.inner.start(membership) })
+    }
+
     /// Starts to take a network back with its recovery words. Returns the devices it had: the person chooses those to
     /// keep, then [`Self::finish_recovery`] is called within a few minutes.
     ///

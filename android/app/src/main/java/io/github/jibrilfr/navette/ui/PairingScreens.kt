@@ -90,6 +90,7 @@ fun JoinScreen(
     var isScanning by rememberSaveable { mutableStateOf(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isScanning = it }
+    AskLocalNetwork(session)
     val join = { text: String ->
         isScanning = false
         action.run { session.ask { it.join(text, name, deviceKind(context)) } }

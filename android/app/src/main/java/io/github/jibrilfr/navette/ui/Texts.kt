@@ -17,6 +17,7 @@ import io.github.jibrilfr.navette.core.Problem
 fun Failure.message(): Int =
     when (this) {
         is Failure.Unreachable -> R.string.failure_unreachable
+        is Failure.NoLocalNetwork -> R.string.failure_no_local_network
         is Failure.NotARelay -> R.string.failure_not_a_relay
         is Failure.InvalidAddress -> R.string.failure_invalid_address
         is Failure.NoSetupCode -> R.string.failure_no_setup_code

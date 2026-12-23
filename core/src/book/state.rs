@@ -58,7 +58,7 @@ pub struct State {
     frozen: bool,
     active: BTreeMap<DeviceId, ActiveDevice>,
     paused: BTreeMap<DeviceId, DeviceRecord>,
-    removed: BTreeSet<DeviceId>,
+    removed: BTreeMap<DeviceId, DeviceRecord>,
     unrelated: BTreeMap<DeviceId, DeviceRecord>,
     conflicts: BTreeSet<Conflict>,
     rules: Rules,
@@ -95,15 +95,22 @@ impl State {
         self.paused.values()
     }
 
+    /// What the book says of a device, even if it is not active anymore.
+    pub(crate) fn record(&self, device: DeviceId) -> Option<&DeviceRecord> {
+        let active = self.active.get(&device).map(|device| &device.record);
+        let others = [&self.paused, &self.removed, &self.unrelated];
+        active.or_else(|| others.into_iter().find_map(|devices| devices.get(&device)))
+    }
+
     /// Tells whether a device was removed.
     #[must_use]
     pub fn is_removed(&self, device: DeviceId) -> bool {
-        self.removed.contains(&device)
+        self.removed.contains_key(&device)
     }
 
     /// The devices that were removed.
     pub fn removed(&self) -> impl ExactSizeIterator<Item = DeviceId> {
-        self.removed.iter().copied()
+        self.removed.keys().copied()
     }
 
     /// The devices that lost their place although nobody removed them, because the device that had added them was
@@ -283,7 +290,7 @@ pub(crate) fn compute(nodes: &[Node]) -> State {
         match label {
             Label::In => drop(state.active.insert(*device, ActiveDevice { record })),
             Label::Undecided => drop(state.paused.insert(*device, record)),
-            Label::Out if labels.removed.contains(device) => drop(state.removed.insert(*device)),
+            Label::Out if labels.removed.contains(device) => drop(state.removed.insert(*device, record)),
             Label::Out => drop(state.unrelated.insert(*device, record)),
         }
     }

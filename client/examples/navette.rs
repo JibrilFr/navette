@@ -13,7 +13,7 @@
 
 use navette_client::engine::{Clock, Engine, Event, Source};
 use navette_client::membership::{Membership, device_keys};
-use navette_client::relay::{Command, Connector, Host, Link, invite, join, set_up, synchronise};
+use navette_client::relay::{Command, Connector, Host, Link, Place, invite, join, set_up, synchronise};
 use navette_client::storage::{SecretStore, Storage};
 use navette_client::{Error, Result};
 use navette_core::book::{Book, Operation, Relay, Signer};
@@ -155,11 +155,11 @@ async fn invite_device(
     let keys = device_keys(&storage(directory)?)?;
     let relay = run(commands, |engine, _| engine.relay().cloned()).await.flatten();
     let relay = relay.ok_or(navette_core::Error::NotAllowed)?;
-    let rendezvous = Rendezvous::Relay(relay);
+    let rendezvous = Rendezvous::Relay(relay.clone());
     let invitation = Invitation::new(&mut system_rng()?, keys.device_id(), rendezvous, Language::English, now());
     let text = invitation.to_text();
     let show = || println!("invitation: {}", *text);
-    let invited = invite(connector, Inviter::new(invitation), &keys, now, show).await?;
+    let invited = invite(connector, Place::Relay(relay), Inviter::new(invitation), &keys, now, show).await?;
     let (ready, welcoming) = invited.split();
     println!("words: {}\naccept? (yes or no)", ready.words().join(" "));
     if input.next_line().await?.is_none_or(|answer| answer.trim() != "yes") {

@@ -3,7 +3,7 @@
 use super::state::Pairing;
 use super::{App, Failure, Inner, Result};
 use crate::membership::{Membership, device_keys};
-use crate::relay::{invite, join};
+use crate::relay::{Place, invite, join};
 use navette_core::device::DeviceKind;
 use navette_core::invitation::{Invitation, Rendezvous};
 use navette_core::pairing::{CheckWords, Inviter};
@@ -16,17 +16,21 @@ impl App {
     /// Shows a code to add a device: follow [`super::State::pairing`]. `language` is that of the words to compare.
     ///
     /// # Errors
-    /// If this device has no network, or if it has no relay.
+    /// If this device has no network.
     pub fn invite(&self, language: Language) -> Result<()> {
-        let relay = self.inner.run(|engine, _| Ok(engine.relay().cloned()))?.ok_or(Failure::NotAllowed)?;
+        let relay = self.inner.run(|engine, _| Ok(engine.relay().cloned()))?;
         self.pair(move |inner| async move {
             let keys = device_keys(&inner.network_storage()?)?;
-            let rendezvous = Rendezvous::Relay(relay);
+            let (place, rendezvous) = match relay {
+                Some(relay) => (Place::Relay(relay.clone()), Rendezvous::Relay(relay)),
+                None => Place::local().await.map_err(|_| Failure::NoLocalNetwork)?,
+            };
             let now = inner.now();
             let invitation = Invitation::new(&mut system_rng()?, keys.device_id(), rendezvous, language, now);
             let (code, expires_at) = (invitation.to_text().to_string(), invitation.expires_at());
             let show = || inner.set_pairing(Pairing::Showing { code, expires_at });
-            let invited = invite(&inner.connector, Inviter::new(invitation), &keys, || inner.now(), show).await?;
+            let invited =
+                invite(&inner.connector, place, Inviter::new(invitation), &keys, || inner.now(), show).await?;
             let (ready, welcoming) = invited.split();
             inner.compare(ready.words()).await?;
             let (sender, messages) = oneshot::channel();
@@ -52,11 +56,15 @@ impl App {
         if invitation.expires_at() < self.inner.now() {
             return Err(Failure::ExpiredCode);
         }
+        let is_local = matches!(invitation.rendezvous(), Rendezvous::Local { .. });
         let name = name.trim().to_owned();
         let keys = device_keys(&self.inner.network_storage()?)?;
         let record = keys.record(kind, &name).map_err(|_| Failure::InvalidName)?;
         self.pair(move |inner| async move {
-            let joining = join(&inner.connector, invitation, &keys, &record).await?;
+            let joining = join(&inner.connector, invitation, &keys, &record).await.map_err(|error| {
+                let failure = Failure::from(error);
+                if is_local && failure == Failure::Unreachable { Failure::NoLocalNetwork } else { failure }
+            })?;
             inner.compare(joining.words()).await?;
             let joined = joining.finish().await?;
             let membership = Membership::join(inner.network_storage()?, joined.book, joined.secrets, inner.now())?;

@@ -37,6 +37,14 @@
     <string name="welcome_join_detail">Navette already works on another device</string>
     <string name="welcome_recover">I lost my devices</string>
     <string name="welcome_recover_detail">With your 12 recovery words</string>
+    <string name="way_title">How do your devices meet?</string>
+    <string name="way_internet_detail">Works everywhere. You set up a free relay, once.</string>
+    <string name="way_local">On the local network only</string>
+    <string name="way_local_detail">Same Wi‑Fi or connection sharing. Nothing to set up.</string>
+    <string name="way_note">Over the Internet, your devices still talk directly when they are on the same network.</string>
+    <string name="local_text">Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back.</string>
+    <string name="local_button">Start</string>
+    <string name="failure_no_local_network">The other device cannot be reached. Put both on the same Wi‑Fi, and allow Navette to find nearby devices.</string>
     <string name="create_title">Your relay</string>
     <string name="create_text">Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data.</string>
     <string name="create_step_code">1. Copy this setup code</string>
@@ -124,7 +132,7 @@
     <string name="failure_expired_code">This code has expired. Show a new one.</string>
     <string name="failure_invalid_words">These are not the words of this network.</string>
     <string name="failure_invalid_name">The name must have 1 to 64 characters.</string>
-    <string name="failure_too_large">It is too large: 100 MB at most.</string>
+    <string name="failure_too_large">It is too large: 100 MB at most over the Internet, 4 GB on the local network.</string>
     <string name="failure_too_many_items">Too many items are already waiting.</string>
     <string name="failure_no_recipient">No device can receive it.</string>
     <string name="failure_no_network">First link this device in Navette.</string>

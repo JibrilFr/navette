@@ -6,7 +6,7 @@
 use navette_client::engine::{Clock, Engine, Event, Sent, Source};
 use navette_client::membership::{Membership, device_keys};
 use navette_client::relay::{Command, Connector, Host, Link, Recovery, RelayError};
-use navette_client::relay::{invite, join, set_up, synchronise};
+use navette_client::relay::{Place, invite, join, set_up, synchronise};
 use navette_client::storage::{SecretStore, Storage};
 use navette_client::{Error, Result};
 use navette_core::book::{Book, Operation, Relay, Signer};
@@ -234,7 +234,9 @@ impl Test {
         let code = invitation.to_text();
         let inviter_keys = device_keys(&self::storage(&inviter.directory, &inviter.secrets)).unwrap();
         let (is_open, opened) = oneshot::channel();
-        let inviting = invite(&self.connector, Inviter::new(invitation), &inviter_keys, now, || {
+        let Rendezvous::Relay(relay) = invitation.rendezvous().clone() else { unreachable!() };
+        let place = Place::Relay(relay);
+        let inviting = invite(&self.connector, place, Inviter::new(invitation), &inviter_keys, now, || {
             is_open.send(()).unwrap();
         });
         let joining = async {

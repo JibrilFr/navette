@@ -4,6 +4,7 @@
 //! Everything it must not forget is stored before it is confirmed to anyone.
 
 mod inbox;
+mod links;
 mod network;
 mod outbox;
 mod receiving;
@@ -15,13 +16,15 @@ mod tests;
 use crate::membership::{Membership, next_renewal};
 use crate::packets::{self, ItemPacket};
 use crate::{Error, Result};
-use inbox::{Inbox, Key, KnownHeads};
+use inbox::{Inbox, Key, KnownHeads, Route};
+use links::Link;
 use navette_core::ack::Outcome as AckOutcome;
 use navette_core::book::{Operation, Signer};
 use navette_core::content::{Description, Kind};
 use navette_core::id::{DeviceId, EntryId, ItemId};
 use navette_core::item::MAX_RECIPIENTS;
 use navette_core::packet::Packet;
+use navette_core::padding::RELAY_MAX_PADDED_LEN;
 use navette_core::pairing::InviterReady;
 use navette_core::receiving::AcceptedItem;
 use navette_core::recovery::RecoveryKeys;
@@ -30,7 +33,7 @@ use navette_core::relay_url::RelayUrl;
 use navette_core::rng;
 use outbox::{Content, Outbox, Outcome, to_u64};
 use session::{OrderEnd, Orders, Session};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
 use std::path::Path;
 use zeroize::Zeroizing;
@@ -48,6 +51,10 @@ const BOOK_WAIT: u64 = 10_000;
 const ENTRIES_LEN: usize = 512 * 1024;
 /// The largest content sent by the relay (`docs/protocol.md` §14).
 pub const MAX_CONTENT_LEN: u64 = 100 * 1024 * 1024;
+/// The largest file sent directly. It is encrypted on the disk first.
+pub const MAX_LOCAL_LEN: u64 = 4 * 1024 * 1024 * 1024;
+/// The largest packet that is not an item.
+const MAX_SMALL: u64 = 2 * 1024 * 1024;
 
 /// The time, as the platform gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +70,8 @@ pub struct Clock {
 pub enum Output {
     /// Send this frame to the relay.
     Send(Vec<u8>),
+    /// Close the direct connection to this device: it is not part of the network anymore.
+    CloseLink(DeviceId),
     /// Something happened.
     Event(Event),
 }
@@ -108,12 +117,17 @@ pub enum Event {
     WrongGeneration,
     /// The relay has no more room for the book, or for more devices.
     RelayFull,
+    /// The disk has no room for something that another device sends.
+    NoSpace,
+    /// The disk has room again.
+    SpaceAgain,
 }
 
 impl std::fmt::Debug for Output {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Send(frame) => write!(f, "Send({} bytes)", frame.len()),
+            Self::CloseLink(device) => write!(f, "CloseLink({device:?})"),
             Self::Event(event) => event.fmt(f),
         }
     }
@@ -133,6 +147,8 @@ impl std::fmt::Debug for Event {
             Self::Expired(item) => write!(f, "Expired({item:?})"),
             Self::WrongGeneration => f.write_str("WrongGeneration"),
             Self::RelayFull => f.write_str("RelayFull"),
+            Self::NoSpace => f.write_str("NoSpace"),
+            Self::SpaceAgain => f.write_str("SpaceAgain"),
         }
     }
 }
@@ -157,6 +173,7 @@ pub struct Sent {
 
 /// A copy received while the older ones may still arrive.
 struct Candidate {
+    received_at: u64,
     copied_at: i128,
     item: AcceptedItem,
     content: Zeroizing<Vec<u8>>,
@@ -169,10 +186,13 @@ pub struct Engine {
     inbox: Inbox,
     orders: Orders,
     session: Option<Session>,
+    links: BTreeMap<DeviceId, Link>,
     /// How many times the stored book was read, in all the connections.
     synchronisations: u64,
     heads: KnownHeads,
     candidate: Option<Candidate>,
+    /// The shortest packet that the disk had no room for.
+    refused_len: Option<u64>,
     /// When the clipboard last changed, on the steady clock.
     clipboard_at: i128,
     /// When to replace a stale group secret, if nobody else did.
@@ -202,9 +222,11 @@ impl Engine {
             inbox,
             orders,
             session: None,
+            links: BTreeMap::new(),
             synchronisations: 0,
             heads: KnownHeads::default(),
             candidate: None,
+            refused_len: None,
             clipboard_at: i128::MIN,
             renew_at: None,
             output: VecDeque::new(),
@@ -231,11 +253,12 @@ impl Engine {
         self.session.is_some()
     }
 
-    /// The other devices of the network that are connected to the relay now, as it says.
+    /// The other devices of the network that are connected now, directly or to the relay, as it says.
     #[must_use]
     pub fn connected_devices(&self) -> Vec<DeviceId> {
-        let connected = self.session.iter().flat_map(|session| &session.connected);
-        connected.copied().filter(|&device| self.membership.book().active_device(device).is_ok()).collect()
+        let connected = self.session.iter().flat_map(|session| &session.connected).copied();
+        let all: BTreeSet<_> = connected.chain(self.linked_devices()).collect();
+        all.into_iter().filter(|&device| self.membership.book().active_device(device).is_ok()).collect()
     }
 
     /// Whether the relay has every change made on this device: nothing is lost by leaving it.
@@ -281,7 +304,7 @@ impl Engine {
     /// # Errors
     /// If the storage fails.
     pub fn tick(&mut self, clock: Clock) -> Result<()> {
-        if self.membership.renew_receive_keys(clock.wall)? && self.session.is_some() {
+        if self.membership.renew_receive_keys(clock.wall)? {
             let announcements = self.membership.own_announcements()?;
             self.send(relay_frame::store_announcements(&announcements));
             self.send_packet(&Packet::Announcements(announcements), &self.others(), SHORT_LIFETIME, clock)?;
@@ -292,12 +315,18 @@ impl Engine {
         self.flush(clock)
     }
 
+    /// Whether the devices only talk directly.
+    fn is_local_only(&self) -> bool {
+        self.relay().is_none()
+    }
+
     /// When to call [`Self::tick`] at the latest, on the steady clock.
     #[must_use]
     pub fn next_time(&self, clock: Clock) -> u64 {
         let renewal = clock.steady.saturating_add(next_renewal(clock.wall).saturating_sub(clock.wall));
-        let times = [self.outbox.next_time(clock), self.inbox.next_time(), self.renew_at];
-        times.into_iter().flatten().fold(renewal, u64::min)
+        let times = [self.outbox.next_time(clock), self.inbox.next_time(), self.renew_at, self.next_link_time(clock)];
+        let times = times.into_iter().chain([self.candidate_time(clock)]);
+        times.flatten().fold(renewal, u64::min)
     }
 
     /// The connection to the relay is closed.
@@ -305,8 +334,9 @@ impl Engine {
         self.session = None;
         self.renew_at = None;
         self.outbox.disconnected();
+        self.forget_passing();
         // Frames that were not sent make no sense on another connection.
-        self.output.retain(|output| matches!(output, Output::Event(_)));
+        self.output.retain(|output| !matches!(output, Output::Send(_)));
     }
 
     /// Receives a frame of the relay.

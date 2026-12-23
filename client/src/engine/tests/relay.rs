@@ -7,8 +7,9 @@ use crate::storage::Storage;
 use crate::storage::testing::MemorySecrets;
 use navette_core::book::{Book, Operation, Relay as RelaySetting, Signer};
 use navette_core::cbor::{MapReader, Reader, Writer};
-use navette_core::device::DeviceKind;
+use navette_core::device::{DeviceKeys, DeviceKind};
 use navette_core::id::DeviceId;
+use navette_core::lan::{Channel, Frame, Initiator, Responder};
 use navette_core::receive_key::EPOCH_MS;
 use navette_core::recovery::RecoveryWords;
 use navette_core::relay_url::RelayUrl;
@@ -48,6 +49,9 @@ pub(super) struct World {
     caught_up: BTreeSet<usize>,
     /// How many frames still pass before everything is cut.
     pub(super) cut_after: Option<usize>,
+    /// The direct connections, and how many frames still pass on them before they are all closed.
+    links: BTreeSet<(usize, usize)>,
+    pub(super) cut_links_after: Option<usize>,
     /// The devices whose storage can fail: the connection is then closed.
     pub(super) fails: BTreeSet<usize>,
     /// The relay has no more room.
@@ -74,6 +78,15 @@ fn frame(kind: u64, fields: usize, write: impl FnOnce(&mut Writer)) -> Vec<u8> {
 impl World {
     /// A network with a relay, whose devices never connected. They all have the same book, with a current secret.
     pub(super) fn new(count: usize) -> Self {
+        Self::with_relay(count, true)
+    }
+
+    /// A network without a relay.
+    pub(super) fn local(count: usize) -> Self {
+        Self::with_relay(count, false)
+    }
+
+    fn with_relay(count: usize, has_relay: bool) -> Self {
         let mut rng = system_rng().unwrap();
         let recovery = RecoveryWords::from_entropy([7; 16]).keys().unwrap();
         let devices: Vec<_> = (0..count).map(|_| (tempfile::tempdir().unwrap(), MemorySecrets::default())).collect();
@@ -82,13 +95,16 @@ impl World {
         };
         let keys: Vec<_> = devices.iter().map(|device| device_keys(&open(device)).unwrap()).collect();
         let record = |number: usize| keys[number].record(DeviceKind::Laptop, &format!("device {number}")).unwrap();
-        let (mut book, mut secrets) = Book::create(&mut rng, &keys[0], record(0), Some(&recovery), NOW).unwrap();
+        let (mut book, mut secrets) =
+            Book::create(&mut rng, &keys[0], record(0), has_relay.then_some(&recovery), NOW).unwrap();
         let signer = Signer::Device(&keys[0]);
         for number in 1..count {
             book.append(signer, Operation::Add(record(number)), NOW).unwrap();
         }
-        let url = RelayUrl::parse("relay.example").unwrap();
-        book.append(signer, Operation::SetRelay(Some(RelaySetting { url, retention_hours: 24 })), NOW).unwrap();
+        if has_relay {
+            let url = RelayUrl::parse("relay.example").unwrap();
+            book.append(signer, Operation::SetRelay(Some(RelaySetting { url, retention_hours: 24 })), NOW).unwrap();
+        }
         book.renew_group_secret(&mut rng, &mut secrets, signer, NOW).unwrap();
         let devices: Vec<Device> = devices
             .into_iter()
@@ -110,6 +126,8 @@ impl World {
             sent,
             caught_up,
             cut_after: None,
+            links: BTreeSet::new(),
+            cut_links_after: None,
             fails: BTreeSet::new(),
             is_full: false,
             skipped: None,
@@ -154,6 +172,7 @@ impl World {
     pub(super) fn restart(&mut self, number: usize) {
         self.down.remove(&number);
         self.caught_up.remove(&number);
+        self.unlink(number);
         self.collect(number);
         let clock = self.clock();
         let device = &mut self.devices[number];
@@ -182,6 +201,10 @@ impl World {
             match output {
                 Output::Send(frame) => frames.push(frame),
                 Output::Event(event) => self.devices[number].events.push(event),
+                Output::CloseLink(device) => {
+                    let other = self.number(device).unwrap();
+                    self.unlink_pair(number, other);
+                }
             }
         }
         frames
@@ -198,6 +221,7 @@ impl World {
                         self.receive(number, &frame);
                     }
                 }
+                has_moved |= self.run_links(number);
                 let next = self.down.get_mut(&number).and_then(VecDeque::pop_front);
                 if let Some(frame) = next {
                     has_moved = true;
@@ -215,6 +239,86 @@ impl World {
             }
         }
         panic!("it never ends");
+    }
+
+    /// Two devices meet on the local network, with a real handshake. Returns false if one of them refuses.
+    pub(super) fn link(&mut self, one: usize, two: usize) -> bool {
+        self.unlink_pair(one, two);
+        let clock = self.clock();
+        let secrets = [one, two].map(|number| self.engine(number).lan_secrets(clock).unwrap());
+        let keys = |this: &Self, number: usize| {
+            device_keys(this.devices[number].engine.as_ref().unwrap().membership().storage()).unwrap()
+        };
+        let keys = [keys(self, one), keys(self, two)];
+        let met = secrets[0].iter().find_map(|secret| {
+            let (initiator, first) = Initiator::new(secret, &keys[0]).unwrap();
+            Some((initiator, Responder::answer(&secrets[1], &keys[1], &first).ok()?))
+        });
+        let Some((initiator, (responder, answer))) = met else { return false };
+        let (channel_one, last) = initiator.finish(&answer).unwrap();
+        let channel_two = responder.finish(&last).unwrap();
+        let hello = |channel: &Channel, keys: &DeviceKeys, book: &Book| channel.hello(keys, book);
+        let hellos = [
+            hello(&channel_two, &keys[1], self.engine(two).membership().book()),
+            hello(&channel_one, &keys[0], self.engine(one).membership().book()),
+        ];
+        let network = self.engine(one).membership().book().network_id();
+        self.links.insert((one.min(two), one.max(two)));
+        for (number, channel, hello) in [(one, &channel_one, &hellos[0]), (two, &channel_two, &hellos[1])] {
+            let hello = channel.read_hello(hello, network).unwrap();
+            if self.engine(number).link_opened(hello, clock).is_err() {
+                self.unlink_pair(one, two);
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(super) fn unlink_pair(&mut self, one: usize, two: usize) {
+        if self.links.remove(&(one.min(two), one.max(two))) {
+            let clock = self.clock();
+            for (number, other) in [(one, two), (two, one)] {
+                let other = self.devices[other].id;
+                self.engine(number).link_closed(other, clock).unwrap();
+            }
+        }
+    }
+
+    pub(super) fn unlink(&mut self, number: usize) {
+        for (one, two) in self.links.clone() {
+            if one == number || two == number {
+                self.unlink_pair(one, two);
+            }
+        }
+    }
+
+    pub(super) fn is_linked(&self, one: usize, two: usize) -> bool {
+        self.links.contains(&(one.min(two), one.max(two)))
+    }
+
+    /// Lets one frame go from this device to each device it is connected to.
+    fn run_links(&mut self, number: usize) -> bool {
+        let clock = self.clock();
+        let mut has_moved = false;
+        for other in 0..self.devices.len() {
+            if number == other || !self.is_linked(number, other) {
+                continue;
+            }
+            let (own_id, other_id) = (self.devices[number].id, self.devices[other].id);
+            let Some(frame) = self.engine(number).link_next(other_id, clock).unwrap() else { continue };
+            has_moved = true;
+            if self.cut_links_after == Some(0) {
+                self.cut_links_after = None;
+                (0..self.devices.len()).for_each(|number| self.unlink(number));
+                continue;
+            }
+            self.cut_links_after = self.cut_links_after.map(|left| left - 1);
+            let frame = Frame::decode(&frame).unwrap().unwrap();
+            if self.engine(other).link_received(own_id, frame, clock).is_err() {
+                self.unlink_pair(number, other);
+            }
+        }
+        has_moved
     }
 
     fn passes(&mut self) -> bool {

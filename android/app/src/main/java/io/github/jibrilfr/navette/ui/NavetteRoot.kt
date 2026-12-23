@@ -41,7 +41,9 @@ import io.github.jibrilfr.navette.platform.ShareActivity
 /** The screens. The home screen, or the welcome screen, is always under the others. */
 private object Screens {
     const val HOME = "home"
+    const val WAY = "way"
     const val CREATE = "create"
+    const val CREATE_LOCAL = "create-local"
     const val JOIN = "join"
     const val RECOVER = "recover"
     const val INVITE = "invite"
@@ -164,14 +166,23 @@ private fun FirstScreens(
     isCreating: Boolean,
     onScreen: (String) -> Unit,
 ) {
-    if (screen == Screens.CREATE || isCreating) {
-        CreateScreen(session, isCreating, { onScreen(Screens.HOME) })
-    } else {
-        WelcomeScreen(
-            { onScreen(Screens.CREATE) },
-            { onScreen(Screens.JOIN) },
-            { onScreen(Screens.RECOVER) },
-        )
+    val chooseWay = { onScreen(Screens.WAY) }
+    when {
+        screen == Screens.CREATE || isCreating -> {
+            CreateScreen(session, isCreating, chooseWay)
+        }
+
+        screen == Screens.CREATE_LOCAL -> {
+            CreateLocalScreen(session, chooseWay)
+        }
+
+        screen == Screens.WAY -> {
+            WayScreen({ onScreen(Screens.CREATE) }, { onScreen(Screens.CREATE_LOCAL) }, { onScreen(Screens.HOME) })
+        }
+
+        else -> {
+            WelcomeScreen(chooseWay, { onScreen(Screens.JOIN) }, { onScreen(Screens.RECOVER) })
+        }
     }
 }
 
@@ -191,7 +202,7 @@ private fun NetworkScreens(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
             if (uris.isNotEmpty()) context.startActivity(ShareActivity.intent(context, uris, target))
         }
-    AskNotifications()
+    AskPermissions(session)
     val empty = stringResource(R.string.clipboard_empty)
     val failure = action.failure?.let { stringResource(it.message()) }
     LaunchedEffect(action.failure) { failure?.let { messages.showSnackbar(it) } }
@@ -230,19 +241,5 @@ private fun NetworkScreens(
             HomeScreen(network, action.isRunning, actions)
         }
         SnackbarHost(messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
-    }
-}
-
-/** Asked once there is a network: received files are announced by a notification. */
-@Composable
-private fun AskNotifications() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    var isAsked by rememberSaveable { mutableStateOf(false) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(Unit) {
-        if (!isAsked) {
-            isAsked = true
-            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
     }
 }

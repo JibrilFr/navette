@@ -12,6 +12,8 @@ use navette_core::words::Language;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject as _;
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tempfile::TempDir;
@@ -36,12 +38,15 @@ impl SecretStore for Secrets {
 
 struct Screen {
     started: Instant,
+    /// How many times the clock was read: each turn of the main loop reads it.
+    turns: AtomicU64,
     copies: Mutex<Vec<ReceivedCopy>>,
     files: Mutex<Vec<IncomingFile>>,
 }
 
 impl Platform for Screen {
     fn clock(&self) -> Clock {
+        self.turns.fetch_add(1, Ordering::Relaxed);
         let wall = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis();
         let (wall, steady) = (wall.try_into().unwrap(), self.started.elapsed().as_millis().try_into().unwrap());
         Clock { wall, steady }
@@ -61,26 +66,39 @@ struct Phone {
     secrets: Arc<Secrets>,
     screen: Arc<Screen>,
     app: Option<App>,
+    local_network: bool,
 }
 
 impl Phone {
     fn new() -> Self {
-        let screen = Screen { started: Instant::now(), copies: Mutex::default(), files: Mutex::default() };
+        Self::open(false)
+    }
+
+    fn open(local_network: bool) -> Self {
+        let screen = Screen {
+            started: Instant::now(),
+            turns: AtomicU64::new(0),
+            copies: Mutex::default(),
+            files: Mutex::default(),
+        };
         let directory = tempfile::tempdir().unwrap();
-        let mut phone = Self { directory, secrets: Arc::default(), screen: Arc::new(screen), app: None };
+        let mut phone = Self { directory, secrets: Arc::default(), screen: Arc::new(screen), app: None, local_network };
         phone.start();
         phone
     }
 
     fn start(&mut self) {
         self.app = None;
-        let certificate = CertificateDer::from_pem_file(std::env::var("NAVETTE_TEST_CERTIFICATE").unwrap()).unwrap();
         let config = Config {
             directory: self.directory.path().to_owned(),
             secrets: Arc::<Secrets>::clone(&self.secrets),
             platform: Arc::<Screen>::clone(&self.screen),
             keep_alive: Duration::from_secs(5),
-            extra_certificates: vec![certificate],
+            local_network: self.local_network,
+            extra_certificates: std::env::var("NAVETTE_TEST_CERTIFICATE")
+                .iter()
+                .map(|path| CertificateDer::from_pem_file(path).unwrap())
+                .collect(),
         };
         self.app = Some(App::open(config).unwrap());
     }
@@ -189,6 +207,87 @@ fn files_of_every_size(laptop: &mut Phone, phone: &Phone) {
     assert!(phone.screen.files.lock().unwrap().iter().all(|file| file.name != format!("{limit} bytes.bin")));
     laptop.start();
     receive(limit);
+}
+
+/// The devices call each other at the local address: multicast does not work everywhere.
+fn call(from: &Phone, to: &Phone) {
+    let port = to.app().local_port().unwrap();
+    from.app().call(SocketAddr::from(([127, 0, 0, 1], port))).unwrap();
+}
+
+fn wait_linked(phone: &Phone, devices: usize) {
+    phone.wait("linked", |state| {
+        let network = state.network.as_ref()?;
+        assert_eq!(network.link, LinkState::Local);
+        let others = network.devices.iter().filter(|device| !device.is_this && device.is_connected);
+        (others.count() == devices).then_some(())
+    });
+}
+
+#[test]
+fn three_apps_live_without_a_relay() {
+    let (mut laptop, phone, tablet) = (Phone::open(true), Phone::open(true), Phone::open(true));
+    laptop.app().create_local("My laptop", DeviceKind::Laptop).unwrap();
+    pair(&laptop, &phone, "My phone");
+    call(&phone, &laptop);
+    wait_linked(&laptop, 1);
+    pair(&phone, &tablet, "My tablet");
+    // The laptop learns it from the phone, or from the tablet itself.
+    call(&tablet, &laptop);
+    call(&phone, &tablet);
+    for device in [&laptop, &phone, &tablet] {
+        wait_linked(device, 2);
+    }
+    // Nothing happens: they must not use the battery.
+    let turns = |device: &Phone| device.screen.turns.load(Ordering::Relaxed);
+    // The names are announced a few times first.
+    std::thread::sleep(Duration::from_secs(4));
+    let before = [&laptop, &phone, &tablet].map(turns);
+    std::thread::sleep(Duration::from_secs(2));
+    for (device, before) in [&laptop, &phone, &tablet].into_iter().zip(before) {
+        let turns = turns(device) - before;
+        assert!(turns < 30, "{turns} turns while idle");
+    }
+
+    laptop.app().copied(text("from the laptop"), false).unwrap();
+    assert_eq!(phone.wait_copy("from the laptop").device, "My laptop");
+    tablet.wait_copy("from the laptop");
+    tablet.app().copied(text("from the tablet"), false).unwrap();
+    laptop.wait_copy("from the tablet");
+
+    // Larger than what the relay takes, and the sender is closed meanwhile.
+    let length = 130 * 1024 * 1024 + 7;
+    let path = laptop.directory.path().join("file");
+    std::fs::write(&path, bytes(length)).unwrap();
+    let to = [laptop.id_of("My phone")];
+    laptop.app().send_files(vec![OutgoingFile { path, name: "large.bin".to_owned(), mime_type: None }], &to).unwrap();
+    laptop.start();
+    call(&phone, &laptop);
+    let file =
+        wait_for(Duration::from_secs(180), "the large file", || phone.screen.files.lock().unwrap().first().cloned());
+    assert!(std::fs::read(&file.path).unwrap() == bytes(length));
+
+    // A removed device does not come back.
+    let removed = laptop.id_of("My tablet");
+    laptop.app().remove(&removed).unwrap();
+    wait_linked(&laptop, 1);
+    call(&tablet, &laptop);
+    laptop.app().copied(text("without the tablet"), false).unwrap();
+    phone.wait_copy("without the tablet");
+    assert!(tablet.screen.copies.lock().unwrap().iter().all(|copy| copy.content != text("without the tablet")));
+}
+
+/// Needs a network where multicast works.
+#[test]
+#[ignore = "needs multicast: run it by hand"]
+fn devices_find_each_other() {
+    let (laptop, phone) = (Phone::open(true), Phone::open(true));
+    laptop.app().create_local("My laptop", DeviceKind::Laptop).unwrap();
+    pair(&laptop, &phone, "My phone");
+    let start = Instant::now();
+    wait_linked(&laptop, 1);
+    wait_linked(&phone, 1);
+    assert!(start.elapsed() < Duration::from_secs(8));
 }
 
 #[test]

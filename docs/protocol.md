@@ -407,8 +407,8 @@ among its ancestors". A thief, or anyone who still has the keys of a device remo
 entry that pretends to be older than its removal. Against a removal by the person, this only creates a conflict. But a
 thief that was in the network **before** the device that added the others can cancel these additions, and so make honest
 devices unrelated. For this reason, a device MUST NOT accept entries directly from a device that is removed in its own
-state, the relay refuses them (§8.4), and the apps advise a reset (§12.2) after a theft: it forgets everything that came
-before.
+state, except on a direct connection during the 7 days that follow the removal (§10.3), the relay refuses them (§8.4),
+and the apps advise a reset (§12.2) after a theft: it forgets everything that came before.
 
 **What this means for a thief.** A thief with an unlocked device can at worst make its own removal **undecided**, by
 removing your devices "in parallel". The devices involved are then paused and receive nothing. Any device of yours that
@@ -439,7 +439,7 @@ SHOULD publish a `new group secret` entry, wrapped for every active device and f
 (without it, the entry has no effect in such a network). If several are published, the last applied one wins, and the
 rule above says whether another is needed. Devices use only the group secret of the state, never one from an entry that
 is not applied. A removed or paused device cannot open later secrets, so it can neither read new book entries nor
-recognise the others on the local network.
+find the others on the local network for more than the time given in §10.2.
 
 The secret of the genesis entry is never wrapped for the recovery key. In a network with a recovery key, the first
 device therefore MUST publish a `new group secret` right after the genesis entry, before storing anything on the relay.
@@ -450,8 +450,9 @@ Every item (§5) and every local connection (§10.3) carries the sender's `book_
 exchange `book_sync` messages (§8.5) when they connect, along with their receive key announcements: a device that was
 connected before them would not know their new keys otherwise.
 
-- When a device sees a head it does not have, it MUST synchronise before **sending** anything to that peer, waiting at
-  most 10 seconds; it sends anyway after that, and shows a warning if the heads still differ after 10 minutes.
+- Through the relay, when a device sees a head it does not have, it MUST synchronise before **sending** anything to that
+  peer, waiting at most 10 seconds; on a direct connection it may send at once, since the recipient waits for the book
+  (§5.5). It sends anyway after that, and shows a warning if the heads still differ after 10 minutes.
 - A device that has been online without hearing from **any** other device of its network for 24 hours warns the
   person: a relay can hide devices from each other, and only the person can notice it.
 - To synchronise with another device: `book_sync = {1: [* entry_ids of its heads]}`; the other side answers with every
@@ -868,7 +869,8 @@ allowed yet), and the frames travel as `[40, {1: rendezvous_id, 2: bytes}]` with
 identifier, accepts **only two** sockets per identifier, closes them after 120 seconds or 16 MiB, and limits connections per IP
 address. The inviter connects first and sends a frame with empty bytes, which opens the meeting point; the relay keeps
 no message for a side that is not there. When one side leaves, the relay closes the other. Directly, they travel over
-TCP, each frame prefixed with its length as `uint16_be`.
+TCP, each frame prefixed with its length as `uint16_be`. The new device first sends the `rendezvous_id` in a frame of its
+own: the inviter ignores the connections that do not start with it, and they do not end the invitation.
 
 Let `h` be the Noise handshake hash at the end of the handshake. The three handshake messages carry no payload.
 
@@ -908,7 +910,9 @@ Each invitation allows **one** handshake: the inviter ends the invitation after 
 
 ### 10.1 When
 
-Devices use the local network whenever they can reach each other directly, and the relay otherwise (§11).
+Devices use the local network whenever they can reach each other directly, and the relay otherwise (§11). A device
+that was sent something and has not answered for 4 seconds does not count as reachable: what it did not confirm also goes
+through the relay.
 
 ### 10.2 Discovery
 
@@ -921,28 +925,67 @@ name = base32(HMAC-SHA256(discovery_key, L("discovery") ‖ uint64_be(hour) ‖ 
 ```
 
 The name changes every hour and only devices of the same network can recognise it. A device also accepts the names of
-the previous and the next hour, and those derived from the **previous** group secret, so that two devices that have not
-yet both seen a new group secret still find each other. Where multicast is blocked, the person can type an address by hand.
+the previous and the next hour.
+
+A device uses the current group secret, and those that were replaced in the last **60 days**, at most 8 in all: it announces
+one name for each and accepts those of each. Two devices that have not both seen the last group secrets, or that made new
+ones apart, still find each other. The price is that a device that was removed can still recognise these names during
+that time, and call. Where multicast is blocked, an app can also be
+given an address by hand.
+
+Only IPv4 addresses are announced and used. A device calls the devices that it finds, unless they are already connected.
+So that two devices do not call each other at the same time, the one with the largest `device_id` waits 1.5 seconds before
+it calls. If two connections open all the same, both sides keep the one that the device with the smallest `device_id`
+opened.
 
 ### 10.3 Connection
 
 Devices connect over TCP and run **Noise_XXpsk0_25519_ChaChaPoly_SHA256** with their `LK` keys, the prologue
-`L("lan")`, and the psk `HKDF(discovery_key, empty, L("lan-psk"), 32)`, from the current or the previous group secret
+`L("lan")`, and the psk `HKDF(discovery_key, empty, L("lan-psk"), 32)`, from one of the group secrets of §10.2
 (the initiator uses the one matching the name it found). Only devices that hold one of them can complete the
 handshake, so a stranger on the Wi-Fi never learns a device's static key.
 
 Each side sends `[network_id, device_id, book_head, Sign(IK, "lan-hello", h ‖ device_id)]`, where `h` is the
 handshake hash. If the other side's static key is not yet the `LK` of a device of its book (it was added through
 another device, and this one has not seen the entry yet), it first synchronises the book over this channel (§4.7):
-only devices that hold the group secret can get this far. Then each side MUST check that the other's static key is
+only devices that hold a group secret can get this far. The same goes for a device that was removed or
+paused: without a relay, this may be the only way to learn that two devices removed each other (§4.5). A device that was removed
+more than 7 days ago, according to the entry that removed it, is refused. If the book has the keys of a device that is not
+active, its static key and its signature are checked first. Then each side MUST check that the other's static key is
 the `LK` of an **active** device of its book, and the signature with that device's `IK`; otherwise it closes the
-connection.
+connection. At most 2 devices that the book does not know, and 2 that are removed or paused, may be connected at the
+same time.
 
 ### 10.4 Exchange
 
-After the hello, both sides exchange `enc([age, packet])` (§8.5), without padding, each prefixed with its length as
-`uint32_be`, inside the Noise transport. The sender ends its waiting queue with `enc([0, null])`. Items are the same sealed items as through the relay: the same `(sender, item_id)` received
-through both paths is accepted once (§7).
+Every message of the connection, handshake included, is prefixed with its length as `uint16_be`. After the handshake,
+each message is one Noise transport message, at most 65 535 bytes long. After the hello, its content is a frame
+`[kind, map]`. An unknown kind is ignored, so that later versions can add some; anything malformed closes the connection.
+
+| Kind | Name | Map | Meaning |
+|---|---|---|---|
+| 1 | `start` | `1: packet_id, 2: age, 3: length` | A packet (§8.5) of `length` bytes follows. `age` is in milliseconds |
+| 2 | `piece` | `1: packet_id, 2: bytes` | Its next bytes, at most 60 KiB |
+| 3 | `taken` | `1: packet_id` | The packet is stored, or refused for good: it is not sent again |
+| 4 | `cancelled` | `1: packet_id` | The rest of the packet will not come |
+| 5 | `caught_up` | empty | Every copy that was waiting has been sent; files may follow |
+| 6 | `ping` | empty | Asks for a `pong` |
+| 7 | `pong` | empty | Answers |
+| 8 | `postponed` | `1: packet_id` | There is no room for the packet now. It can be sent again after a minute |
+
+`packet_id` is 16 random bytes that the sender chooses. Pieces of several packets may alternate, so that a copy does not
+wait behind a file. A packet that was not `taken` before the connection closed is sent again from its beginning on the next
+one. Packets are the same sealed items as through the relay: the same `(sender, item_id)` received through both paths is
+accepted once (§7). A file sent directly may be up to 4 GiB long, since no relay has to store it.
+
+A receiver takes at most 64 packets at the same time on a connection, 16 from a device that is not active, and answers
+`postponed` to the others, and to what its disk has no room for.
+
+While the other device is not active in the book (§10.3), only packets about the book are opened. The connection is closed if
+this lasts more than 15 seconds.
+
+A device that sent something and heard nothing for 2 seconds sends a `ping`, and closes the connection if nothing comes
+within 20 seconds. The size and the time of what is exchanged are visible to someone who watches the local network.
 
 Without a relay, a sender keeps each item for the retention (§4.2) and delivers it when it next meets each recipient on
 the local network. Devices do not forward items for each other: an item goes from its sender to its recipients.
@@ -1109,6 +1152,7 @@ device.
 | Limit | Value |
 |---|---|
 | Item content through the relay | 100 MiB (padded size at most 112 MiB) |
+| File sent directly | 4 GiB |
 | Name of a device | 64 Unicode scalar values |
 | Devices in a network | 32 |
 | Pending packets on the relay | 4 000 per device, 640 MiB for the network |

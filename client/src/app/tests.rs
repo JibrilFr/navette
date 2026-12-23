@@ -44,6 +44,7 @@ fn an_app_without_a_network_says_so() {
         secrets: Arc::new(MemorySecrets::default()),
         platform: Arc::new(Nothing),
         keep_alive: Duration::from_mins(1),
+        local_network: false,
         extra_certificates: Vec::new(),
     })
     .unwrap();

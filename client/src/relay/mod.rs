@@ -5,7 +5,7 @@ mod pairing;
 mod synchronise;
 
 pub use account::{Recovery, set_up};
-pub use pairing::{Invited, Joining, invite, join};
+pub use pairing::{Invited, Joining, Place, invite, join};
 pub use synchronise::{Action, Command, Host, Link, synchronise};
 
 use crate::Result;

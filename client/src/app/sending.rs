@@ -107,6 +107,15 @@ impl App {
         Ok(())
     }
 
+    /// The largest file that these devices can receive now.
+    ///
+    /// # Errors
+    /// If this device has no network.
+    pub fn max_file_len(&self, devices: &[String]) -> Result<u64> {
+        let devices = devices.iter().map(|device| device_id(device)).collect::<Result<Vec<_>>>()?;
+        self.inner.run(move |engine, clock| Ok(engine.max_file_len(&devices, clock)))
+    }
+
     /// Sends files to some devices. They are read before this returns.
     ///
     /// # Errors

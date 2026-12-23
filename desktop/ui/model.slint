@@ -1,5 +1,5 @@
 // What the Rust side gives to the screens, and what the screens ask to it.
-export enum Screen { home, create, words, recover, join, invite, device, history, settings, choose }
+export enum Screen { home, way, create, create-local, words, recover, join, invite, device, history, settings, choose }
 export enum DeviceKind { phone, tablet, laptop, desktop, other }
 export enum PairingStep { none, opening, showing, comparing, finishing, done, failed }
 export enum LinkStep { local, connecting, connected, waiting }
@@ -7,7 +7,7 @@ export enum ExchangeKind { text, secret, image, file }
 
 // Why something did not work. The texts are in texts.slint.
 export enum Problem {
-    none, unreachable, not-a-relay, invalid-address, no-setup-code, not-set-up, refused, removed, busy,
+    none, unreachable, no-local-network, not-a-relay, invalid-address, no-setup-code, not-set-up, refused, removed, busy,
     other-device-left, invalid-code, expired-code, invalid-words, invalid-name, too-large, too-many-items,
     no-recipient, no-network, not-found, not-allowed, storage, unexpected,
     conflict, wrong-recovery-key, relay-full, needs-update, nothing-to-send, file-not-read,
@@ -82,6 +82,7 @@ export global Model {
     callback copy-text(string);
     callback copy-recovery();
     callback create(string, string, string);
+    callback create-local(string);
     callback words-kept();
     callback start-recovery(string, string);
     callback keep(int, bool);

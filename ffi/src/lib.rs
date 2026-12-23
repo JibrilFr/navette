@@ -151,6 +151,8 @@ impl Navette {
             platform: Arc::new(Android(platform)),
             // Mobile networks forget a silent connection after five minutes or more.
             keep_alive: Duration::from_mins(4),
+            // Android may have to ask the person first.
+            local_network: false,
             extra_certificates: certificate.into_iter().collect(),
         };
         App::open(config).map(Self)
@@ -180,6 +182,19 @@ impl Navette {
         language: Language,
     ) -> Result<String, Failure> {
         self.0.create(relay, code, name, kind, language)
+    }
+
+    /// See [`App::create_local`].
+    ///
+    /// # Errors
+    /// If this device already has a network, or if the name is not valid.
+    pub fn create_local(&self, name: &str, kind: DeviceKind) -> Result<(), Failure> {
+        self.0.create_local(name, kind)
+    }
+
+    /// See [`App::use_local_network`].
+    pub fn use_local_network(&self, is_used: bool) {
+        self.0.use_local_network(is_used);
     }
 
     /// See [`App::start_recovery`].
@@ -278,6 +293,14 @@ impl Navette {
     /// If it cannot be sent.
     pub fn send_text(&self, text: String, devices: &[String]) -> Result<(), Failure> {
         self.0.send_text(text, devices)
+    }
+
+    /// See [`App::max_file_len`].
+    ///
+    /// # Errors
+    /// If this device has no network.
+    pub fn max_file_len(&self, devices: &[String]) -> Result<u64, Failure> {
+        self.0.max_file_len(devices)
     }
 
     /// See [`App::send_files`].

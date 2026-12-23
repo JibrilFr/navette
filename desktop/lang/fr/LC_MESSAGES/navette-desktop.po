@@ -383,6 +383,50 @@ msgctxt "WelcomeScreen"
 msgid "With your 12 recovery words"
 msgstr "Avec tes 12 mots de secours"
 
+msgctxt "WayScreen"
+msgid "How do your devices meet?"
+msgstr "Comment relier tes appareils ?"
+
+msgctxt "WayScreen"
+msgid "Over the Internet"
+msgstr "Via Internet"
+
+msgctxt "WayScreen"
+msgid "Works everywhere. You set up a free relay, once."
+msgstr "Marche partout. Tu installes un relais gratuit, une seule fois."
+
+msgctxt "WayScreen"
+msgid "On the local network only"
+msgstr "En local seulement"
+
+msgctxt "WayScreen"
+msgid "Same Wi-Fi or connection sharing. Nothing to set up."
+msgstr "Même Wi-Fi ou partage de connexion. Rien à installer."
+
+msgctxt "WayScreen"
+msgid "Over the Internet, your devices still talk directly when they are on the same network."
+msgstr "Via Internet, tes appareils se parlent quand même en direct quand ils sont sur le même réseau."
+
+msgctxt "CreateLocalScreen"
+msgid "On the local network only"
+msgstr "En local seulement"
+
+msgctxt "CreateLocalScreen"
+msgid "Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back."
+msgstr "Tes appareils partagent quand ils sont sur le même réseau. Un appareil absent reçoit ta dernière copie et tes fichiers à son retour."
+
+msgctxt "CreateLocalScreen"
+msgid "Name of this device"
+msgstr "Nom de l’appareil"
+
+msgctxt "CreateLocalScreen"
+msgid "Windows may ask whether Navette can use your network: allow it on private networks."
+msgstr "Windows peut demander si Navette a le droit d’utiliser ton réseau : autorise-la sur les réseaux privés."
+
+msgctxt "CreateLocalScreen"
+msgid "Start"
+msgstr "Commencer"
+
 msgctxt "CreateScreen"
 msgid "Your relay"
 msgstr "Ton relais"
@@ -488,6 +532,10 @@ msgid "The relay cannot be reached. Check the connection and the address."
 msgstr "Le relais est injoignable. Vérifie la connexion et l’adresse."
 
 msgctxt "Texts"
+msgid "The other device cannot be reached. Put both on the same Wi-Fi, and allow Navette if Windows asks."
+msgstr "L’autre appareil est injoignable. Mets les deux sur le même Wi-Fi, et autorise Navette si Windows le demande."
+
+msgctxt "Texts"
 msgid "There is no Navette relay at this address."
 msgstr "Il n’y a pas de relais Navette à cette adresse."
 
@@ -536,8 +584,8 @@ msgid "The name must have 1 to 64 characters."
 msgstr "Le nom doit avoir de 1 à 64 caractères."
 
 msgctxt "Texts"
-msgid "It is too large: 100 MB at most."
-msgstr "C’est trop lourd : 100 Mo au maximum."
+msgid "It is too large: 100 MB at most over the Internet, 4 GB on the local network."
+msgstr "C’est trop lourd : 100 Mo au maximum via Internet, 4 Go en local."
 
 msgctxt "Texts"
 msgid "Too many items are already waiting."

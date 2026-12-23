@@ -51,9 +51,10 @@ object Notifications {
         val others = network?.devices.orEmpty().count { it.isConnected && !it.isThis }
         val text =
             when {
-                network?.link != LinkState.Connected -> context.getString(R.string.waiting_for_network)
-                others == 0 -> context.getString(R.string.connected)
-                else -> context.resources.getQuantityString(R.plurals.connected_to, others, others)
+                others > 0 -> context.resources.getQuantityString(R.plurals.connected_to, others, others)
+                network?.link == LinkState.Connected -> context.getString(R.string.connected)
+                network?.link == LinkState.Local -> context.getString(R.string.headline_nobody)
+                else -> context.getString(R.string.waiting_for_network)
             }
         val send = PendingIntent.getActivity(context, 1, SendActivity.intent(context), PendingIntent.FLAG_IMMUTABLE)
         return builder(context, CONNECTION)
