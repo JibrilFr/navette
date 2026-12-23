@@ -25,9 +25,11 @@ import io.github.jibrilfr.navette.outcome
 import io.github.jibrilfr.navette.ui.NavetteTheme
 import io.github.jibrilfr.navette.ui.ShareSheet
 import io.github.jibrilfr.navette.ui.Sharing
+import io.github.jibrilfr.navette.ui.chosen
 import io.github.jibrilfr.navette.ui.message
 import io.github.jibrilfr.navette.ui.read
 import io.github.jibrilfr.navette.ui.sentence
+import io.github.jibrilfr.navette.ui.startOf
 import io.github.jibrilfr.navette.ui.updated
 import io.github.jibrilfr.navette.ui.usesSystemColors
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +39,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Sends what another app shares, or a text selected in it. The person chooses where, unless they picked a device in the
- * share menu, or selected a text while there is only one other device.
+ * share menu. Any app can open it: nothing leaves without one of these two choices.
  */
 class ShareActivity : ComponentActivity() {
     private val session by lazy { (application as NavetteApp).session }
@@ -87,15 +89,13 @@ class ShareActivity : ComponentActivity() {
                 ?.devices
                 .orEmpty()
                 .filterNot(Device::isThis)
-        val target = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)
-        val chosen = devices.filter { it.id == target }
+        val shortcut = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID).takeIf { !intent.isSelection }
+        val chosen = chosen(devices, shortcut, ShareTargets.all(this))
         when {
             shown.state?.network == null -> end(getString(R.string.failure_no_network))
             devices.isEmpty() -> end(getString(R.string.failure_no_recipient))
             chosen.isNotEmpty() -> send(chosen)
-            target == ShareTargets.ALL -> send(devices)
-            intent.isSelection && devices.size == 1 -> send(devices)
-            else -> sharing = Sharing.Choosing(lastFirst(devices))
+            else -> sharing = Sharing.Choosing(lastFirst(devices), intent.text()?.let(::startOf))
         }
     }
 
@@ -109,7 +109,7 @@ class ShareActivity : ComponentActivity() {
         session.scope.launch(Dispatchers.Main) {
             // Android then suggests first the devices that are used the most.
             val target = devices.singleOrNull()?.id
-            ShortcutManagerCompat.reportShortcutUsed(applicationContext, target ?: ShareTargets.ALL)
+            ShortcutManagerCompat.reportShortcutUsed(applicationContext, target ?: ShareTargets.all(applicationContext))
             if (target != null) preferences().edit { putString(LAST, target) }
             when {
                 files.isNotEmpty() -> sendFiles(files, devices)
@@ -185,5 +185,8 @@ internal fun Intent.files(): List<Uri> =
 /** The person selected a text, and chose this app in its menu. */
 internal val Intent.isSelection get() = action == Intent.ACTION_PROCESS_TEXT
 
+/** The text to send. With files, there is none: only the files leave. */
 internal fun Intent.text(): String? =
-    getCharSequenceExtra(if (isSelection) Intent.EXTRA_PROCESS_TEXT else Intent.EXTRA_TEXT)?.toString()
+    getCharSequenceExtra(if (isSelection) Intent.EXTRA_PROCESS_TEXT else Intent.EXTRA_TEXT)
+        ?.toString()
+        ?.takeIf { files().isEmpty() }

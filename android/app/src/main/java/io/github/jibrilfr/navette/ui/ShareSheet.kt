@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.Device
@@ -43,7 +44,7 @@ fun ShareSheet(
         ) {
             when (sharing) {
                 is Sharing.Choosing -> {
-                    Choices(sharing.devices, onChoose)
+                    Choices(sharing.devices, sharing.text, onChoose)
                 }
 
                 Sharing.Sending -> {
@@ -63,14 +64,27 @@ fun ShareSheet(
 @Composable
 private fun Choices(
     devices: List<Device>,
+    text: String?,
     onChoose: (List<Device>) -> Unit,
 ) {
-    Text(stringResource(R.string.send_to_which), style = MaterialTheme.typography.titleMedium)
-    Frame {
-        if (devices.size > 1) {
-            LinkRow(stringResource(R.string.all_devices), R.drawable.ic_stat_navette, { onChoose(devices) })
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(stringResource(R.string.send_to_which), style = MaterialTheme.typography.titleMedium)
+        if (text != null) {
+            Text(
+                text,
+                Modifier.fillMaxWidth(),
+                color = LocalPalette.current.soft,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 3,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
-        devices.forEach { device -> DeviceRow(device, { onChoose(listOf(device)) }) }
+        Frame {
+            if (devices.size > 1) {
+                LinkRow(stringResource(R.string.all_devices), R.drawable.ic_stat_navette, { onChoose(devices) })
+            }
+            devices.forEach { device -> DeviceRow(device, { onChoose(listOf(device)) }) }
+        }
     }
 }
 

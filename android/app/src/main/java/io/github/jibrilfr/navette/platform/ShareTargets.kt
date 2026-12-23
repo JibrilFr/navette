@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.applyCanvas
@@ -15,14 +16,24 @@ import io.github.jibrilfr.navette.MainActivity
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.DeviceKind
+import java.util.UUID
 
 /** Shows each device directly in the share menu of Android, and what a long press on the icon of the app offers. */
 object ShareTargets {
     private const val CATEGORY = "io.github.jibrilfr.navette.category.DEVICE"
 
-    /** The shortcut that sends to every device: no device has this identifier. */
-    const val ALL = "all"
+    private const val ALL = "all"
     private const val CLIPBOARD = "send-clipboard"
+
+    /**
+     * The shortcut that sends to every device. Any app can open [ShareActivity] as if this shortcut was chosen: it is
+     * random, so that none of them can name it.
+     */
+    @Synchronized
+    fun all(context: Context): String {
+        val kept = context.getSharedPreferences("share-targets", Context.MODE_PRIVATE)
+        return kept.getString(ALL, null) ?: UUID.randomUUID().toString().also { kept.edit { putString(ALL, it) } }
+    }
 
     fun update(
         context: Context,
@@ -30,7 +41,7 @@ object ShareTargets {
     ) {
         val others = devices.filterNot(Device::isThis)
         val all =
-            shortcut(context, ALL, context.getString(R.string.share_with_all), R.drawable.ic_stat_navette)
+            shortcut(context, all(context), context.getString(R.string.share_with_all), R.drawable.ic_stat_navette)
                 .takeIf { others.size > 1 }
         val named = others.filter { it.name.isNotEmpty() }.map { shortcut(context, it.id, it.name, icon(it.kind)) }
         val limit = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)
