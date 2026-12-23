@@ -189,7 +189,7 @@
     <string name="show_qr">Show the QR code again</string>
     <string name="code_text">On the other device, open Navette, choose “Join my devices”, then type this code.</string>
     <string name="code_same_network">If the devices are not on the same network, also enter the address of the relay: %1$s</string>
-    <string name="relay_if_far">Relay address, if the devices are not on the same network</string>
+    <string name="relay_if_far">Only if the devices are not on the same network</string>
     <string name="scanned_text">A pairing code of Navette was opened. If you just scanned it on one of your devices, check the name of this one, then join.</string>
     <string name="already_linked">This phone already has its devices: use “Add a device” on it</string>
     <string name="failure_code_not_found">No device shows this code. Check it, and put both devices on the same network, or enter the address of the relay.</string>

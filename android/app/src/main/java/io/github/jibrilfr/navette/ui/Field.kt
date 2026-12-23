@@ -12,7 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
-/** Where the person types something. */
+/** Where the person types something. The [label] is short: it moves to the border. The rest goes in [help], below. */
 @Composable
 fun Field(
     value: String,
@@ -21,6 +21,7 @@ fun Field(
     modifier: Modifier = Modifier,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     minLines: Int = 1,
+    @StringRes help: Int? = null,
 ) {
     val palette = LocalPalette.current
     OutlinedTextField(
@@ -28,6 +29,7 @@ fun Field(
         onChange,
         modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
+        supportingText = help?.let { { Text(stringResource(it)) } },
         singleLine = minLines == 1,
         minLines = minLines,
         keyboardOptions = keyboard,

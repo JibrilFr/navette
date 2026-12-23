@@ -188,7 +188,7 @@
     <string name="show_qr">Revenir au QR code</string>
     <string name="code_text">Sur l’autre appareil, ouvre Navette, choisis « Rejoindre mes appareils », puis tape ce code.</string>
     <string name="code_same_network">Si les appareils ne sont pas sur le même réseau, écris aussi l’adresse du relais : %1$s</string>
-    <string name="relay_if_far">Adresse du relais, si les appareils ne sont pas sur le même réseau</string>
+    <string name="relay_if_far">Seulement si les appareils ne sont pas sur le même réseau</string>
     <string name="scanned_text">Un code d’association de Navette a été ouvert. Si tu viens de le scanner sur un de tes appareils, vérifie le nom de celui-ci, puis rejoins.</string>
     <string name="already_linked">Ce téléphone a déjà ses appareils : utilise plutôt « Ajouter un appareil »</string>
     <string name="failure_code_not_found">Aucun appareil n’affiche ce code. Vérifie-le, et mets les deux appareils sur le même réseau, ou écris l’adresse du relais.</string>

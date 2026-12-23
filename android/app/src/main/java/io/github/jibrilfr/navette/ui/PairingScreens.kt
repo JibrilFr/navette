@@ -207,8 +207,9 @@ fun JoinScreen(
         Field(
             relay,
             { relay = it },
-            R.string.relay_if_far,
+            R.string.relay_address,
             keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+            help = R.string.relay_if_far,
         )
         FailureNotice(action.failure)
         MainButton(
