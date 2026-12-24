@@ -260,7 +260,7 @@ class Session(
                     ProblemNotifications.fileNotSaved(app, file)
                 } else {
                     ask { it.fileSaved(file.id, saved.toString()) }
-                    FileNotifications.received(app, file, saved)
+                    FileNotifications.received(app, scope, file, saved)
                 }
             }
         }

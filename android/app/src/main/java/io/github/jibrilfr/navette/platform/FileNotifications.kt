@@ -6,13 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.IncomingFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** The files that were received and saved. Those that nobody looked at yet are together. */
 object FileNotifications {
@@ -33,16 +35,16 @@ object FileNotifications {
     /** In milliseconds. Android throws away what changes more often. */
     private const val STEADY = 1_000L
 
-    private val later = Handler(Looper.getMainLooper())
     private var unseen: Unseen? = null
     private var last: Uri? = null
     private var toldAt = 0L
     private var isPlanned = false
 
-    /** One at a time: each one counts those before. */
+    /** One at a time: each one counts those before. The number of files is checked later in this [scope]. */
     @Synchronized
     fun received(
         context: Context,
+        scope: CoroutineScope,
         file: IncomingFile,
         saved: Uri,
     ) {
@@ -59,23 +61,35 @@ object FileNotifications {
             before.forEach { Notifications.hide(context, FILE_ID, it.tag) }
             Notifications.hide(context, ALL_ID)
         }
-        plan(context)
+        plan(context, scope)
     }
 
-    private fun plan(context: Context) {
-        if (!isPlanned) isPlanned = later.postDelayed({ check(context) }, STEADY)
+    private fun plan(
+        context: Context,
+        scope: CoroutineScope,
+    ) {
+        if (isPlanned) return
+        isPlanned = true
+        // Not on the thread of the screens: it may read a picture.
+        scope.launch(Dispatchers.IO) {
+            delay(STEADY)
+            check(context, scope)
+        }
     }
 
     /** Android may have thrown away the last count: it is told again until it is right. */
     @Synchronized
-    private fun check(context: Context) {
+    private fun check(
+        context: Context,
+        scope: CoroutineScope,
+    ) {
         isPlanned = false
         val unseen = unseen ?: return
         // There is none if the person dismissed it meanwhile.
         val told = shown(context, if (unseen.areMany) MANY_ID else ALL_ID).firstOrNull()
         if (told != null && told.notification.extras.getInt(COUNT) != unseen.count) {
             showAll(context, unseen)
-            plan(context)
+            plan(context, scope)
         }
     }
 
