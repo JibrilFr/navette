@@ -154,6 +154,7 @@ export component MainButton inherits Clickable {
 export component SmallButton inherits Clickable {
     in property <string> text;
     in property <image> icon;
+    in property <brush> text-color: Theme.ink;
     label: text;
     height: 36px;
     border-radius: 12px;
@@ -171,6 +172,8 @@ export component SmallButton inherits Clickable {
         }
         Silent {
             text: root.text;
+            color: root.text-color;
+            opacity: root.is-enabled ? 1 : 0.5;
             font-size: 13px;
             font-weight: 500;
             wrap: no-wrap;

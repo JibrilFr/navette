@@ -3,7 +3,7 @@
 use crate::instance::Order;
 use crate::session::Session;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
-use crate::{integration, links, notify, outgoing, quick, show};
+use crate::{integration, links, notify, outgoing, quick, show, updates};
 use navette_client::app::{App, Failure};
 use navette_client::sheet::Sheet;
 use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit::event::WindowEvent};
@@ -34,6 +34,7 @@ pub(crate) fn connect(window: &MainWindow, session: &Arc<Session>, program: &Pat
     connect_devices(&model, session);
     connect_exchanges(&model, session);
     connect_settings(window, &model, program);
+    updates::connect(&model, session);
     connect_window(window, session);
 }
 
@@ -44,6 +45,7 @@ macro_rules! on {
         $model.$name(move |$($argument),*| $body);
     }};
 }
+pub(crate) use on;
 
 fn connect_start(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>) {
     model.on_open_cloudflare(|| links::open_page(DEPLOY_URL));
@@ -253,6 +255,10 @@ fn connect_settings(window: &MainWindow, model: &Model<'_>, program: &Path) {
     });
     let weak = window.as_weak();
     model.on_set_opens_links(move |is_on| update(&weak, integration::set_choice(integration::OPENS_LINKS, is_on)));
+    let weak = window.as_weak();
+    model.on_set_checks_updates(move |is_on| {
+        update(&weak, integration::set_choice(integration::CHECKS_UPDATES, is_on));
+    });
     let weak = window.as_weak();
     model.on_set_system_colors(move |is_on| {
         update(&weak, integration::set_choice(integration::SYSTEM_COLORS, is_on));

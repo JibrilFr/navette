@@ -26,6 +26,8 @@ pub(crate) const SYSTEM_COLORS: &str = "SystemColors";
 pub(crate) const KNOWS_ICON: &str = "KnowsIcon";
 /// The device that received the last files.
 pub(crate) const LAST_DEVICE: &str = "LastDevice";
+/// Navette looks for its new versions.
+pub(crate) const CHECKS_UPDATES: &str = "ChecksUpdates";
 /// The first start was done.
 const IS_INSTALLED: &str = "IsInstalled";
 

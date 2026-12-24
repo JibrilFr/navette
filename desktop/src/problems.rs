@@ -30,14 +30,19 @@ impl From<Failure> for Problem {
             Failure::Storage => Self::Storage,
             // The person knows it.
             Failure::Cancelled => Self::None,
+            Failure::Damaged => Self::Damaged,
             Failure::InvalidKey
             | Failure::KeyRights
             | Failure::SeveralAccounts
             | Failure::OtherAccount
-            | Failure::Damaged
             | Failure::Unexpected => Self::Unexpected,
         }
     }
+}
+
+/// The same failure says something else when GitHub does not answer.
+pub(crate) fn of_github(failure: Failure) -> Problem {
+    if failure == Failure::Unreachable { Problem::GithubUnreachable } else { failure.into() }
 }
 
 impl From<app::Problem> for Problem {

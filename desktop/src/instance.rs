@@ -4,7 +4,8 @@ use crate::random;
 use std::fs::{self, File, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
 use tokio::runtime::{Builder, Runtime};
@@ -62,12 +63,19 @@ pub(crate) enum Start {
 }
 
 /// Starts, or gives the arguments to the Navette that already uses this directory. The name of the pipe is new each
-/// time, and only in this directory: another person on this computer cannot take it first.
-pub(crate) fn start(directory: &Path, arguments: &[String]) -> std::io::Result<Start> {
+/// time, and only in this directory: another person on this computer cannot take it first. After an update, the previous
+/// version is still closing: it has some `time` for it.
+pub(crate) fn start(directory: &Path, arguments: &[String], time: Duration) -> std::io::Result<Start> {
     let runtime = Builder::new_current_thread().enable_all().build()?;
     let place = directory.join("instance");
     let lock = File::create(directory.join("instance.lock"))?;
-    match lock.try_lock() {
+    let deadline = Instant::now() + time;
+    let mut locked = lock.try_lock();
+    while matches!(locked, Err(TryLockError::WouldBlock)) && Instant::now() < deadline {
+        sleep(Duration::from_millis(100));
+        locked = lock.try_lock();
+    }
+    match locked {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
             runtime.block_on(send(&place, &arguments.join("\0")))?;
@@ -135,7 +143,7 @@ mod tests {
     #[test]
     fn the_second_one_gives_its_order_to_the_first() {
         let directory = tempfile::tempdir().unwrap();
-        let start = |arguments: &[String]| start(directory.path(), arguments).unwrap();
+        let start = |arguments: &[String]| start(directory.path(), arguments, Duration::ZERO).unwrap();
         let Start::First(first) = start(&[]) else { unreachable!("nothing else uses this directory") };
         let (sender, receiver) = channel();
         std::thread::spawn(move || first.listen(move |order| sender.send(order).unwrap()));
@@ -145,6 +153,17 @@ mod tests {
             let expected = Order::Send(vec![PathBuf::from(format!(r"C:\é {at}.txt")), PathBuf::from("b")]);
             assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn an_updated_one_waits_for_the_previous_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let Start::First(first) = start(directory.path(), &[], Duration::ZERO).unwrap() else { unreachable!() };
+        std::thread::spawn(move || {
+            sleep(Duration::from_millis(300));
+            drop(first);
+        });
+        assert!(matches!(start(directory.path(), &[], Duration::from_secs(10)).unwrap(), Start::First(_)));
     }
 
     #[test]

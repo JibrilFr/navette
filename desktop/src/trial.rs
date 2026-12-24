@@ -21,6 +21,8 @@ const COLORS: &str = "NAVETTE_COLORS";
 const KIND: &str = "NAVETTE_KIND";
 /// Really shows the notifications, which are only written in a file otherwise.
 const TOASTS: &str = "NAVETTE_TOASTS";
+/// A program that plays the next version. If it is missing, GitHub cannot be reached.
+const UPDATE: &str = "NAVETTE_UPDATE";
 
 const CLIPBOARD: &str = "clipboard.txt";
 const PICTURE: &str = "clipboard.png";
@@ -54,6 +56,10 @@ pub(crate) fn is_dark() -> Option<bool> {
 
 pub(crate) fn is_phone() -> bool {
     option(KIND).is_some_and(|kind| kind == "phone")
+}
+
+pub(crate) fn update() -> Option<PathBuf> {
+    option(UPDATE).map(PathBuf::from)
 }
 
 /// The window of a trial does not take the keyboard when it appears.

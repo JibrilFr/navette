@@ -13,6 +13,7 @@ cargo test -p navette-desktop
 |---|---|
 | `ui/main.slint` | The window, and the icon near the clock |
 | `ui/home.slint`, `ui/details.slint`, `ui/start.slint`, `ui/pairing.slint` | The screens |
+| `ui/updates.slint` | The message about a new version, and its settings |
 | `ui/quick.slint` | The small window of the recent exchanges, that a shortcut opens near the mouse |
 | `ui/model.slint` | All that goes between the screens and Rust |
 | `ui/motion.slint`, `ui/sky.slint` | How things move, and the shuttle |
@@ -22,6 +23,7 @@ cargo test -p navette-desktop
 | `src/incoming.rs`, `src/received.rs`, `src/links.rs`, `src/codes.rs` | What arrives, and what a notification offers |
 | `src/outgoing.rs`, `src/preparing.rs`, `src/folder.rs` | What the person sends |
 | `src/sendings.rs`, `src/notices.rs` | How far it went, in the window and in the notifications |
+| `src/updates.rs`, `src/replace.rs` | Finds a new version, and puts it in the place of this one |
 | `src/integration.rs` | The place of Navette in Windows, and the choices of the person |
 
 ## Rules
@@ -43,6 +45,7 @@ Only one Navette runs. Starting it again gives it an order:
 | `navette --send-clipboard` | Sends the last copy |
 | `navette --history` | Shows the recent exchanges |
 | `navette --quick` | Shows them in the small window, near the mouse |
+| `navette --updated <order>` | Waits for the previous version to close. Only an update uses it |
 
 ## Several on one computer
 
@@ -59,5 +62,6 @@ NAVETTE_DIRECTORY=C:/trials/one NAVETTE_LANGUAGE=en NAVETTE_COLORS=dark navette
 | `NAVETTE_COLORS` | `dark` or `light` |
 | `NAVETTE_KIND` | `phone`, to see what is only offered with one |
 | `NAVETTE_TOASTS` | Set, it really shows the notifications |
+| `NAVETTE_UPDATE` | A program that plays the next version. Without this file, GitHub does not answer |
 
 `SLINT_SLOW_ANIMATIONS=4` makes everything four times slower, to look at how it moves.

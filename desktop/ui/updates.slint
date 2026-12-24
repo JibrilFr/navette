@@ -1,0 +1,133 @@
+// The new versions of Navette.
+import { Theme } from "theme.slint";
+import { Frame, IconButton, Label, Separator, SmallButton, Soft, SwitchRow } from "components.slint";
+import { Opening } from "motion.slint";
+import { CheckStep, Model, Problem, UpdateStep } from "model.slint";
+import { Texts } from "texts.slint";
+
+// Above the first screen, until the person closes it.
+export component UpdateBanner inherits Opening {
+    property <bool> is-moving: Model.update-step != UpdateStep.none;
+    property <string> state: Model.update-step == UpdateStep.downloading ? @tr("Downloading… {}%", Model.update-percent)
+        : Model.update-step == UpdateStep.installing ? @tr("Installing… Navette will open again by itself.")
+        : Texts.problem(Model.update-problem);
+    VerticalLayout {
+        padding-top: 16px;
+        padding-left: max(32px, (root.width - 760px) / 2);
+        padding-right: self.padding-left;
+        Rectangle {
+            border-radius: 16px;
+            background: Theme.hollow;
+            VerticalLayout {
+                padding: 10px;
+                padding-left: 16px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        min-height: 36px;
+                        Label {
+                            text: Texts.new-version(Model.update-version);
+                            font-weight: 500;
+                            accessible-live-region: polite;
+                        }
+                        if root.state != "": Soft {
+                            text: root.state;
+                            color: root.is-moving ? Theme.soft : Theme.problem;
+                        }
+                    }
+                    if !root.is-moving: VerticalLayout {
+                        alignment: center;
+                        SmallButton {
+                            text: Model.update-problem == Problem.none ? @tr("Update") : @tr("Try again");
+                            background: Theme.action;
+                            text-color: Theme.on-action;
+                            clicked => { Model.install-update(); }
+                        }
+                    }
+                    if Model.update-step == UpdateStep.downloading: VerticalLayout {
+                        alignment: center;
+                        SmallButton {
+                            text: @tr("Cancel");
+                            clicked => { Model.stop-update(); }
+                        }
+                    }
+                    if !root.is-moving: VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            label: @tr("Close");
+                            icon: @image-url("images/close.svg");
+                            width: 34px;
+                            height: 34px;
+                            clicked => { Model.close-update(); }
+                        }
+                    }
+                }
+                if root.is-moving: HorizontalLayout {
+                    padding-right: 6px;
+                    padding-bottom: 4px;
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.surface;
+                        clip: true;
+                        accessible-role: progress-indicator;
+                        accessible-label: root.state;
+                        accessible-value: Model.update-percent;
+                        accessible-value-minimum: 0;
+                        accessible-value-maximum: 100;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * Model.update-percent / 100;
+                            border-radius: 3px;
+                            background: Theme.action;
+                            animate width { duration: 250ms; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component UpdateSettings inherits Frame {
+    SwitchRow {
+        text: @tr("Look for updates");
+        detail: @tr("Navette asks GitHub whether there is a new version");
+        is-on: Model.checks-updates;
+        clicked => { Model.set-checks-updates(!Model.checks-updates); }
+    }
+    Separator { }
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 20px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                text: @tr("Version {}", Model.version);
+                font-weight: 500;
+            }
+            if Model.check-step != CheckStep.none || Model.update-version != "": Soft {
+                text: Model.check-step == CheckStep.checking ? @tr("Looking for a new version…")
+                    : Model.check-step == CheckStep.latest ? @tr("Navette is up to date")
+                    : Model.check-step == CheckStep.failed ? Texts.problem(Model.check-problem)
+                    : Texts.new-version(Model.update-version);
+                color: Model.check-step == CheckStep.failed ? Theme.problem : Theme.soft;
+                accessible-live-region: polite;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            SmallButton {
+                text: @tr("Check now");
+                is-enabled: Model.check-step != CheckStep.checking && Model.update-step == UpdateStep.none;
+                clicked => { Model.check-updates(); }
+            }
+        }
+    }
+}

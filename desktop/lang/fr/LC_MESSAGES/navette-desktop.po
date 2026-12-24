@@ -1364,9 +1364,69 @@ msgid "In your browser, at once. Otherwise a notification offers it"
 msgstr "Dans ton navigateur, tout de suite. Sinon, une notification le propose"
 
 msgctxt "Texts"
+msgid "GitHub does not answer. Check the connection, then try again."
+msgstr "GitHub ne répond pas. Vérifie la connexion, puis réessaie."
+
+msgctxt "Texts"
+msgid "The download is damaged. Try again."
+msgstr "Le téléchargement est abîmé. Réessaie."
+
+msgctxt "Texts"
+msgid "Navette cannot replace itself here. Download the new version from the page that just opened."
+msgstr "Navette ne peut pas se remplacer elle-même ici. Télécharge la nouvelle version sur la page qui vient de s’ouvrir."
+
+msgctxt "Texts"
 msgid "This is not a link. It looks like https://example.org."
 msgstr "Ce n’est pas un lien. Un lien ressemble à https://example.org."
 
-msgctxt "SettingsScreen"
+msgctxt "Texts"
+msgid "Navette {} is available"
+msgstr "Navette {} est disponible"
+
+msgctxt "UpdateBanner"
+msgid "Downloading… {}%"
+msgstr "Téléchargement… {} %"
+
+msgctxt "UpdateBanner"
+msgid "Installing… Navette will open again by itself."
+msgstr "Installation… Navette va se rouvrir toute seule."
+
+msgctxt "UpdateBanner"
+msgid "Update"
+msgstr "Mettre à jour"
+
+msgctxt "UpdateBanner"
+msgid "Try again"
+msgstr "Réessayer"
+
+msgctxt "UpdateBanner"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "UpdateBanner"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "UpdateSettings"
+msgid "Look for updates"
+msgstr "Chercher les mises à jour"
+
+msgctxt "UpdateSettings"
+msgid "Navette asks GitHub whether there is a new version"
+msgstr "Navette demande à GitHub s’il y a une nouvelle version"
+
+msgctxt "UpdateSettings"
 msgid "Version {}"
 msgstr "Version {}"
+
+msgctxt "UpdateSettings"
+msgid "Looking for a new version…"
+msgstr "Recherche d’une nouvelle version…"
+
+msgctxt "UpdateSettings"
+msgid "Navette is up to date"
+msgstr "Navette est à jour"
+
+msgctxt "UpdateSettings"
+msgid "Check now"
+msgstr "Vérifier maintenant"

@@ -7,6 +7,7 @@ use crate::outgoing::Outgoing;
 use crate::secrets::DpapiStore;
 use crate::toast::{self, Board};
 use crate::ui::{MainWindow, Model, Problem, Screen};
+use crate::updates::{Moment, Updates};
 use crate::{clipboard, first_try, passages, pause, phone, preparing, received, show};
 use jiff::{ZonedDateTime, civil::Date};
 use navette_client::app::{App, Config, Exchange, IncomingFile, Platform, ReceivedCopy, ReceivedMessage, State};
@@ -83,6 +84,7 @@ pub(crate) struct Session {
     calls: Calls,
     /// When the pause ends.
     pub(crate) pause: Mutex<Option<u64>>,
+    pub(crate) updates: Updates,
 }
 
 /// What the window shows. The dates are written differently the next day.
@@ -101,7 +103,7 @@ pub(crate) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Session {
     /// Prepares the storage. Nothing runs yet.
-    pub(crate) fn new(directory: &Path, window: &MainWindow) -> std::io::Result<Arc<Self>> {
+    pub(crate) fn new(directory: &Path, program: &Path, window: &MainWindow) -> std::io::Result<Arc<Self>> {
         Ok(Arc::new(Self {
             app: OnceLock::new(),
             directory: directory.to_owned(),
@@ -114,6 +116,7 @@ impl Session {
             arrivals: Mutex::default(),
             calls: Calls::default(),
             pause: Mutex::new(pause::last()),
+            updates: Updates::new(program),
         }))
     }
 
@@ -265,11 +268,13 @@ impl Session {
             if lock(&self.shown).as_ref().is_some_and(|shown| shown.day != day) {
                 self.refresh();
             }
+            self.look_for_updates(Moment::Passing);
         }
     }
 
     /// The person looks at the window: what it shows must be right.
     pub(crate) fn look(self: &Arc<Self>) {
+        self.look_for_updates(Moment::Opening);
         let this = Arc::clone(self);
         thread::spawn(move || {
             this.check_connection();

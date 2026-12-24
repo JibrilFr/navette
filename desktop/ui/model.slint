@@ -11,6 +11,9 @@ export enum DeliveryStep { unknown, sending, waiting, stored, arrived, replaced,
 export enum PhotoStep { none, asked, away }
 // The first try, suggested once after the first pairing.
 export enum TryStep { none, suggested, done }
+// The answer when the person looks for a new version, and what happens to the one that was found.
+export enum CheckStep { none, checking, latest, failed }
+export enum UpdateStep { none, downloading, installing }
 export enum TransferStep { preparing, moving, checking }
 export enum SizeUnit { kilobytes, megabytes, gigabytes }
 // Whether what is copied here leaves by itself, and whether what is copied elsewhere arrives.
@@ -23,7 +26,7 @@ export enum Problem {
     no-recipient, no-network, not-found, not-allowed, storage, unexpected,
     not-printed, not-saved,
     conflict, relay-refused, wrong-recovery-key, relay-full, needs-update, nothing-to-send, file-not-read,
-    invalid-link,
+    github-unreachable, damaged, not-replaced, invalid-link,
 }
 
 export struct Device {
@@ -139,6 +142,15 @@ export global Model {
     // Positions in the list of CheckIcons.
     in property <[int]> icons;
 
+    // The new version of Navette. It is empty if there is none.
+    in property <string> update-version;
+    in property <UpdateStep> update-step: none;
+    in property <int> update-percent;
+    in property <Problem> update-problem: none;
+    in property <bool> is-update-closed;
+    in-out property <CheckStep> check-step: none;
+    in property <Problem> check-problem: none;
+
     // The answer to the last thing asked.
     in property <bool> is-busy;
     in-out property <Problem> problem: none;
@@ -159,6 +171,7 @@ export global Model {
     in property <bool> has-menu;
     in property <bool> notifies-copies;
     in property <bool> opens-links;
+    in property <bool> checks-updates;
     // The keys that open the recent exchanges. It is empty when there are none.
     in property <string> shortcut;
     in property <[string]> shortcuts;
@@ -166,6 +179,10 @@ export global Model {
     in property <bool> is-shortcut-taken;
 
     callback open-cloudflare();
+    callback check-updates();
+    callback install-update();
+    callback stop-update();
+    callback close-update();
     callback copy-text(string);
     callback copy-recovery();
     callback print-recovery();
@@ -213,6 +230,7 @@ export global Model {
     callback set-has-menu(bool);
     callback set-notifies-copies(bool);
     callback set-opens-links(bool);
+    callback set-checks-updates(bool);
     callback set-shortcut(string);
     callback set-system-colors(bool);
 }

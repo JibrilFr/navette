@@ -5,9 +5,10 @@ import { Confirmed, Notice, SendingRow } from "messages.slint";
 import { Opening } from "motion.slint";
 import { Page } from "page.slint";
 import { Exchanges } from "exchanges.slint";
-import { DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, PhotoStep } from "model.slint";
+import { CheckStep, DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, PhotoStep } from "model.slint";
 import { Kinds } from "kinds.slint";
 import { Texts } from "texts.slint";
+import { UpdateSettings } from "updates.slint";
 
 export component DeviceScreen inherits Page {
     property <Device> device: Model.device;
@@ -227,6 +228,7 @@ component ShortcutChoice inherits Opening {
 export component SettingsScreen inherits Page {
     title: @tr("Settings");
     problem: Model.problem;
+    init => { Model.check-step = CheckStep.none; }
     Frame {
         SwitchRow {
             text: @tr("Start with Windows");
@@ -272,6 +274,7 @@ export component SettingsScreen inherits Page {
             clicked => { Model.set-system-colors(!Theme.uses-system-colors); }
         }
     }
+    UpdateSettings { }
     if Model.relay != "": VerticalLayout {
         spacing: 4px;
         Label {
@@ -286,7 +289,6 @@ export component SettingsScreen inherits Page {
         answer: @tr("Leave the network");
         confirmed => { Model.leave(); }
     }
-    Soft { text: @tr("Version {}", Model.version); }
 }
 
 export component ChooseScreen inherits Page {

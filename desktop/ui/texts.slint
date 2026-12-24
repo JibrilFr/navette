@@ -34,6 +34,9 @@ export global Texts {
         if (problem == Problem.needs-update) { return @tr("Another device has a newer version: update Navette."); }
         if (problem == Problem.nothing-to-send) { return @tr("There is nothing to send."); }
         if (problem == Problem.file-not-read) { return @tr("It could not be read."); }
+        if (problem == Problem.github-unreachable) { return @tr("GitHub does not answer. Check the connection, then try again."); }
+        if (problem == Problem.damaged) { return @tr("The download is damaged. Try again."); }
+        if (problem == Problem.not-replaced) { return @tr("Navette cannot replace itself here. Download the new version from the page that just opened."); }
         if (problem == Problem.invalid-link) { return @tr("This is not a link. It looks like https://example.org."); }
         if (problem == Problem.none) { return ""; }
         return @tr("Something unexpected happened.");
@@ -54,6 +57,7 @@ export global Texts {
     public pure function file-not-saved() -> string { return @tr("A file could not be saved"); }
     public pure function stays-open() -> string { return @tr("Navette stays near the clock"); }
     public pure function how-to-quit() -> string { return @tr("Click on its icon to open it again. To quit, right click on it."); }
+    public pure function new-version(version: string) -> string { return @tr("Navette {} is available", version); }
     public pure function menu-entry() -> string { return @tr("Send with Navette"); }
     public pure function recovery-note(relay: string, words: string) -> string {
         return @tr("Navette relay: {}", relay) + "\n" + @tr("Recovery words: {}", words);
