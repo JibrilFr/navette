@@ -131,7 +131,7 @@ private const val AGAIN = 30_000L
 internal fun lasting(
     transfers: List<Followed>,
     now: Long,
-) = transfers.filter { now - it.since >= LASTING }
+) = transfers.filter { now - it.since >= LASTING }.take(MOST)
 
 /** In milliseconds. */
 private const val LASTING = 3_000L

@@ -224,8 +224,12 @@
     <string name="choose_again">Choose the file again to send it</string>
     <string name="sending_goes_on">It goes on in the background</string>
     <string name="file_not_sent">%1$s did not leave for %2$s</string>
-    <string name="file_unreadable">Android could not read it.</string>
-    <string name="file_interrupted">Android stopped Navette before it left. Send it again.</string>
+    <plurals name="files_not_sent">
+        <item quantity="one">%1$d file did not leave for %2$s</item>
+        <item quantity="other">%1$d files did not leave for %2$s</item>
+    </plurals>
+    <string name="file_unreadable">Android could not read the content.</string>
+    <string name="file_interrupted">Android stopped Navette too early. Please send again.</string>
     <string name="close">Close</string>
     <string name="clipboard_not_shared">The clipboard is not shared</string>
     <string name="clipboard_not_shared_help">The clipboard is not shared. Change it on the page of a device</string>

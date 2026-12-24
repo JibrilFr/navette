@@ -110,12 +110,39 @@ object Notifications {
         NotificationManagerCompat.from(context).notify(tag, id, notification.build().also(change))
     }
 
+    /** The same, but what this app says is never too much for Android: the oldest ones with this [id] leave. */
+    internal fun showLatest(
+        context: Context,
+        id: Int,
+        notification: NotificationCompat.Builder,
+        tag: String,
+    ) {
+        show(context, id, notification, tag)
+        shown(context, id).filter { it.tag != tag }.drop(MOST - 1).forEach { hide(context, id, it.tag) }
+    }
+
+    /** Those that the person can see, from the newest. Android needs a moment for the last ones. */
+    internal fun shown(
+        context: Context,
+        id: Int,
+    ) = context
+        .getSystemService(NotificationManager::class.java)
+        .activeNotifications
+        .filter { it.id == id }
+        .sortedByDescending { it.postTime }
+
     internal fun hide(
         context: Context,
         id: Int,
         tag: String? = null,
     ) = NotificationManagerCompat.from(context).cancel(tag, id)
 }
+
+/**
+ * How many notifications of one kind are shown at most. After a few dozens of them, Android refuses all those that this
+ * app gives, even the ones that matter most.
+ */
+internal const val MOST = 8
 
 /** Whether what is sent now can reach another device, even later. */
 internal fun canSend(network: Network?): Boolean =
