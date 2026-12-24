@@ -34,7 +34,7 @@ object Links {
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .addAction(NotificationCompat.Action(0, context.getString(R.string.open), open))
-        Notifications.show(context, LINK_ID, notification, tagOf(address))
+        Notifications.showLatest(context, LINK_ID, notification, tagOf(address))
     }
 
     fun forget(

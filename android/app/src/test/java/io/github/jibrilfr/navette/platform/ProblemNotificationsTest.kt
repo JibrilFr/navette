@@ -29,5 +29,23 @@ class ProblemNotificationsTest {
         assertEquals(Sentence.Named(R.string.delivery_refused, devices), refused)
     }
 
+    @Test
+    fun `files that stayed for the same reason are told together`() {
+        val unsent =
+            listOf(
+                Unsent("a", devices, R.string.file_unreadable),
+                Unsent("b", devices, R.string.file_interrupted),
+                Unsent("c", devices, R.string.file_unreadable),
+                Unsent("a", listOf("Phone"), R.string.file_unreadable),
+            )
+        val told =
+            listOf(
+                UnsentTogether(listOf("a", "c"), devices, R.string.file_unreadable),
+                UnsentTogether(listOf("b"), devices, R.string.file_interrupted),
+                UnsentTogether(listOf("a"), listOf("Phone"), R.string.file_unreadable),
+            )
+        assertEquals(told, together(unsent))
+    }
+
     private fun lost(delivery: Delivery) = Exchange("a", 0uL, true, "PC", ExchangeKind.Image, delivery)
 }

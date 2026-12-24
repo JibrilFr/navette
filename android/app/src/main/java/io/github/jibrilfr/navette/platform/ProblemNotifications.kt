@@ -1,8 +1,8 @@
 package io.github.jibrilfr.navette.platform
 
-import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Resources
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.Delivery
@@ -43,7 +43,8 @@ object ProblemNotifications {
                 notification.setContentText(what)
             }
         }
-        Notifications.show(context, NOT_DELIVERED_ID, notification, tag = exchange?.id)
+        // The recent exchanges have all of them.
+        Notifications.showLatest(context, NOT_DELIVERED_ID, notification, tag = exchange?.id.orEmpty())
     }
 
     fun forgetNotDelivered(
@@ -53,20 +54,21 @@ object ProblemNotifications {
 
     /** All of them. */
     fun forgetNotDelivered(context: Context) =
-        context
-            .getSystemService(NotificationManager::class.java)
-            .activeNotifications
-            .filter { it.id == NOT_DELIVERED_ID }
-            .forEach { Notifications.hide(context, it.id, it.tag) }
+        Notifications.shown(context, NOT_DELIVERED_ID).forEach { Notifications.hide(context, it.id, it.tag) }
 
     /** These files did not even leave. */
     fun notSent(
         context: Context,
         unsent: List<Unsent>,
-    ) = unsent.forEach { file ->
-        val title = context.getString(R.string.file_not_sent, file.name, context.resources.names(file.devices))
+    ) = together(unsent).forEach { (names, devices, reason) ->
+        val resources = context.resources
+        val to = resources.names(devices)
+        val title =
+            names.singleOrNull()?.let { resources.getString(R.string.file_not_sent, it, to) }
+                ?: resources.getQuantityString(R.plurals.files_not_sent, names.size, names.size, to)
         val notification = problem(context, title)
-        setLongText(notification, context.getString(file.reason))
+        val others = names.takeIf { it.size > 1 }?.joinToString(prefix = "\n").orEmpty()
+        setLongText(notification, context.getString(reason) + others)
         // Several files can have the same name.
         Notifications.show(context, NOT_SENT_ID, notification, tag = UUID.randomUUID().toString())
     }
@@ -76,7 +78,8 @@ object ProblemNotifications {
         file: IncomingFile,
     ) {
         val notification = problem(context, context.getString(R.string.file_not_saved)).setContentText(file.name)
-        Notifications.show(context, NOT_SAVED_ID, notification, tag = file.id)
+        // The core still has all of them, and gives them again at the next start.
+        Notifications.showLatest(context, NOT_SAVED_ID, notification, tag = file.id)
     }
 
     fun copyFailed(context: Context) =
@@ -96,6 +99,18 @@ object ProblemNotifications {
         .setContentIntent(Notifications.open(context))
         .setAutoCancel(true)
 }
+
+/** Files that stayed for the same reason: the person must know all of them, and Android does not show many. */
+internal data class UnsentTogether(
+    val names: List<String>,
+    val devices: List<String>,
+    @StringRes val reason: Int,
+)
+
+internal fun together(unsent: List<Unsent>): List<UnsentTogether> =
+    unsent
+        .groupBy({ it.devices to it.reason }, Unsent::name)
+        .map { (same, names) -> UnsentTogether(names, same.first, same.second) }
 
 /**
  * What did not arrive, and for whom. Only an answer to a notification has no exchange. If some devices may still get

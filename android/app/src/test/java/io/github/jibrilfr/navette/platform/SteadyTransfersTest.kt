@@ -99,6 +99,12 @@ class SteadyTransfersTest {
     }
 
     @Test
+    fun `many transfers do not take all the notifications`() {
+        val many = (1..40).map { Followed(it, 0, moving(1)) }
+        assertEquals(many.take(MOST), lasting(many, 60_000))
+    }
+
+    @Test
     fun `what was sent ended when its exchange did`() {
         val sent = moving(100)
         assertFalse(hasEnded(sent, 0, listOf(exchange(true, Delivery.Sending(listOf("PC"))))))
