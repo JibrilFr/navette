@@ -1,9 +1,11 @@
 // Installing the relay, and updating it, with a key of Cloudflare.
 import { Theme } from "theme.slint";
 import { Field, IconButton, Label, MainButton, SmallButton, Soft } from "components.slint";
+import { Accounts } from "accounts.slint";
 import { Notice } from "messages.slint";
 import { Opening } from "motion.slint";
 import { Page } from "page.slint";
+import { Tabs } from "tabs.slint";
 import { Model, Problem, RelayStep, Screen } from "model.slint";
 
 // Creates a key, then receives it. Navette never writes it anywhere.
@@ -21,6 +23,7 @@ component KeySteps inherits VerticalLayout {
         MainButton {
             text: @tr("Create the key on Cloudflare");
             is-main: false;
+            opens-page: true;
             clicked => { Model.open-key-page(); }
         }
     }
@@ -38,10 +41,11 @@ component KeyScreen inherits Page {
     in-out property <string> key;
     out property <bool> is-working: Model.relay-step == RelayStep.working;
     problem: Model.relay-problem;
-    changed problem => {
+    property <Problem> key-problem: Model.relay-problem;
+    changed key-problem => {
         // This key will not work better the next time.
-        if (root.problem == Problem.invalid-key || root.problem == Problem.key-rights || root.problem == Problem.several-accounts
-            || root.problem == Problem.other-account) { root.key = ""; }
+        if (root.key-problem == Problem.invalid-key || root.key-problem == Problem.key-rights
+            || root.key-problem == Problem.several-accounts || root.key-problem == Problem.other-account) { root.key = ""; }
     }
 }
 
@@ -63,55 +67,112 @@ export component DeleteKeyCard inherits Opening {
             alignment: center;
             SmallButton {
                 text: @tr("Open my keys");
+                opens-page: true;
                 clicked => { Model.open-keys(); }
             }
         }
     }
 }
 
-export component RelayKeyScreen inherits KeyScreen {
-    property <string> name: Model.own-name;
+// The person installs the relay on Cloudflare, from a copy on GitHub, then gives its address.
+component GitHubSteps inherits VerticalLayout {
+    in-out property <string> code;
+    in-out property <string> relay;
+    callback accepted();
+    spacing: 16px;
+    HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: @tr("1. Copy this setup code");
+            text <=> root.code;
+            horizontal-stretch: 1;
+            accepted => { root.accepted(); }
+        }
+        VerticalLayout {
+            alignment: end;
+            MainButton {
+                text: @tr("Copy");
+                icon: @image-url("images/copy.svg");
+                is-main: false;
+                height: 46px;
+                clicked => { Model.copy-text(root.code); }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 10px;
+        Label { text: @tr("2. Deploy the relay, and paste the code when Cloudflare asks for SETUP_CODE"); }
+        HorizontalLayout {
+            alignment: start;
+            MainButton {
+                text: @tr("Open Cloudflare");
+                is-main: false;
+                opens-page: true;
+                clicked => { Model.open-cloudflare(); }
+            }
+        }
+    }
+    Field {
+        label: @tr("3. Enter the address of the relay, which ends in workers.dev");
+        text <=> root.relay;
+        accepted => { root.accepted(); }
+    }
+    Soft { text: @tr("On Cloudflare, open navette-relay, then the Domains tab. If the workers.dev address is off, turn it on. You can keep the copy on GitHub private."); }
+}
+
+export component RelayScreen inherits KeyScreen {
+    // What is typed stays here when the person looks at the other tab.
+    property <bool> is-with-github;
+    property <string> code: Model.setup-code;
+    property <string> relay;
     // Only the network is missing: no key is needed.
     property <bool> is-installed: Model.installed-relay != "";
     changed is-installed => { root.key = ""; }
+    property <bool> is-locked: root.is-working || Model.is-busy;
     depth: 2;
     title: @tr("Your relay");
-    action: root.is-working ? (root.is-installed ? @tr("Connecting…") : @tr("Installing the relay…"))
+    problem: root.is-with-github ? Model.problem : Model.relay-problem;
+    action: root.is-with-github ? (Model.is-busy ? @tr("Connecting…") : @tr("Connect"))
+        : root.is-working ? (root.is-installed ? @tr("Connecting…") : @tr("Installing the relay…"))
         : root.is-installed ? @tr("Connect") : @tr("Install my relay");
-    can-act: !root.is-working && root.name != "" && (root.is-installed || root.key != "");
-    act => { Model.install-relay(root.key, root.name); }
-    if !root.is-installed: Soft {
-        text: @tr("Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data. Navette installs it for you.");
+    can-act: !root.is-locked && (root.is-with-github ? root.relay != "" && root.code != "" : root.is-installed || root.key != "");
+    act => { if (root.is-with-github) { Model.create(root.relay, root.code); } else { Model.install-relay(root.key); } }
+    Tabs {
+        first: @tr("Cloudflare only");
+        second: @tr("Cloudflare + GitHub");
+        is-enabled: !root.is-locked;
+        is-second <=> root.is-with-github;
     }
-    if !root.is-installed && !root.is-working: KeySteps {
+    if root.is-with-github || !root.is-installed: Soft {
+        text: (root.is-with-github ? @tr("Navette does not touch your account: Cloudflare installs the relay from a copy on your GitHub.")
+            : @tr("The simplest: Navette installs your relay with a key that you create."))
+            + " " + @tr("Your relay belongs to you, and only sees encrypted data.");
+    }
+    if root.is-with-github || (!root.is-installed && !root.is-working): Accounts { has-github: root.is-with-github; }
+    if root.is-with-github: GitHubSteps {
+        code <=> root.code;
+        relay <=> root.relay;
+        accepted => { root.submit(); }
+    }
+    if !root.is-with-github && !root.is-installed && !root.is-working: KeySteps {
         key <=> root.key;
         accepted => { root.submit(); }
     }
-    if !root.is-installed && root.is-working: Notice {
+    if !root.is-with-github && !root.is-installed && root.is-working: Notice {
         text: @tr("This can take a few minutes. Keep Navette open.");
         is-problem: false;
     }
-    if root.is-installed: Soft {
+    if !root.is-with-github && root.is-installed: Soft {
         text: root.is-working ? @tr("Your relay is installed. Navette connects to it.")
             : @tr("Your relay is installed: {}. This device only has to connect to it.", Model.installed-relay);
     }
-    if !root.is-working: Field {
-        label: @tr("Name of this device");
-        text <=> root.name;
-        accepted => { root.submit(); }
-    }
-    if !root.is-working: HorizontalLayout {
+    if !root.is-with-github && root.is-installed && !root.is-working: HorizontalLayout {
         alignment: start;
         SmallButton {
-            text: root.is-installed ? @tr("Install another relay") : @tr("I prefer to use GitHub");
+            text: @tr("Install another relay");
             clicked => {
-                if (root.is-installed) {
-                    Model.relay-problem = Problem.none;
-                    Model.forget-installed();
-                } else {
-                    Model.problem = Problem.none;
-                    Model.screen = Screen.create;
-                }
+                Model.relay-problem = Problem.none;
+                Model.forget-installed();
             }
         }
     }

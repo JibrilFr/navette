@@ -1,5 +1,6 @@
 // The pieces that every screen uses.
 import { Theme } from "theme.slint";
+import { Texts } from "texts.slint";
 
 export component Label inherits Text {
     color: Theme.ink;
@@ -115,8 +116,10 @@ export component MainButton inherits Clickable {
     in property <bool> is-main: true;
     // It is in a card that already has the color of secondary buttons.
     in property <bool> is-on-hollow: false;
+    // It opens a page in the browser.
+    in property <bool> opens-page: false;
 
-    label: text;
+    label: root.opens-page ? Texts.opens-browser(root.text) : root.text;
     height: 48px;
     min-width: 120px;
     border-radius: 16px;
@@ -147,6 +150,16 @@ export component MainButton inherits Clickable {
             color: root.is-main && root.is-enabled ? Theme.on-action : Theme.ink;
             opacity: root.is-enabled ? 1 : 0.5;
         }
+        if root.opens-page: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("images/open-page.svg");
+                width: 16px;
+                height: 16px;
+                colorize: root.is-main && root.is-enabled ? Theme.on-action : Theme.soft;
+                opacity: root.is-enabled ? 1 : 0.5;
+            }
+        }
     }
 }
 
@@ -155,7 +168,9 @@ export component SmallButton inherits Clickable {
     in property <string> text;
     in property <image> icon;
     in property <brush> text-color: Theme.ink;
-    label: text;
+    // It opens a page in the browser.
+    in property <bool> opens-page: false;
+    label: root.opens-page ? Texts.opens-browser(root.text) : root.text;
     height: 36px;
     border-radius: 12px;
     HorizontalLayout {
@@ -178,6 +193,16 @@ export component SmallButton inherits Clickable {
             font-weight: 500;
             wrap: no-wrap;
             vertical-alignment: center;
+        }
+        if root.opens-page: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("images/open-page.svg");
+                width: 14px;
+                height: 14px;
+                colorize: Theme.soft;
+                opacity: root.is-enabled ? 1 : 0.5;
+            }
         }
     }
 }
@@ -396,7 +421,13 @@ export component Field inherits VerticalLayout {
     in-out property <string> text <=> input.text;
     callback accepted();
     spacing: 6px;
-    init => { if (root.is-first) { input.focus(); } }
+    init => {
+        if (root.is-first) {
+            input.focus();
+            // What is proposed is replaced by what is typed.
+            input.select-all();
+        }
+    }
 
     Soft { text: root.label; }
     Rectangle {

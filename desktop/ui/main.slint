@@ -2,13 +2,13 @@
 import { Theme } from "theme.slint";
 import { Notice } from "messages.slint";
 import { Page } from "page.slint";
-import { Exchange, LinkStep, Model, PairingStep, Problem, Screen } from "model.slint";
+import { Exchange, LinkStep, Model, PairingStep, Problem, RelayStep, Screen } from "model.slint";
 import { Sky } from "sky.slint";
 import { HomeScreen } from "home.slint";
-import { CreateLocalScreen, CreateScreen, WayScreen, RecoverScreen, WelcomeScreen, WordsScreen } from "start.slint";
+import { CreateLocalScreen, NameScreen, WayScreen, RecoverScreen, WelcomeScreen, WordsScreen } from "start.slint";
 import { InviteScreen, JoinScreen } from "pairing.slint";
 import { ChooseScreen, DeviceScreen, HistoryScreen, SettingsScreen } from "details.slint";
-import { RelayKeyScreen, RelayUpdateScreen } from "relay.slint";
+import { RelayScreen, RelayUpdateScreen } from "relay.slint";
 import { UpdateBanner } from "updates.slint";
 import { QuickWindow } from "quick.slint";
 import { Texts } from "texts.slint";
@@ -28,6 +28,8 @@ export component MainWindow inherits Window {
     default-font-size: 15px;
 
     in property <bool> is-dropping;
+    // Alone, this device has nobody to send files to.
+    property <bool> can-drop: root.is-dropping && Model.devices.length > 1;
     // The title bar of Windows continues the sky.
     out property <color> bar: Theme.sky-high;
     callback bar-changed();
@@ -43,21 +45,28 @@ export component MainWindow inherits Window {
         : @tr("Your devices are away");
 
     property <bool> is-pairing: Model.screen == Screen.invite || Model.screen == Screen.join;
-    changed is-pairing => { if (!root.is-pairing) { Model.stop-pairing(); } }
+    changed is-pairing => {
+        if (!root.is-pairing) {
+            Model.can-pair-later = false;
+            Model.stop-pairing();
+        }
+    }
 
     // The key that is copied for these screens stays on this computer.
-    property <bool> is-with-key: Model.screen == Screen.relay-key || Model.screen == Screen.relay-update;
+    property <bool> is-with-key: Model.screen == Screen.relay || Model.screen == Screen.relay-update;
     changed is-with-key => {
         Model.relay-problem = Problem.none;
+        Model.problem = Problem.none;
         if (!root.is-with-key) { Model.leave-key(); }
     }
 
-    property <bool> is-welcoming: Model.is-ready && !Model.has-network && Model.screen != Screen.way && Model.screen != Screen.relay-key
-        && Model.screen != Screen.create && Model.screen != Screen.create-local && Model.screen != Screen.join
-        && Model.screen != Screen.recover && Model.screen != Screen.words;
-    // The screens to create a network lead there once it exists.
-    property <bool> is-home: Model.has-network && (Model.screen == Screen.home || Model.screen == Screen.way || Model.screen == Screen.relay-key
-        || Model.screen == Screen.create || Model.screen == Screen.create-local);
+    // The screens that create a network stay until it says what comes next: the first screen is not shown in between.
+    property <bool> is-starting: Model.screen == Screen.way || Model.screen == Screen.relay || Model.screen == Screen.create-local;
+    property <bool> shows-start: Model.is-ready && root.is-starting
+        && (!Model.has-network || Model.is-busy || Model.relay-step == RelayStep.working);
+    property <bool> is-home: Model.has-network && (Model.screen == Screen.home || (root.is-starting && !root.shows-start));
+    property <bool> is-welcoming: Model.is-ready && !Model.has-network && !root.is-starting && Model.screen != Screen.join
+        && Model.screen != Screen.recover && Model.screen != Screen.words && Model.screen != Screen.name;
     property <bool> shows-update: Model.update-version != "" && !Model.is-update-closed
         && (root.is-welcoming || root.is-home || Model.screen == Screen.settings);
 
@@ -75,7 +84,7 @@ export component MainWindow inherits Window {
                 : Model.connected-count > 0 ? 1
                 : Model.link == LinkStep.connecting || Model.link == LinkStep.waiting || Model.devices.length < 2 ? 0 : 0.35;
             is-connecting: Model.has-network && Model.link == LinkStep.connecting && Model.connected-count == 0;
-            is-waiting-for-drop: root.is-dropping && Model.has-network;
+            is-waiting-for-drop: root.can-drop;
             headline: root.headline;
         }
         VerticalLayout {
@@ -89,12 +98,14 @@ export component MainWindow inherits Window {
                     Notice { text: Texts.problem(Problem.storage); }
                 }
                 if Model.is-ready && Model.screen == Screen.words: WordsScreen { }
+                if Model.is-ready && Model.screen == Screen.name: NameScreen { }
                 if Model.is-ready && Model.screen == Screen.recover: RecoverScreen { back => { root.go-home(); } }
-                if Model.is-ready && Model.screen == Screen.join: JoinScreen { back => { Model.close-pairing(); } }
-                if Model.is-ready && !Model.has-network && Model.screen == Screen.way: WayScreen { back => { root.go-home(); } }
-                if Model.is-ready && !Model.has-network && Model.screen == Screen.create-local: CreateLocalScreen { back => { Model.screen = Screen.way; } }
-                if Model.is-ready && !Model.has-network && Model.screen == Screen.create: CreateScreen { back => { Model.problem = Problem.none; Model.screen = Screen.relay-key; } }
-                if Model.is-ready && !Model.has-network && Model.screen == Screen.relay-key: RelayKeyScreen { back => { Model.screen = Screen.way; } }
+                if Model.is-ready && Model.screen == Screen.join: JoinScreen {
+                    back => { if (Model.pairing == PairingStep.done) { Model.joined(); } else { Model.close-pairing(); } }
+                }
+                if root.shows-start && Model.screen == Screen.way: WayScreen { back => { root.go-home(); } }
+                if root.shows-start && Model.screen == Screen.create-local: CreateLocalScreen { back => { Model.screen = Screen.way; } }
+                if root.shows-start && Model.screen == Screen.relay: RelayScreen { back => { Model.screen = Screen.way; } }
                 if Model.has-network && Model.screen == Screen.relay-update: RelayUpdateScreen { back => { root.go-home(); } }
                 if root.is-welcoming: WelcomeScreen { }
                 if root.is-home: HomeScreen { }
@@ -108,8 +119,8 @@ export component MainWindow inherits Window {
     }
 
     // While files are dragged over the window.
-    property <float> veil: root.is-dropping && Model.has-network ? 1 : 0;
-    animate veil { duration: root.is-dropping ? 140ms : 100ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <float> veil: root.can-drop ? 1 : 0;
+    animate veil { duration: root.can-drop ? 140ms : 100ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     if root.veil > 0: Rectangle {
         x: 300px;
         width: root.width - self.x;

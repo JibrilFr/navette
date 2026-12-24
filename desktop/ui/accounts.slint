@@ -1,0 +1,87 @@
+// The accounts that a relay needs, for whoever does not have them yet.
+import { Theme } from "theme.slint";
+import { Clickable, Icon, Label, Silent, Soft } from "components.slint";
+import { Model } from "model.slint";
+import { Texts } from "texts.slint";
+
+// The logo is shown as its owner made it.
+component SignUpButton inherits Clickable {
+    in property <string> account;
+    in property <image> logo;
+    in property <length> logo-width;
+    in property <length> logo-height;
+    // There is little room.
+    in property <bool> is-small;
+    property <float> size: root.is-small ? 0.8 : 1;
+    // What the logo does not already say.
+    in property <string> text;
+    label: Texts.opens-browser(@tr("Create a {} account", root.account));
+    height: 48px;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.surface;
+    HorizontalLayout {
+        alignment: center;
+        spacing: root.is-small ? 7px : 10px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.logo;
+                width: root.logo-width * root.size;
+                height: root.logo-height * root.size;
+                accessible-role: none;
+            }
+        }
+        if root.text != "": Silent {
+            text: root.text;
+            font-size: root.is-small ? 14px : 16px;
+            font-weight: 600;
+            wrap: no-wrap;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("images/open-page.svg");
+                width: 16px;
+                height: 16px;
+                colorize: Theme.soft;
+            }
+        }
+    }
+}
+
+export component Accounts inherits VerticalLayout {
+    in property <bool> has-github;
+    spacing: 8px;
+    Label { text: @tr("No account yet?"); }
+    // Not a layout: the two buttons have the same size, whatever they show, and the first one keeps it when it is alone.
+    row := Rectangle {
+        property <length> half: (self.width - 12px) / 2;
+        property <bool> is-small: self.half < 190px;
+        height: 48px;
+        SignUpButton {
+            x: 0;
+            width: row.half;
+            account: "Cloudflare";
+            is-small: row.is-small;
+            text: "Cloudflare";
+            logo: @image-url("images/cloudflare.svg");
+            logo-width: 44px;
+            logo-height: 20px;
+            clicked => { Model.open-cloudflare-sign-up(); }
+        }
+        if root.has-github: SignUpButton {
+            x: row.width - self.width;
+            width: row.half;
+            account: "GitHub";
+            is-small: row.is-small;
+            logo: Theme.is-dark ? @image-url("images/github-white.svg") : @image-url("images/github-black.svg");
+            logo-width: 105px;
+            logo-height: 24px;
+            clicked => { Model.open-github-sign-up(); }
+        }
+    }
+    if root.has-github: Soft { text: @tr("Cloudflare will ask you to link your GitHub account."); }
+}

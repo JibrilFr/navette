@@ -44,7 +44,7 @@ export component WayScreen inherits Page {
             text: @tr("Over the Internet and locally");
             detail: @tr("Directly on the same network, otherwise through your relay. It is free, and set up once.");
             icon: @image-url("images/shuttle.svg");
-            clicked => { Model.screen = Screen.relay-key; }
+            clicked => { Model.screen = Screen.relay; }
         }
         Separator { }
         LinkRow {
@@ -60,55 +60,28 @@ export component CreateLocalScreen inherits Page {
     depth: 2;
     title: @tr("Locally only");
     action: @tr("Start");
+    can-act: !Model.is-busy;
+    problem: Model.problem;
+    act => { Model.create-local(); }
+    Soft { text: @tr("Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back."); }
+    Soft { text: @tr("Windows may ask whether Navette can use your network: allow it on private networks."); }
+}
+
+// The name comes last: it has nothing to do with the relay or with the code.
+export component NameScreen inherits Page {
+    depth: 5;
+    title: @tr("What is this device called?");
+    has-back: false;
+    has-first-field: true;
+    action: @tr("Continue");
     can-act: name.text != "" && !Model.is-busy;
     problem: Model.problem;
-    has-first-field: true;
-    act => { Model.create-local(name.text); }
-    Soft { text: @tr("Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back."); }
+    act => { Model.name-device(name.text); }
+    Soft { text: @tr("This is the name that your other devices will see."); }
     name := Field {
         label: @tr("Name of this device");
         text: Model.own-name;
         is-first: true;
-        accepted => { root.submit(); }
-    }
-    Soft { text: @tr("Windows may ask whether Navette can use your network: allow it on private networks."); }
-}
-
-export component CreateScreen inherits Page {
-    depth: 3;
-    title: @tr("Your relay");
-    action: Model.is-busy ? @tr("Connecting…") : @tr("Connect");
-    can-act: relay.text != "" && name.text != "" && code.text != "" && !Model.is-busy;
-    problem: Model.problem;
-    act => { Model.create(relay.text, code.text, name.text); }
-    Soft {
-        text: @tr("Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data.");
-    }
-    code := Field {
-        label: @tr("1. Copy this setup code");
-        text: Model.setup-code;
-        accepted => { root.submit(); }
-    }
-    MainButton {
-        text: @tr("Copy");
-        icon: @image-url("images/copy.svg");
-        is-main: false;
-        clicked => { Model.copy-text(code.text); }
-    }
-    Label { text: @tr("2. Deploy the relay, and paste the code when Cloudflare asks for SETUP_CODE"); }
-    MainButton {
-        text: @tr("Open Cloudflare");
-        is-main: false;
-        clicked => { Model.open-cloudflare(); }
-    }
-    relay := Field {
-        label: @tr("3. Enter the address of the relay, which ends in workers.dev");
-        accepted => { root.submit(); }
-    }
-    Soft { text: @tr("On Cloudflare, open navette-relay, then the Domains tab. If the workers.dev address is off, turn it on. You can keep the copy on GitHub private."); }
-    name := Field {
-        label: @tr("Name of this device");
-        text: Model.own-name;
         accepted => { root.submit(); }
     }
 }
@@ -206,13 +179,12 @@ export component RecoverScreen inherits Page {
     // Kept if the relay refuses them.
     property <string> relay: Model.relay;
     property <string> words;
-    property <string> name: Model.own-name;
     title: @tr("Get your network back");
     action: Model.is-busy ? @tr("Connecting…") : Model.is-choosing-devices ? @tr("Get it back") : @tr("Next");
-    can-act: !Model.is-busy && (Model.is-choosing-devices ? name != "" : relay != "" && words != "");
+    can-act: !Model.is-busy && (Model.is-choosing-devices || (relay != "" && words != ""));
     problem: Model.problem;
     has-first-field: true;
-    act => { if (Model.is-choosing-devices) { Model.finish-recovery(name); } else { Model.start-recovery(relay, words); } }
+    act => { if (Model.is-choosing-devices) { Model.finish-recovery(); } else { Model.start-recovery(relay, words); } }
     if !Model.is-choosing-devices: VerticalLayout {
         spacing: 16px;
         Soft { text: @tr("Enter the address of your relay and your 12 words."); }
@@ -238,11 +210,6 @@ export component RecoverScreen inherits Page {
                 is-checked: device.is-kept;
                 clicked => { Model.keep(index, !device.is-kept); }
             }
-        }
-        Field {
-            label: @tr("Name of this device");
-            text <=> root.name;
-            accepted => { root.submit(); }
         }
     }
 }

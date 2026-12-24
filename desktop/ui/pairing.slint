@@ -7,6 +7,9 @@ import { Linked } from "linked.slint";
 
 // What is the same on both devices.
 component Steps inherits VerticalLayout {
+    // Another step comes after.
+    in property <bool> goes-on: false;
+    callback finished();
     spacing: 16px;
     if Model.pairing == PairingStep.opening: Soft { text: @tr("Connecting…"); }
     if Model.pairing == PairingStep.comparing: VerticalLayout {
@@ -32,8 +35,8 @@ component Steps inherits VerticalLayout {
             horizontal-alignment: center;
         }
         MainButton {
-            text: @tr("Finish");
-            clicked => { Model.close-pairing(); }
+            text: root.goes-on ? @tr("Continue") : @tr("Finish");
+            clicked => { root.finished(); }
         }
     }
 }
@@ -45,6 +48,9 @@ export component InviteScreen inherits Page {
     action: Model.pairing == PairingStep.failed ? @tr("Try again") : "";
     problem: Model.pairing == PairingStep.failed ? Model.pairing-problem : Problem.none;
     act => { Model.invite(root.is-by-code); }
+    other: Model.can-pair-later && (Model.pairing == PairingStep.showing || Model.pairing == PairingStep.showing-code
+        || Model.pairing == PairingStep.failed) ? @tr("Later") : "";
+    other-clicked => { Model.close-pairing(); }
     if Model.pairing == PairingStep.showing: VerticalLayout {
         spacing: 16px;
         Soft {
@@ -95,21 +101,20 @@ export component InviteScreen inherits Page {
             clicked => { root.is-by-code = false; Model.invite(false); }
         }
     }
-    Steps { }
+    Steps { finished => { Model.close-pairing(); } }
 }
 
 export component JoinScreen inherits Page {
     // Kept if the code is wrong.
     property <string> code;
     property <string> relay: Model.relay;
-    property <string> name: Model.own-name;
     property <bool> is-typing: Model.pairing == PairingStep.none || Model.pairing == PairingStep.failed;
     title: @tr("Join my devices");
     action: is-typing ? @tr("Join") : "";
-    can-act: code != "" && name != "";
+    can-act: code != "";
     problem: Model.pairing == PairingStep.failed ? Model.pairing-problem : is-typing ? Model.problem : Problem.none;
     has-first-field: true;
-    act => { Model.join(code, relay, name); }
+    act => { Model.join(code, relay); }
     if root.is-typing: VerticalLayout {
         spacing: 16px;
         Soft {
@@ -126,11 +131,9 @@ export component JoinScreen inherits Page {
             text <=> root.relay;
             accepted => { root.submit(); }
         }
-        Field {
-            label: @tr("Name of this device");
-            text <=> root.name;
-            accepted => { root.submit(); }
-        }
     }
-    Steps { }
+    Steps {
+        goes-on: true;
+        finished => { Model.joined(); }
+    }
 }

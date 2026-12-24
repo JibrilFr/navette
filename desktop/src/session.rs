@@ -2,6 +2,7 @@
 
 use crate::arrivals::Arrivals;
 use crate::calls::Calls;
+use crate::first_steps::Path as FirstSteps;
 use crate::instance::Order;
 use crate::outgoing::Outgoing;
 use crate::relay::RelayWork;
@@ -89,6 +90,8 @@ pub(crate) struct Session {
     pub(crate) pause: Mutex<Option<u64>>,
     pub(crate) relay: RelayWork,
     pub(crate) updates: Updates,
+    /// How this device entered its network, if it just did.
+    pub(crate) path: Mutex<Option<FirstSteps>>,
 }
 
 /// What the window shows. The dates are written differently the next day.
@@ -122,6 +125,7 @@ impl Session {
             pause: Mutex::new(pause::last()),
             relay: RelayWork::default(),
             updates: Updates::new(program),
+            path: Mutex::default(),
         }))
     }
 

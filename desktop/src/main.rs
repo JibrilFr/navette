@@ -9,6 +9,7 @@ mod calls;
 mod clipboard;
 mod codes;
 mod downloads;
+mod first_steps;
 mod first_try;
 mod folder;
 mod incoming;
@@ -118,7 +119,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     integration::install(&directory, &program, &window.global::<Texts>().invoke_menu_entry());
     let model = window.global::<Model>();
     model.set_version(env!("CARGO_PKG_VERSION").into());
-    model.set_own_name(std::env::var("COMPUTERNAME").unwrap_or_default().into());
+    model.set_own_name(first_steps::default_name().into());
     model.set_setup_code(session.setup_code().into());
     show::settings(&window);
     actions::connect(&window, &session, &program);

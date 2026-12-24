@@ -1,5 +1,6 @@
 //! Connects the buttons of the window, and the menu of the icon near the clock, to what they do.
 
+use crate::first_steps::{Path as FirstSteps, default_name};
 use crate::instance::Order;
 use crate::session::Session;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
@@ -16,6 +17,9 @@ use std::thread;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+/// Where an account is created.
+const CLOUDFLARE_SIGN_UP: &str = "https://dash.cloudflare.com/sign-up";
+const GITHUB_SIGN_UP: &str = "https://github.com/signup";
 const DEPLOY_URL: &str =
     "https://deploy.workers.cloudflare.com/?url=https://github.com/JibrilFr/navette/tree/main/server";
 
@@ -49,13 +53,14 @@ macro_rules! on {
 pub(crate) use on;
 
 fn connect_start(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>) {
+    model.on_open_cloudflare_sign_up(|| links::open_page(CLOUDFLARE_SIGN_UP));
+    model.on_open_github_sign_up(|| links::open_page(GITHUB_SIGN_UP));
     model.on_open_cloudflare(|| links::open_page(DEPLOY_URL));
     on!(model, session, on_copy_text, |session, text| session.copy_secret(text.into()));
-    on!(model, session, on_create, |session, relay, code, name| {
-        session.create(relay.into(), code.into(), name.into());
-    });
-    on!(model, session, on_create_local, |session, name| session.create_local(name.into()));
+    on!(model, session, on_create, |session, relay, code| session.create(relay.into(), code.into()));
+    on!(model, session, on_create_local, |session| session.create_local());
     on!(model, session, on_words_kept, |session| session.words_kept());
+    on!(model, session, on_name_device, |session, name| session.name_device(name.into()));
     connect_words(window, model, session);
     on!(model, session, on_start_recovery, |session, relay, words| {
         session.run(move |session| {
@@ -79,22 +84,11 @@ fn connect_start(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>)
         }
     });
     let (weak, session) = (window.as_weak(), Arc::clone(session));
-    model.on_finish_recovery(move |name| {
+    model.on_finish_recovery(move || {
         let Some(window) = weak.upgrade() else { return };
         let devices = window.global::<Model>().get_recovered();
         let kept: Vec<String> = devices.iter().filter(|device| device.is_kept).map(|device| device.id.into()).collect();
-        session.run(move |session| {
-            let result = session.app()?.finish_recovery(&kept, &name, integration::device_kind());
-            let is_done = result.is_ok();
-            session.on_window(move |window| {
-                // If it failed, the words are needed again.
-                window.global::<Model>().set_is_choosing_devices(false);
-                if is_done {
-                    show::home(window);
-                }
-            });
-            Ok(result?)
-        });
+        session.run(move |session| session.finish_recovery(&kept, integration::device_kind()));
     });
 }
 
@@ -146,8 +140,8 @@ fn recovery_pdf(window: &MainWindow) -> Zeroizing<Vec<u8>> {
 
 fn connect_pairing(model: &Model<'_>, session: &Arc<Session>) {
     on!(model, session, on_invite, |session, by_code| session.invite(by_code));
-    on!(model, session, on_join, |session, code, relay, name| {
-        ask(&session, move |app| app.join(&code, &relay, &name, integration::device_kind()));
+    on!(model, session, on_join, |session, code, relay| {
+        ask(&session, move |app| app.join(&code, &relay, &default_name(), integration::device_kind()));
     });
     on!(model, session, on_answer_icons, |session, are_same| {
         ask(&session, move |app| {
@@ -155,6 +149,7 @@ fn connect_pairing(model: &Model<'_>, session: &Arc<Session>) {
             Ok(())
         });
     });
+    on!(model, session, on_joined, |session| session.enter(FirstSteps::Joined));
     on!(model, session, on_close_pairing, |session| {
         session.on_window(show::home);
         ask(&session, |app| {

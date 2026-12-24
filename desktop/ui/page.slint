@@ -14,12 +14,15 @@ export component Page inherits Entering {
     in property <string> action;
     in property <bool> can-act: true;
     in property <Problem> problem: none;
+    // Another button, for what can wait.
+    in property <string> other;
     // A field takes the keyboard when the screen opens.
     in property <bool> has-first-field: false;
     // On a very large window, lines would be too long.
     property <length> side: max(32px, (root.width - 760px) / 2);
     callback back();
     callback act();
+    callback other-clicked();
 
     public function submit() {
         if (root.action != "" && root.can-act) { root.act(); }
@@ -70,22 +73,32 @@ export component Page inherits Entering {
                     padding-left: root.side;
                     padding-right: root.side;
                     padding-top: 6px;
-                    padding-bottom: root.action == "" ? 32px : 16px;
+                    padding-bottom: root.action == "" && root.other == "" ? 32px : 16px;
                     spacing: 16px;
                     @children
                 }
             }
-            if root.action != "" || root.problem != Problem.none: VerticalLayout {
+            if root.action != "" || root.other != "" || root.problem != Problem.none: VerticalLayout {
                 padding-left: root.side;
                 padding-right: root.side;
                 padding-top: 12px;
                 padding-bottom: 24px;
                 spacing: 12px;
                 if root.problem != Problem.none: Notice { text: Texts.problem(root.problem); }
-                if root.action != "": MainButton {
-                    text: root.action;
-                    is-enabled: root.can-act;
-                    clicked => { root.act(); }
+                if root.action != "" || root.other != "": HorizontalLayout {
+                    spacing: 12px;
+                    if root.other != "": MainButton {
+                        text: root.other;
+                        is-main: false;
+                        horizontal-stretch: 1;
+                        clicked => { root.other-clicked(); }
+                    }
+                    if root.action != "": MainButton {
+                        text: root.action;
+                        horizontal-stretch: 1;
+                        is-enabled: root.can-act;
+                        clicked => { root.act(); }
+                    }
                 }
             }
         }
