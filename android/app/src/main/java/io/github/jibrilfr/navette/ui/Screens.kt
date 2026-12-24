@@ -15,10 +15,17 @@ internal object Screens {
     const val HOME = "home"
     const val WAY = "way"
     const val CREATE = "create"
-    const val GITHUB = "create-github"
     const val CREATE_LOCAL = "create-local"
     const val JOIN = "join"
+    const val JOIN_CODE = "join-code"
     const val RECOVER = "recover"
+
+    /** The name of this device, then the first device to add: they end the creation of a network. */
+    const val FIRST_NAME = "first-name"
+    const val FIRST_INVITE = "first-invite"
+
+    /** The name of this device, once it is in a network that exists. */
+    const val NAME = "name"
     const val INVITE = "invite"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
@@ -40,9 +47,33 @@ internal data class View(
     val pairing get() = shown.state?.pairing ?: Pairing.None
 }
 
-private val FIRST_SCREENS = listOf(Screens.WAY, Screens.CREATE, Screens.GITHUB, Screens.CREATE_LOCAL)
+private val FIRST_SCREENS = listOf(Screens.WAY, Screens.CREATE, Screens.CREATE_LOCAL)
+internal val JOIN_SCREENS = listOf(Screens.JOIN, Screens.JOIN_CODE)
 private val NETWORK_SCREENS =
-    listOf(Screens.INVITE, Screens.HISTORY, Screens.SETTINGS, Screens.RELAY, Screens.PHONE, Screens.APPS)
+    listOf(
+        Screens.FIRST_NAME,
+        Screens.FIRST_INVITE,
+        Screens.NAME,
+        Screens.INVITE,
+        Screens.HISTORY,
+        Screens.SETTINGS,
+        Screens.RELAY,
+        Screens.PHONE,
+        Screens.APPS,
+    )
+
+/** The screens that add a device to a network, this one or another. */
+internal fun isPairing(screen: String) =
+    screen in JOIN_SCREENS || screen == Screens.INVITE || screen == Screens.FIRST_INVITE
+
+/** The first launch: what follows a screen, once the person did what it asks. */
+internal fun next(screen: String): String =
+    when (screen) {
+        Screens.WORDS, Screens.CREATE_LOCAL -> Screens.FIRST_NAME
+        Screens.FIRST_NAME -> Screens.FIRST_INVITE
+        Screens.JOIN, Screens.JOIN_CODE, Screens.RECOVER -> Screens.NAME
+        else -> Screens.HOME
+    }
 
 /** The screen that is really shown when the person asked for [asked]. */
 internal fun destination(
@@ -57,13 +88,15 @@ internal fun destination(
         view.creation is Creation.Words -> Screens.WORDS
 
         // The network appears a little before its words.
-        view.creation is Creation.Running -> if (view.creation.isWithKey) Screens.CREATE else Screens.GITHUB
+        view.creation is Creation.Running -> Screens.CREATE
 
         asked == Screens.RECOVER -> asked
 
-        asked == Screens.JOIN && (view.network == null || view.pairing != Pairing.None) -> asked
+        asked in JOIN_SCREENS && (view.network == null || view.pairing != Pairing.None) -> asked
 
         view.network == null -> asked.takeIf { it in FIRST_SCREENS } ?: Screens.WELCOME
+
+        asked == Screens.CREATE_LOCAL -> next(asked)
 
         asked in NETWORK_SCREENS || isDevice(asked, view) -> asked
 
@@ -78,6 +111,12 @@ private fun isDevice(
     .orEmpty()
     .any { Screens.DEVICE + it.id == asked }
 
+/** Where the way back leads from what is shown. A pairing is given up as a whole. */
+internal fun previous(
+    screen: String,
+    view: View,
+): String? = if (screen == Screens.JOIN_CODE && view.pairing != Pairing.None) Screens.HOME else parent(screen)
+
 /** Where the way back leads. It is null where Android decides, or where there is no way back. */
 internal fun parent(screen: String): String? =
     when (screen) {
@@ -85,7 +124,7 @@ internal fun parent(screen: String): String? =
         Screens.PHONE -> Screens.SETTINGS
         Screens.APPS -> Screens.PHONE
         Screens.CREATE, Screens.CREATE_LOCAL -> Screens.WAY
-        Screens.GITHUB -> Screens.CREATE
+        Screens.JOIN_CODE -> Screens.JOIN
         else -> Screens.HOME
     }
 
@@ -94,9 +133,10 @@ private val LEVELS =
     listOf(
         listOf(Screens.NONE, Screens.BROKEN, Screens.WELCOME),
         listOf(Screens.WAY, Screens.JOIN, Screens.RECOVER),
-        listOf(Screens.CREATE, Screens.CREATE_LOCAL),
-        listOf(Screens.GITHUB),
+        listOf(Screens.CREATE, Screens.CREATE_LOCAL, Screens.JOIN_CODE),
         listOf(Screens.WORDS),
+        listOf(Screens.FIRST_NAME, Screens.NAME),
+        listOf(Screens.FIRST_INVITE),
         listOf(Screens.HOME),
         listOf(Screens.INVITE, Screens.HISTORY, Screens.SETTINGS, Screens.RELAY),
         listOf(Screens.PHONE),

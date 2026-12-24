@@ -50,7 +50,7 @@ internal fun rememberFirstTry(
     val isLinked = view.pairing == Pairing.Done
     LaunchedEffect(firstTry, isLinked) {
         val devices = view.network?.devices.orEmpty()
-        if (isLinked) firstTry.linked(isFirstLink(screen == Screens.JOIN, devices.size))
+        if (isLinked) firstTry.linked(isFirstLink(screen in JOIN_SCREENS, devices.size))
     }
     return firstTry
 }

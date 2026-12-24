@@ -600,6 +600,10 @@ msgid "Your devices are linked."
 msgstr "Tes appareils sont reliés."
 
 msgctxt "Steps"
+msgid "Continue"
+msgstr "Continuer"
+
+msgctxt "Steps"
 msgid "Finish"
 msgstr "Terminer"
 
@@ -635,6 +639,10 @@ msgctxt "InviteScreen"
 msgid "Try again"
 msgstr "Réessayer"
 
+msgctxt "InviteScreen"
+msgid "Later"
+msgstr "Plus tard"
+
 msgctxt "JoinScreen"
 msgid "Join my devices"
 msgstr "Rejoindre mes appareils"
@@ -650,10 +658,6 @@ msgstr "Code"
 msgctxt "JoinScreen"
 msgid "Relay address, if the devices are not on the same network"
 msgstr "Adresse du relais, si les appareils ne sont pas sur le même réseau"
-
-msgctxt "JoinScreen"
-msgid "Name of this device"
-msgstr "Nom de l’appareil"
 
 msgctxt "JoinScreen"
 msgid "Join"
@@ -720,10 +724,6 @@ msgid "Your devices share when they are on the same network. A device that was a
 msgstr "Tes appareils partagent quand ils sont sur le même réseau. Un appareil absent reçoit ta dernière copie et tes fichiers à son retour."
 
 msgctxt "CreateLocalScreen"
-msgid "Name of this device"
-msgstr "Nom de l’appareil"
-
-msgctxt "CreateLocalScreen"
 msgid "Windows may ask whether Navette can use your network: allow it on private networks."
 msgstr "Windows peut demander si Navette a le droit d’utiliser ton réseau : autorise-la sur les réseaux privés."
 
@@ -731,49 +731,21 @@ msgctxt "CreateLocalScreen"
 msgid "Start"
 msgstr "Commencer"
 
-msgctxt "CreateScreen"
-msgid "Your relay"
-msgstr "Ton relais"
+msgctxt "NameScreen"
+msgid "What is this device called?"
+msgstr "Comment s’appelle cet appareil ?"
 
-msgctxt "CreateScreen"
-msgid "Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data."
-msgstr "Tes appareils se retrouvent grâce à un relais qui t’appartient, sur un compte Cloudflare gratuit. Il ne voit que des données chiffrées."
+msgctxt "NameScreen"
+msgid "This is the name that your other devices will see."
+msgstr "C’est le nom que verront tes autres appareils."
 
-msgctxt "CreateScreen"
-msgid "1. Copy this setup code"
-msgstr "1. Copie ce code de mise en service"
-
-msgctxt "CreateScreen"
-msgid "Copy"
-msgstr "Copier"
-
-msgctxt "CreateScreen"
-msgid "2. Deploy the relay, and paste the code when Cloudflare asks for SETUP_CODE"
-msgstr "2. Déploie le relais, et colle le code quand Cloudflare demande SETUP_CODE"
-
-msgctxt "CreateScreen"
-msgid "Open Cloudflare"
-msgstr "Ouvrir Cloudflare"
-
-msgctxt "CreateScreen"
-msgid "3. Enter the address of the relay, which ends in workers.dev"
-msgstr "3. Écris l’adresse du relais, qui finit par workers.dev"
-
-msgctxt "CreateScreen"
-msgid "On Cloudflare, open navette-relay, then the Domains tab. If the workers.dev address is off, turn it on. You can keep the copy on GitHub private."
-msgstr "Sur Cloudflare, ouvre navette-relay, puis l’onglet Domaines. Si l’adresse workers.dev est désactivée, active-la. Tu peux garder la copie sur GitHub en privé."
-
-msgctxt "CreateScreen"
+msgctxt "NameScreen"
 msgid "Name of this device"
 msgstr "Nom de l’appareil"
 
-msgctxt "CreateScreen"
-msgid "Connecting…"
-msgstr "Connexion…"
-
-msgctxt "CreateScreen"
-msgid "Connect"
-msgstr "Relier"
+msgctxt "NameScreen"
+msgid "Continue"
+msgstr "Continuer"
 
 msgctxt "WordsScreen"
 msgid "Your recovery words"
@@ -852,12 +824,12 @@ msgid "Check the devices that you still have. The others will not receive anythi
 msgstr "Coche les appareils que tu as encore. Les autres ne recevront plus rien."
 
 msgctxt "RecoverScreen"
-msgid "Name of this device"
-msgstr "Nom de l’appareil"
-
-msgctxt "RecoverScreen"
 msgid "Get it back"
 msgstr "Retrouver"
+
+msgctxt "Texts"
+msgid "{} (opens the browser)"
+msgstr "{} (ouvre le navigateur)"
 
 msgctxt "Texts"
 msgid "The relay cannot be reached. Check the connection and the address."
@@ -1395,53 +1367,97 @@ msgctxt "DeleteKeyCard"
 msgid "Open my keys"
 msgstr "Ouvrir mes clés"
 
-msgctxt "RelayKeyScreen"
+msgctxt "SignUpButton"
+msgid "Create a {} account"
+msgstr "Créer un compte {}"
+
+msgctxt "Accounts"
+msgid "No account yet?"
+msgstr "Pas encore de compte ?"
+
+msgctxt "Accounts"
+msgid "Cloudflare will ask you to link your GitHub account."
+msgstr "Cloudflare te demandera de relier ton compte GitHub."
+
+msgctxt "GitHubSteps"
+msgid "1. Copy this setup code"
+msgstr "1. Copie ce code de mise en service"
+
+msgctxt "GitHubSteps"
+msgid "Copy"
+msgstr "Copier"
+
+msgctxt "GitHubSteps"
+msgid "2. Deploy the relay, and paste the code when Cloudflare asks for SETUP_CODE"
+msgstr "2. Déploie le relais, et colle le code quand Cloudflare demande SETUP_CODE"
+
+msgctxt "GitHubSteps"
+msgid "Open Cloudflare"
+msgstr "Ouvrir Cloudflare"
+
+msgctxt "GitHubSteps"
+msgid "3. Enter the address of the relay, which ends in workers.dev"
+msgstr "3. Écris l’adresse du relais, qui finit par workers.dev"
+
+msgctxt "GitHubSteps"
+msgid "On Cloudflare, open navette-relay, then the Domains tab. If the workers.dev address is off, turn it on. You can keep the copy on GitHub private."
+msgstr "Sur Cloudflare, ouvre navette-relay, puis l’onglet Domaines. Si l’adresse workers.dev est désactivée, active-la. Tu peux garder la copie sur GitHub en privé."
+
+msgctxt "RelayScreen"
 msgid "Your relay"
 msgstr "Ton relais"
 
-msgctxt "RelayKeyScreen"
+msgctxt "RelayScreen"
 msgid "Connecting…"
 msgstr "Connexion…"
 
-msgctxt "RelayKeyScreen"
+msgctxt "RelayScreen"
 msgid "Installing the relay…"
 msgstr "Installation du relais…"
 
-msgctxt "RelayKeyScreen"
+msgctxt "RelayScreen"
 msgid "Connect"
 msgstr "Connecter"
 
-msgctxt "RelayKeyScreen"
+msgctxt "RelayScreen"
 msgid "Install my relay"
 msgstr "Installer mon relais"
 
-msgctxt "RelayKeyScreen"
-msgid "Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data. Navette installs it for you."
-msgstr "Tes appareils se retrouvent grâce à un relais qui t’appartient, sur un compte Cloudflare gratuit. Il ne voit que des données chiffrées. Navette l’installe pour toi."
-
-msgctxt "RelayKeyScreen"
+msgctxt "RelayScreen"
 msgid "This can take a few minutes. Keep Navette open."
 msgstr "Ça peut prendre quelques minutes. Laisse Navette ouverte."
 
-msgctxt "RelayKeyScreen"
+msgctxt "RelayScreen"
 msgid "Your relay is installed. Navette connects to it."
 msgstr "Ton relais est installé. Navette s’y connecte."
 
-msgctxt "RelayKeyScreen"
+msgctxt "RelayScreen"
 msgid "Your relay is installed: {}. This device only has to connect to it."
 msgstr "Ton relais est installé : {}. Il ne reste qu’à y connecter cet appareil."
 
-msgctxt "RelayKeyScreen"
-msgid "Name of this device"
-msgstr "Nom de l’appareil"
-
-msgctxt "RelayKeyScreen"
+msgctxt "RelayScreen"
 msgid "Install another relay"
 msgstr "Installer un autre relais"
 
-msgctxt "RelayKeyScreen"
-msgid "I prefer to use GitHub"
-msgstr "Je préfère passer par GitHub"
+msgctxt "RelayScreen"
+msgid "Cloudflare only"
+msgstr "Cloudflare seul"
+
+msgctxt "RelayScreen"
+msgid "Cloudflare + GitHub"
+msgstr "Cloudflare + GitHub"
+
+msgctxt "RelayScreen"
+msgid "The simplest: Navette installs your relay with a key that you create."
+msgstr "Le plus simple : Navette installe ton relais avec une clé que tu crées."
+
+msgctxt "RelayScreen"
+msgid "Navette does not touch your account: Cloudflare installs the relay from a copy on your GitHub."
+msgstr "Navette ne touche pas à ton compte : Cloudflare installe le relais depuis une copie sur ton GitHub."
+
+msgctxt "RelayScreen"
+msgid "Your relay belongs to you, and only sees encrypted data."
+msgstr "Ton relais t’appartient, et ne voit que des données chiffrées."
 
 msgctxt "RelayUpdateScreen"
 msgid "Update your relay"

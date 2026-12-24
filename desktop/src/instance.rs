@@ -26,6 +26,8 @@ pub(crate) enum Order {
     Quick,
     /// Send the clipboard.
     SendClipboard,
+    /// Stop. The installer asks it.
+    Quit,
     /// Send these files.
     Send(Vec<PathBuf>),
 }
@@ -38,6 +40,7 @@ impl Order {
                 Self::Send(files.iter().map(PathBuf::from).collect())
             }
             Some((first, _)) if first == "--background" => Self::Background,
+            Some((first, _)) if first == "--quit" => Self::Quit,
             Some((first, _)) if first == "--history" => Self::History,
             Some((first, _)) if first == "--quick" => Self::Quick,
             Some((first, _)) if first == "--send-clipboard" => Self::SendClipboard,
@@ -88,6 +91,22 @@ pub(crate) fn start(directory: &Path, arguments: &[String], time: Duration) -> s
         .block_on(async { ServerOptions::new().access_outbound(false).first_pipe_instance(true).create(&name) })?;
     fs::write(place, &name)?;
     Ok(Start::First(Instance { runtime, name, server, _lock: lock }))
+}
+
+/// Waits until no Navette uses this directory. Returns false if one still does after `time`.
+pub(crate) fn wait_for_end(directory: &Path, time: Duration) -> bool {
+    let deadline = Instant::now() + time;
+    loop {
+        // Without the file, none ever ran.
+        let lock = File::open(directory.join("instance.lock"));
+        if !lock.is_ok_and(|lock| matches!(lock.try_lock(), Err(TryLockError::WouldBlock))) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        sleep(Duration::from_millis(100));
+    }
 }
 
 async fn send(place: &Path, order: &str) -> std::io::Result<()> {
@@ -167,11 +186,26 @@ mod tests {
     }
 
     #[test]
+    fn the_installer_waits_for_the_end() {
+        let directory = tempfile::tempdir().unwrap();
+        let wait = |time| wait_for_end(directory.path(), Duration::from_millis(time));
+        assert!(wait(0), "none ever ran");
+        let Start::First(first) = start(directory.path(), &[], Duration::ZERO).unwrap() else { unreachable!() };
+        assert!(!wait(0));
+        std::thread::spawn(move || {
+            sleep(Duration::from_millis(300));
+            drop(first);
+        });
+        assert!(wait(10_000));
+    }
+
+    #[test]
     fn orders_are_read_from_the_command_line() {
         let parse = |text: &str| Order::parse(&text.split(' ').map(str::to_owned).collect::<Vec<_>>());
         assert_eq!(parse(""), Order::Open);
         assert_eq!(parse("--send"), Order::Open);
         assert_eq!(parse("--history"), Order::History);
+        assert_eq!(parse("--quit"), Order::Quit);
         assert_eq!(parse("--background"), Order::Background);
         assert_eq!(parse("--send-clipboard"), Order::SendClipboard);
     }

@@ -1,5 +1,6 @@
 //! Creates a network, joins one, leaves it, and keeps what the person must write down.
 
+use crate::first_steps::{Path, default_name};
 use crate::session::{Result, Session};
 use crate::ui::{Model, PhotoStep, Problem, Screen};
 use crate::{integration, print, show, trial};
@@ -19,30 +20,33 @@ const HAS_KEY: &str = "HasKeyToDelete";
 
 impl Session {
     /// Creates a network, and keeps its words until the person did.
-    pub(crate) fn create(self: &Arc<Self>, relay: String, code: String, name: String) {
-        self.run(move |session| session.create_now(&relay, &code, &name));
+    pub(crate) fn create(self: &Arc<Self>, relay: String, code: String) {
+        self.run(move |session| session.create_now(&relay, &code));
     }
 
-    pub(crate) fn create_now(&self, relay: &str, code: &str, name: &str) -> Result<()> {
-        let words = self.app()?.create(relay, code, name, integration::device_kind(), language())?;
+    pub(crate) fn create_now(self: &Arc<Self>, relay: &str, code: &str) -> Result<()> {
+        let words = self.app()?.create(relay, code, &default_name(), integration::device_kind(), language())?;
         // They would be lost for good if Navette was closed now.
         let _ = self.secrets.set(WORDS, words.as_bytes());
         let _ = self.secrets.delete(SETUP_CODE);
         self.show_words(&words);
+        self.enter(Path::Relay);
         Ok(())
     }
 
     /// Creates a network that only works on the local network.
-    pub(crate) fn create_local(self: &Arc<Self>, name: String) {
-        self.run(move |session| Ok(session.app()?.create_local(&name, integration::device_kind())?));
+    pub(crate) fn create_local(self: &Arc<Self>) {
+        self.run(|session| {
+            session.app()?.create_local(&default_name(), integration::device_kind())?;
+            session.enter(Path::Local);
+            Ok(())
+        });
     }
 
     fn show_words(&self, words: &str) {
         let words: Vec<_> = words.split(' ').map(slint::SharedString::from).collect();
         self.on_window(move |window| {
-            let model = window.global::<Model>();
-            model.set_recovery_words(words.as_slice().into());
-            model.set_screen(Screen::Words);
+            window.global::<Model>().set_recovery_words(words.as_slice().into());
         });
     }
 
@@ -58,12 +62,13 @@ impl Session {
         self.on_window(|window| window.global::<Model>().set_has_key_to_delete(false));
     }
 
-    pub(crate) fn restore_words(&self) {
+    pub(crate) fn restore_words(self: &Arc<Self>) {
         if integration::choice(HAS_KEY) {
             self.remind_key();
         }
         if let Ok(Some(words)) = self.secrets.get(WORDS) {
             self.show_words(&String::from_utf8_lossy(&words));
+            self.enter(Path::WordsAgain);
         }
     }
 
@@ -95,7 +100,7 @@ impl Session {
     pub(crate) fn words_kept(self: &Arc<Self>) {
         self.forget_words();
         self.on_window(|window| window.global::<Model>().set_recovery_words([].into()));
-        self.invite(false);
+        self.words_were_kept();
     }
 
     pub(crate) fn leave(self: &Arc<Self>) {

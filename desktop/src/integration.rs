@@ -12,6 +12,9 @@ const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const MENUS: [&str; 2] = [r"Software\Classes\*\shell\Navette", r"Software\Classes\Directory\shell\Navette"];
 const CHOICES: &str = r"Software\Navette";
 const NAME: &str = "Navette";
+/// Where the installer wrote this program: see `installer/navette.iss`.
+const INSTALLED: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{7B0E3C52-6C0B-4B0E-9C55-2B7F0E5A4D11}_is1";
 /// What a trial would have written elsewhere, and how it writes a yes.
 const TRIAL_RUN: &str = "StartsWithWindows";
 const TRIAL_MENU: &str = "HasMenu";
@@ -141,6 +144,18 @@ pub(crate) fn install(directory: &Path, program: &Path, menu_text: &str) {
     if is_new {
         let _ = set_choice(IS_INSTALLED, true);
     }
+    // There is nothing to change for a portable one.
+    let _ = tell_version(program);
+}
+
+/// Navette updates itself without the installer: Windows then shows the version of the installer in its settings.
+fn tell_version(program: &Path) -> Result<()> {
+    let key = CURRENT_USER.options().read().write().open(INSTALLED)?;
+    let place = key.get_string("InstallLocation")?;
+    if program.parent() == Some(Path::new(place.trim_end_matches('\\'))) {
+        key.set_string("DisplayVersion", env!("CARGO_PKG_VERSION"))?;
+    }
+    Ok(())
 }
 
 /// Gives the notifications their name and their icon.

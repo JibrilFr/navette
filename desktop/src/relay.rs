@@ -73,7 +73,7 @@ fn is_key(text: &str) -> bool {
 impl Session {
     /// Installs a relay, then creates a network with it. If only the second part fails, the next try starts there: no
     /// other relay is installed.
-    fn install_relay(self: &Arc<Self>, key: Zeroizing<String>, name: String) {
+    fn install_relay(self: &Arc<Self>, key: Zeroizing<String>) {
         self.work_on_relay(move |session| {
             if session.app()?.state().network.is_some() {
                 return Err(Problem::NotAllowed);
@@ -81,7 +81,7 @@ impl Session {
             let known = lock(&session.relay.installed).clone();
             let installed = if let Some(known) = known { known } else { session.install_on_cloudflare(&key)? };
             drop(key);
-            session.create_now(&installed.relay, &installed.code, &name)?;
+            session.create_now(&installed.relay, &installed.code)?;
             session.remind_key();
             session.forget_installed();
             Ok(RelayStep::None)
@@ -206,9 +206,7 @@ pub(crate) fn connect(model: &Model<'_>, session: &Arc<Session>) {
     });
     model.on_open_keys(|| links::open_page(KEYS_PAGE));
     on!(model, session, on_leave_key, |session| session.expect_key(false));
-    on!(model, session, on_install_relay, |session, key, name| {
-        session.install_relay(Zeroizing::new(key.into()), name.into());
-    });
+    on!(model, session, on_install_relay, |session, key| session.install_relay(Zeroizing::new(key.into())));
     on!(model, session, on_update_relay, |session, key| session.update_relay(Zeroizing::new(key.into())));
     on!(model, session, on_forget_installed, |session| {
         let session = Arc::clone(&session);

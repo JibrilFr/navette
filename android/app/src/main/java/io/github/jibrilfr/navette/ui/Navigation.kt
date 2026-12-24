@@ -12,10 +12,20 @@ internal class Navigation(
     fun home() = open(Screens.HOME)
 
     /** The arrow and the gesture do the same thing. */
-    fun back(screen: String) {
-        if (screen == Screens.INVITE || screen == Screens.JOIN) endPairing()
+    fun back(
+        screen: String,
+        view: View,
+    ) {
+        val previous = previous(screen, view) ?: Screens.HOME
+        if (isPairing(screen)) endPairing()
         if (screen == Screens.RELAY) session.relayCare.finish()
-        open(parent(screen) ?: Screens.HOME)
+        open(previous)
+    }
+
+    /** The person did what [screen] asks. */
+    fun goOn(screen: String) {
+        if (isPairing(screen)) endPairing()
+        open(next(screen))
     }
 
     /** The person has seen the result, or gives up. */
@@ -27,7 +37,7 @@ internal class Navigation(
 
     fun wordsKept() {
         session.creator.wordsKept()
-        open(Screens.INVITE)
+        goOn(Screens.WORDS)
     }
 
     fun joinAgain() {
