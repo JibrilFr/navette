@@ -18,7 +18,7 @@ cargo test -p navette-desktop
 | `ui/quick.slint` | The small window of the recent exchanges, that a shortcut opens near the mouse |
 | `ui/model.slint` | All that goes between the screens and Rust |
 | `ui/motion.slint`, `ui/sky.slint` | How things move, and the shuttle |
-| `ui/theme.slint`, `ui/components.slint`, `ui/texts.slint` | The colors, the pieces of the screens, the shared texts |
+| `ui/theme.slint`, `ui/components.slint`, `ui/field.slint`, `ui/texts.slint` | The colors, the pieces of the screens, the shared texts |
 | `src/session.rs` | What links the core to the window |
 | `src/show.rs`, `src/sent.rs`, `src/moves.rs` | Give the state of the core to the window |
 | `src/incoming.rs`, `src/received.rs`, `src/links.rs`, `src/codes.rs` | What arrives, and what a notification offers |
