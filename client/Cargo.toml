@@ -16,6 +16,8 @@ mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 navette-core.workspace = true
 qrcodegen = "1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 thiserror.workspace = true
@@ -28,6 +30,8 @@ tokio = { version = "1.55", default-features = false, features = [
   "time",
 ] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+# Plain HTTPS requests, for Cloudflare and for the updates. It uses the same TLS as the relay.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 webpki-roots = "1"
 zeroize.workspace = true
 

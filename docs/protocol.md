@@ -642,7 +642,7 @@ message = [uint, {* uint => any}]     ; its kind, and what it says; at most 65 5
 | 6 | answers a notification | `1` key, `2` text |
 | 7 | the notifications of an app are not wanted anymore | `1` app identifier |
 | 8 | the answer to a notification could not be used | `1` key |
-| 9 | the person sent this web address on purpose | `1` address |
+| 9 | the person sent this web address on purpose | `1` address, `2` 1 if they shared the link itself, 0 if it was on their clipboard |
 | 10 | asks a phone for a photo | nothing |
 
 Texts are at most 8 192 bytes for the text of kinds 4 and 6 and for the address of kind 9, and 512 bytes for the others: a sender cuts them between two
@@ -659,8 +659,8 @@ of the table.
   phone**. They are all turned off at first, and each app is chosen for the notifications. A phone only answers a
   notification that it shared itself, from an app that the person still shares, and only follows computers. It never
   shares the notifications of another profile (work, private space), nor those that their app keeps secret. Computers follow what the phones say.
-- Kind 9 goes with the text itself, which is an item of its own (§5): a receiver offers to open the address. It MUST NOT
-  open it by itself, and MUST refuse anything that does not start with `http://` or `https://` or that contains a space.
+- Kind 9 goes with the text itself, which is an item of its own (§5): a receiver may open the address
+  by itself if key `2` is 1. Otherwise it only offers to open it. It MUST refuse anything that does not start with `http://` or `https://` or that contains a space.
 - Kind 10 is only followed when it comes from a computer, and only offers to take a photo: the person takes it and sees
   where it goes. The photo is then sent as a file.
 - Texts of notifications come from strangers: a receiver shows them as plain text, never as markup.
@@ -732,7 +732,8 @@ without waking up, so this costs nothing. The answer can overtake the answers to
 
 Before the WebSocket opens, the relay answers with an HTTP status: 409 if it was never set up, 429 if there are too many
 connections from this address, 503 if it was deployed without a `SETUP_CODE` of 16 to 256 characters.
-`GET /v1/health` answers `{"service": "navette-relay", "protocol": 1, "ready": true}`.
+`GET /v1/health` answers `{"service": "navette-relay", "protocol": 1, "version": 1, "ready": true}`. The version of
+the relay grows each time it changes; a relay that does not give one is older than all of them.
 
 ### 8.2 Setup
 

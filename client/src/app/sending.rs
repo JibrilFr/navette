@@ -123,7 +123,7 @@ impl App {
             // Its device is empty: it goes to all of them.
             let exchange = Exchange::new(clock.wall, true, String::new(), kind);
             if is_asked {
-                say_link(engine, &description, &content, &recipients, clock);
+                say_link(engine, &description, &content, &recipients, false, clock);
             }
             let record = Record { exchange, content: Some(content), is_passing: one_time, source: None };
             Ok(inner.record_sent(engine, &sent, &recipients, record))
@@ -146,7 +146,7 @@ impl App {
         let inner = Arc::clone(&self.inner);
         let exchange = self.inner.run(move |engine, clock| {
             let sent = engine.send_to(&description, Source::Bytes(content.bytes()), &devices, clock)?;
-            say_link(engine, &description, &content, &devices, clock);
+            say_link(engine, &description, &content, &devices, true, clock);
             let exchange = Exchange::new(clock.wall, true, device, kind);
             let record = Record { exchange, content: Some(content), is_passing: one_time, source: None };
             Ok(inner.record_sent(engine, &sent, &devices, record))
@@ -338,20 +338,21 @@ impl Inner {
     }
 }
 
-/// A link that the person sends can be opened on the devices that are there now, if they ask for it. It is also on their
-/// clipboard: if this fails, nothing is lost.
+/// A link that the person sends can be opened on the devices that are there now. One that arrives later would open when
+/// nobody expects it anymore. It is also on their clipboard: if this fails, nothing is lost.
 fn say_link(
     engine: &mut Engine,
     description: &Description,
     content: &ExchangeContent,
     devices: &[DeviceId],
+    is_shared: bool,
     clock: Clock,
 ) {
     let ExchangeContent::Text(text) = content else { return };
     if let Some(url) = link(text).filter(|_| !description.one_time) {
         let connected = engine.connected_devices();
         let devices: Vec<_> = devices.iter().copied().filter(|device| connected.contains(device)).collect();
-        let _ = engine.send_message(&Message::Link { url: url.to_owned() }, &devices, clock);
+        let _ = engine.send_message(&Message::Link { url: url.to_owned(), is_shared }, &devices, clock);
     }
 }
 

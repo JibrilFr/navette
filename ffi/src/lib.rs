@@ -10,6 +10,8 @@ pub use types::*;
 use navette_client::app::{App, Config, Platform, ReceivedCopy, ReceivedMessage};
 use navette_client::engine::Clock;
 use navette_client::storage::SecretStore;
+use navette_client::{cloudflare, updates};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use zeroize::Zeroizing;
@@ -400,6 +402,66 @@ pub fn qr_code(text: &str) -> Vec<Vec<bool>> {
 #[must_use]
 pub fn recovery_sheet(title: &str, explanation: &str, relay: &str, words: &str) -> Vec<u8> {
     navette_client::sheet::Sheet { title, explanation, relay, words }.to_pdf().to_vec()
+}
+
+/// The page of Cloudflare that creates a key to install a relay.
+#[uniffi::export]
+#[must_use]
+pub fn relay_key_page() -> String {
+    cloudflare::KEY_PAGE.to_owned()
+}
+
+/// See [`cloudflare::install`].
+///
+/// # Errors
+/// If the key cannot do that, or if Cloudflare cannot be reached.
+#[uniffi::export]
+pub fn install_relay(key: String, setup_code: &str) -> Result<String, Failure> {
+    cloudflare::install(&Zeroizing::new(key), setup_code)
+}
+
+/// See [`cloudflare::update`].
+///
+/// # Errors
+/// If the key cannot do that, or if Cloudflare cannot be reached.
+#[uniffi::export]
+pub fn update_relay(key: String, relay: &str) -> Result<(), Failure> {
+    cloudflare::update(&Zeroizing::new(key), relay)
+}
+
+/// See [`cloudflare::is_old`].
+///
+/// # Errors
+/// If the relay cannot be reached.
+#[uniffi::export]
+pub fn is_relay_old(relay: &str) -> Result<bool, Failure> {
+    cloudflare::is_old(relay)
+}
+
+/// See [`updates::check`].
+///
+/// # Errors
+/// If GitHub cannot be reached.
+#[uniffi::export]
+pub fn check_update(current: &str) -> Result<Option<Update>, Failure> {
+    updates::check(current, updates::System::Android)
+}
+
+/// Follows a download.
+#[uniffi::export(with_foreign)]
+pub trait DownloadProgress: Send + Sync {
+    /// This number of bytes is there. Returns false to stop.
+    fn on_bytes(&self, done: u64) -> bool;
+}
+
+/// See [`updates::download`].
+///
+/// # Errors
+/// If GitHub cannot be reached, if the disk is full, if the file is not the right one, or if it was stopped.
+#[uniffi::export]
+#[expect(clippy::needless_pass_by_value, reason = "UniFFI gives these by value")]
+pub fn download_update(update: Update, path: &str, progress: Arc<dyn DownloadProgress>) -> Result<(), Failure> {
+    updates::download(&update, Path::new(path), |done| progress.on_bytes(done))
 }
 
 #[cfg(test)]

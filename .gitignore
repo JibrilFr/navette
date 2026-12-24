@@ -40,3 +40,6 @@ Thumbs.db
 # Local pointers to the maintainers' private working notes (created by a script)
 /CLAUDE.md
 /AGENTS.md
+
+# The published relay, that server/deploy.mjs downloads
+server/latest/

@@ -20,9 +20,13 @@ generates it when you add a relay.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/JibrilFr/navette/tree/main/server)
 
-Cloudflare copies this folder to a repository of yours (it can be private) and asks for `SETUP_CODE`. The address of the
+The apps can also do it by themselves, with a key that you create on Cloudflare: neither GitHub nor this button is then
+needed. With the button, Cloudflare copies this folder to a repository of yours (it can be private) and asks for `SETUP_CODE`. The address of the
 relay ends in `workers.dev`: find it in the **Domains** tab of `navette-relay` on Cloudflare, turn it on there if it is
 off, and enter it in the app.
+
+To update a relay that was made with this button, open `navette-relay` on Cloudflare, then its builds, and choose
+**Retry build** on the last one: `deploy.mjs` always takes the latest published relay.
 
 ## Develop
 
@@ -37,6 +41,9 @@ cp .dev.vars.example .dev.vars   # then choose a SETUP_CODE of at least 16 chara
 npm run dev         # local relay on http://localhost:8787
 node ../scripts/end-to-end.mjs   # the real client against this relay (needs cargo and openssl)
 ```
+
+After any change in `src/`, add one to `RELAY_VERSION` in `src/version.ts` and in `client/src/cloudflare.rs`, and run
+`npm run bundle`: the apps contain the relay.
 
 After changing `wrangler.jsonc`, regenerate the runtime types with `npx wrangler types`.
 

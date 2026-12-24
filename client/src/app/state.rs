@@ -207,6 +207,21 @@ pub enum Failure {
     /// The person stopped it.
     #[error("it was cancelled")]
     Cancelled,
+    /// Cloudflare does not know this key, or it was deleted.
+    #[error("the key of Cloudflare is not valid")]
+    InvalidKey,
+    /// The key of Cloudflare does not have the permissions that are needed.
+    #[error("the key of Cloudflare cannot do that")]
+    KeyRights,
+    /// The key of Cloudflare opens several accounts: which one to use is not known.
+    #[error("the key of Cloudflare has several accounts")]
+    SeveralAccounts,
+    /// The relay is not in the account of this key.
+    #[error("the relay is not in this account")]
+    OtherAccount,
+    /// What was downloaded is not what was published.
+    #[error("the download is damaged")]
+    Damaged,
     /// Something that should not happen.
     #[error("something unexpected happened")]
     Unexpected,
