@@ -1,6 +1,7 @@
 //! What comes next when this device enters a network. If Navette is closed on the way, the device keeps the name that it
 //! has, and is not asked for another one.
 
+use crate::problems::of_name;
 use crate::session::{Result, Session, lock};
 use crate::show;
 use crate::ui::{Model, Problem, Screen};
@@ -92,7 +93,7 @@ impl Session {
             let network = app.state().network.ok_or(Problem::NoNetwork)?;
             let device = network.devices.iter().find(|device| device.is_this).ok_or(Problem::NoNetwork)?;
             if let Some(name) = new_name(&name, &device.name) {
-                app.rename(&device.id, name)?;
+                app.rename(&device.id, name).map_err(of_name)?;
             }
             session.leave_step(Step::Name);
             Ok(())

@@ -2,6 +2,7 @@
 
 use crate::first_steps::{Path as FirstSteps, default_name};
 use crate::instance::Order;
+use crate::problems::of_name;
 use crate::session::Session;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
 use crate::{integration, links, notify, outgoing, quick, relay, show, updates};
@@ -165,7 +166,9 @@ fn connect_pairing(model: &Model<'_>, session: &Arc<Session>) {
 }
 
 fn connect_devices(model: &Model<'_>, session: &Arc<Session>) {
-    on!(model, session, on_rename, |session, device, name| ask(&session, move |app| app.rename(&device, &name)));
+    on!(model, session, on_rename, |session, device, name| {
+        session.run(move |session| session.app()?.rename(&device, &name).map_err(of_name));
+    });
     on!(model, session, on_remove, |session, device| ask(&session, move |app| app.remove(&device)));
     on!(model, session, on_share, |session, device, is_receiver, is_shared| {
         ask(&session, move |app| {
