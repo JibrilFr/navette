@@ -246,7 +246,7 @@ class Session(
             message: Message,
         ) {
             if (message is Message.Link) {
-                scope.launch { Links.received(app, nameOf(deviceId), message.url) }
+                scope.launch { Links.received(app, nameOf(deviceId), message.url, message.isShared) }
             } else {
                 phone.receive(deviceId, message)
             }

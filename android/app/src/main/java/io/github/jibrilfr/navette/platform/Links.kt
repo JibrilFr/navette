@@ -12,7 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import io.github.jibrilfr.navette.R
 
-/** A link that another device sent: the person chooses whether to open it. */
+/** A link that another device sent. It opens by itself only if the person shared it on purpose, and allows it here. */
 object Links {
     private const val LINK_ID = 8
 
@@ -20,8 +20,43 @@ object Links {
         context: Context,
         device: String,
         address: String,
+        isShared: Boolean,
     ) {
         val host = hostOf(address) ?: return
+        val choice = LinkChoice(context)
+        val answer =
+            linkAnswer(
+                isShared,
+                choice.isOn,
+                isInUse = isPhoneInUse(context),
+                canOpen = isAppVisible() || choice.isAllowed,
+                canOffer = choice.canAsk && !choice.wasOffered,
+            )
+        if (answer == LinkAnswer.OPEN && open(context, address)) return
+        show(context, device, address, host, choice.takeIf { answer == LinkAnswer.SHOW_AND_OFFER })
+    }
+
+    /** Returns whether an app could open it. */
+    internal fun open(
+        context: Context,
+        address: String,
+    ): Boolean =
+        try {
+            val view = Intent(Intent.ACTION_VIEW, address.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+            context.startActivity(view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+
+    /** [offered] is what the person could allow, so that the next ones open by themselves. */
+    private fun show(
+        context: Context,
+        device: String,
+        address: String,
+        host: String,
+        offered: LinkChoice?,
+    ) {
         val from = device.ifEmpty { context.getString(R.string.device_without_name) }
         val intent = Intent(context, LinkActivity::class.java).setData(address.toUri())
         val open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
@@ -34,6 +69,14 @@ object Links {
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .addAction(NotificationCompat.Action(0, context.getString(R.string.open), open))
+        if (offered != null) {
+            val text = context.getString(R.string.links_right_once, host)
+            val settings = PendingIntent.getActivity(context, 1, offered.settings(), PendingIntent.FLAG_IMMUTABLE)
+            notification
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .addAction(NotificationCompat.Action(0, context.getString(R.string.allow), settings))
+            offered.wasOffered = true
+        }
         Notifications.showLatest(context, LINK_ID, notification, tagOf(address))
     }
 
@@ -52,10 +95,7 @@ class LinkActivity : Activity() {
         val address = intent.dataString
         if (address != null && hostOf(address) != null) {
             Links.forget(this, address)
-            val view = Intent(Intent.ACTION_VIEW, address.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
-            try {
-                startActivity(view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: ActivityNotFoundException) {
+            if (!Links.open(this, address)) {
                 Toast.makeText(applicationContext, R.string.cannot_open_link, Toast.LENGTH_LONG).show()
             }
         }

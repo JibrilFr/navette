@@ -321,6 +321,11 @@
     <string name="relay_github_title">Tu l’as installé avec GitHub ?</string>
     <string name="relay_github_text">Pas besoin de clé. Sur Cloudflare, ouvre navette-relay, puis ses builds, et choisis « Retry build » sur le dernier.</string>
     <string name="update">Mettre à jour</string>
+    <string name="open_links">Ouvrir les liens que tu partages avec cet appareil</string>
+    <string name="open_links_detail">Dans le navigateur, dès qu’ils arrivent</string>
+    <string name="links_right_title">Superposition aux autres applis</string>
+    <string name="links_right">Autorise-la pour qu’ils s’ouvrent aussi pendant que tu utilises une autre appli. Sans elle, une notification les montre</string>
+    <string name="links_right_once">%1$s\nAutorise Navette à s’afficher sur les autres applis, et les prochains s’ouvriront tout seuls.</string>
     <string name="github_unreachable">GitHub est injoignable. Vérifie la connexion.</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">

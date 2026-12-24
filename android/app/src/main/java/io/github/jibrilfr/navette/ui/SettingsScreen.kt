@@ -62,6 +62,7 @@ internal fun SettingsScreen(
                 )
             }
         }
+        LinkSettings()
         network.relay?.let {
             Text(stringResource(R.string.create_title), style = MaterialTheme.typography.titleSmall)
             Text(it, color = LocalPalette.current.soft, style = MaterialTheme.typography.bodyMedium)

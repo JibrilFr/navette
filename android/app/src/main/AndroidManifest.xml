@@ -25,6 +25,9 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- The phone vibrates when a computer makes it ring. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Opens the links that the person shares with this device, while they use another app. Optional: without it, they
+         come as notifications. Nothing is ever drawn over the other apps. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="false" />

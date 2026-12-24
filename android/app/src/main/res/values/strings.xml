@@ -317,6 +317,11 @@
     <string name="relay_github_title">Did you install it with GitHub?</string>
     <string name="relay_github_text">No key is needed. On Cloudflare, open navette-relay, then its builds, and choose “Retry build” on the last one.</string>
     <string name="update">Update</string>
+    <string name="open_links">Open the links that you share with this device</string>
+    <string name="open_links_detail">In the browser, as soon as they arrive</string>
+    <string name="links_right_title">Display over other apps</string>
+    <string name="links_right">Allow it so that they also open while you use another app. Without it, a notification shows them</string>
+    <string name="links_right_once">%1$s\nAllow Navette to display over other apps, and the next ones will open by themselves.</string>
     <string name="github_unreachable">GitHub cannot be reached. Check the connection.</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
