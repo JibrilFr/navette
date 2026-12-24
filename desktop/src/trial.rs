@@ -21,6 +21,10 @@ const COLORS: &str = "NAVETTE_COLORS";
 const KIND: &str = "NAVETTE_KIND";
 /// Really shows the notifications, which are only written in a file otherwise.
 const TOASTS: &str = "NAVETTE_TOASTS";
+/// The address of a relay and its setup code, instead of installing one on Cloudflare.
+const RELAY: &str = "NAVETTE_RELAY";
+/// `old`, as if the app contained a more recent relay.
+const RELAY_AGE: &str = "NAVETTE_RELAY_AGE";
 /// A program that plays the next version. If it is missing, GitHub cannot be reached.
 const UPDATE: &str = "NAVETTE_UPDATE";
 
@@ -56,6 +60,14 @@ pub(crate) fn is_dark() -> Option<bool> {
 
 pub(crate) fn is_phone() -> bool {
     option(KIND).is_some_and(|kind| kind == "phone")
+}
+
+pub(crate) fn relay() -> Option<(String, String)> {
+    option(RELAY)?.split_once(' ').map(|(relay, code)| (relay.to_owned(), code.to_owned()))
+}
+
+pub(crate) fn is_relay_old() -> bool {
+    option(RELAY_AGE).is_some_and(|age| age == "old")
 }
 
 pub(crate) fn update() -> Option<PathBuf> {

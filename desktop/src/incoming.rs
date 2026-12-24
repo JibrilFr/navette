@@ -121,6 +121,10 @@ impl Session {
                 Ok(Some(Clip::Content { is_own: false, .. })) if self.paused_until().is_some() => {
                     let _ = app.clipboard_changed();
                 }
+                // The key of Cloudflare stays on this computer.
+                Ok(Some(Clip::Content { content, is_own: false, .. })) if self.is_expected_key(&content) => {
+                    let _ = app.clipboard_changed();
+                }
                 Ok(Some(Clip::Content { content, is_private: false, is_own: false })) => {
                     // The state of the connection already tells what does not work.
                     let _ = app.copied(content, false);

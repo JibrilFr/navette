@@ -30,17 +30,27 @@ impl From<Failure> for Problem {
             Failure::Storage => Self::Storage,
             // The person knows it.
             Failure::Cancelled => Self::None,
+            Failure::InvalidKey => Self::InvalidKey,
+            Failure::KeyRights => Self::KeyRights,
+            Failure::SeveralAccounts => Self::SeveralAccounts,
+            Failure::OtherAccount => Self::OtherAccount,
             Failure::Damaged => Self::Damaged,
-            Failure::InvalidKey
-            | Failure::KeyRights
-            | Failure::SeveralAccounts
-            | Failure::OtherAccount
-            | Failure::Unexpected => Self::Unexpected,
+            Failure::Unexpected => Self::Unexpected,
         }
     }
 }
 
-/// The same failure says something else when GitHub does not answer.
+/// The same failures say something else when Cloudflare gives them.
+pub(crate) fn of_cloudflare(failure: Failure) -> Problem {
+    match failure {
+        Failure::Unreachable => Problem::CloudflareUnreachable,
+        Failure::Busy => Problem::CloudflareBusy,
+        Failure::TooManyItems => Problem::TooManyRelays,
+        failure => failure.into(),
+    }
+}
+
+/// And when GitHub does.
 pub(crate) fn of_github(failure: Failure) -> Problem {
     if failure == Failure::Unreachable { Problem::GithubUnreachable } else { failure.into() }
 }

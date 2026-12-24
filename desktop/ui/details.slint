@@ -5,7 +5,7 @@ import { Confirmed, Notice, SendingRow } from "messages.slint";
 import { Opening } from "motion.slint";
 import { Page } from "page.slint";
 import { Exchanges } from "exchanges.slint";
-import { CheckStep, DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, PhotoStep } from "model.slint";
+import { CheckStep, DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, PhotoStep, Screen } from "model.slint";
 import { Kinds } from "kinds.slint";
 import { Texts } from "texts.slint";
 import { UpdateSettings } from "updates.slint";
@@ -282,6 +282,15 @@ export component SettingsScreen inherits Page {
             font-weight: 600;
         }
         Soft { text: Model.relay; }
+        if Model.is-relay-old: HorizontalLayout {
+            alignment: start;
+            padding-top: 8px;
+            MainButton {
+                text: @tr("Update the relay");
+                is-main: false;
+                clicked => { Model.screen = Screen.relay-update; }
+            }
+        }
     }
     Confirmed {
         text: @tr("Leave the network");

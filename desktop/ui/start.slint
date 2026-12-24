@@ -1,6 +1,7 @@
 // What is shown until this device has a network.
 import { CheckRow, Clickable, Field, Frame, Label, LinkRow, MainButton, Separator, Silent, SmallButton, Soft } from "components.slint";
 import { Notice } from "messages.slint";
+import { DeleteKeyCard } from "relay.slint";
 import { Page } from "page.slint";
 import { Model, Screen } from "model.slint";
 import { Kinds } from "kinds.slint";
@@ -43,7 +44,7 @@ export component WayScreen inherits Page {
             text: @tr("Over the Internet and locally");
             detail: @tr("Directly on the same network, otherwise through your relay. It is free, and set up once.");
             icon: @image-url("images/shuttle.svg");
-            clicked => { Model.screen = Screen.create; }
+            clicked => { Model.screen = Screen.relay-key; }
         }
         Separator { }
         LinkRow {
@@ -74,7 +75,7 @@ export component CreateLocalScreen inherits Page {
 }
 
 export component CreateScreen inherits Page {
-    depth: 2;
+    depth: 3;
     title: @tr("Your relay");
     action: Model.is-busy ? @tr("Connecting…") : @tr("Connect");
     can-act: relay.text != "" && name.text != "" && code.text != "" && !Model.is-busy;
@@ -125,7 +126,7 @@ component MenuRow inherits Clickable {
 }
 
 export component WordsScreen inherits Page {
-    depth: 2;
+    depth: 4;
     title: @tr("Your recovery words");
     has-back: false;
     action: @tr("Next");
@@ -186,6 +187,7 @@ export component WordsScreen inherits Page {
             }
         }
     }
+    if Model.has-key-to-delete: DeleteKeyCard { }
     if Model.was-saved: Notice {
         text: @tr("Saved. This file is not encrypted: keep it somewhere safe.");
         is-problem: false;

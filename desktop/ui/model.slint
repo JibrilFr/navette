@@ -1,5 +1,5 @@
 // What the Rust side gives to the screens, and what the screens ask to it.
-export enum Screen { home, way, create, create-local, words, recover, join, invite, device, history, settings, choose }
+export enum Screen { home, way, relay-key, relay-update, create, create-local, words, recover, join, invite, device, history, settings, choose }
 export enum DeviceKind { phone, tablet, laptop, desktop, other }
 export enum PairingStep { none, opening, showing, showing-code, comparing, finishing, done, failed }
 export enum LinkStep { local, connecting, connected, waiting }
@@ -11,6 +11,8 @@ export enum DeliveryStep { unknown, sending, waiting, stored, arrived, replaced,
 export enum PhotoStep { none, asked, away }
 // The first try, suggested once after the first pairing.
 export enum TryStep { none, suggested, done }
+// What happens to the relay that Navette installs or updates.
+export enum RelayStep { none, working, done }
 // The answer when the person looks for a new version, and what happens to the one that was found.
 export enum CheckStep { none, checking, latest, failed }
 export enum UpdateStep { none, downloading, installing }
@@ -26,6 +28,7 @@ export enum Problem {
     no-recipient, no-network, not-found, not-allowed, storage, unexpected,
     not-printed, not-saved,
     conflict, relay-refused, wrong-recovery-key, relay-full, needs-update, nothing-to-send, file-not-read,
+    invalid-key, key-rights, several-accounts, other-account, cloudflare-unreachable, cloudflare-busy, too-many-relays,
     github-unreachable, damaged, not-replaced, invalid-link,
 }
 
@@ -142,6 +145,15 @@ export global Model {
     // Positions in the list of CheckIcons.
     in property <[int]> icons;
 
+    // It is not the answer to the last thing asked: installing or updating a relay takes a few minutes.
+    in property <RelayStep> relay-step: none;
+    in-out property <Problem> relay-problem: none;
+    // The address of a relay that was installed, but that no network uses yet.
+    in property <string> installed-relay;
+    // Navette has a more recent relay than the one of this network. The message about it can be closed.
+    in property <bool> is-relay-old;
+    in-out property <bool> has-relay-notice;
+
     // The new version of Navette. It is empty if there is none.
     in property <string> update-version;
     in property <UpdateStep> update-step: none;
@@ -161,6 +173,8 @@ export global Model {
 
     in property <string> setup-code;
     in property <[string]> recovery-words;
+    // The relay of these words was installed with a key.
+    in property <bool> has-key-to-delete;
     in property <[Device]> recovered;
     in-out property <bool> is-choosing-devices;
     in property <string> own-name;
@@ -179,6 +193,14 @@ export global Model {
     in property <bool> is-shortcut-taken;
 
     callback open-cloudflare();
+    // The page that creates a key on Cloudflare, and the one that deletes it.
+    callback open-key-page();
+    callback open-keys();
+    // The screen where the key is typed was left.
+    callback leave-key();
+    callback install-relay(string, string);
+    callback update-relay(string);
+    callback forget-installed();
     callback check-updates();
     callback install-update();
     callback stop-update();

@@ -40,7 +40,7 @@ component Steps inherits VerticalLayout {
 
 export component InviteScreen inherits Page {
     property <bool> is-by-code;
-    depth: 3;
+    depth: 5;
     title: @tr("Add a device");
     action: Model.pairing == PairingStep.failed ? @tr("Try again") : "";
     problem: Model.pairing == PairingStep.failed ? Model.pairing-problem : Problem.none;

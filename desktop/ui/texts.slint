@@ -34,6 +34,13 @@ export global Texts {
         if (problem == Problem.needs-update) { return @tr("Another device has a newer version: update Navette."); }
         if (problem == Problem.nothing-to-send) { return @tr("There is nothing to send."); }
         if (problem == Problem.file-not-read) { return @tr("It could not be read."); }
+        if (problem == Problem.invalid-key) { return @tr("Cloudflare does not know this key. Copy all of it, or create another one."); }
+        if (problem == Problem.key-rights) { return @tr("This key does not have the right permissions. Create another one from here, without changing anything on the page."); }
+        if (problem == Problem.several-accounts) { return @tr("This key opens several accounts. Create it for a single account."); }
+        if (problem == Problem.other-account) { return @tr("Your relay is not in the account of this key. Create the key with the account that has the relay."); }
+        if (problem == Problem.cloudflare-unreachable) { return @tr("Cloudflare or the relay does not answer. Check the connection, then try again."); }
+        if (problem == Problem.cloudflare-busy) { return @tr("Cloudflare is not available for now. Try again later."); }
+        if (problem == Problem.too-many-relays) { return @tr("This account already has too many relays. Delete one on Cloudflare."); }
         if (problem == Problem.github-unreachable) { return @tr("GitHub does not answer. Check the connection, then try again."); }
         if (problem == Problem.damaged) { return @tr("The download is damaged. Try again."); }
         if (problem == Problem.not-replaced) { return @tr("Navette cannot replace itself here. Download the new version from the page that just opened."); }

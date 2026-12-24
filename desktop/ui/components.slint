@@ -389,6 +389,8 @@ export component CheckRow inherits Clickable {
 export component Field inherits VerticalLayout {
     in property <string> label;
     in property <bool> is-multiline: false;
+    // What is typed is hidden, like a password.
+    in property <bool> is-secret: false;
     // It takes the keyboard when it appears.
     in property <bool> is-first: false;
     in-out property <string> text <=> input.text;
@@ -415,6 +417,7 @@ export component Field inherits VerticalLayout {
             height: parent.height - (root.is-multiline ? 20px : 0px);
             vertical-alignment: root.is-multiline ? top : center;
             single-line: !root.is-multiline;
+            input-type: root.is-secret ? InputType.password : InputType.text;
             wrap: root.is-multiline ? word-wrap : no-wrap;
             color: Theme.ink;
             font-size: 15px;

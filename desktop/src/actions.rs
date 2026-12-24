@@ -3,7 +3,7 @@
 use crate::instance::Order;
 use crate::session::Session;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
-use crate::{integration, links, notify, outgoing, quick, show, updates};
+use crate::{integration, links, notify, outgoing, quick, relay, show, updates};
 use navette_client::app::{App, Failure};
 use navette_client::sheet::Sheet;
 use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit::event::WindowEvent};
@@ -34,6 +34,7 @@ pub(crate) fn connect(window: &MainWindow, session: &Arc<Session>, program: &Pat
     connect_devices(&model, session);
     connect_exchanges(&model, session);
     connect_settings(window, &model, program);
+    relay::connect(&model, session);
     updates::connect(&model, session);
     connect_window(window, session);
 }
