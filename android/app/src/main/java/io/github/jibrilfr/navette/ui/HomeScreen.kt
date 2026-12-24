@@ -61,7 +61,11 @@ fun HomeScreen(
     }) {
         Problems(network, actions)
         // One thing to do at a time.
-        if (network.problems.isEmpty()) HomeRight(rights, isLocal = network.relay == null)
+        if (network.problems.isEmpty()) {
+            HomeRight(rights, isLocal = network.relay == null) {
+                if (view.isRelayOld) RelayNotice(actions)
+            }
+        }
         TransferCards(view.transfers, actions.onCancel)
         if (!isRemoved) Devices(network, actions, passage)
         RecentRow(view.last, actions.onRecent)

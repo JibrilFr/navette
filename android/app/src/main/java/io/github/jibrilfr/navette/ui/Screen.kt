@@ -2,10 +2,14 @@ package io.github.jibrilfr.navette.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jibrilfr.navette.Creation
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Device
+import io.github.jibrilfr.navette.core.LinkState
 import io.github.jibrilfr.navette.core.Network
 import kotlinx.coroutines.launch
 
@@ -45,7 +49,7 @@ internal fun Screen(
         Screens.WORDS -> {
             // The words are not shown again: only the button closes them.
             BackHandler {}
-            (place.view.creation as? Creation.Words)?.let { WordsScreen(it.relay, it.words, navigation::wordsKept) }
+            (place.view.creation as? Creation.Words)?.let { WordsScreen(it, navigation::wordsKept) }
         }
 
         Screens.JOIN -> {
@@ -74,7 +78,11 @@ private fun FirstScreen(
     val open = kit.navigation.open
     when (place.screen) {
         Screens.CREATE -> {
-            CreateScreen(kit.session, place.view.creation == Creation.Running, onBack)
+            InstallScreen(kit.session, place.view.creation is Creation.Running, { open(Screens.GITHUB) }, onBack)
+        }
+
+        Screens.GITHUB -> {
+            GitHubScreen(kit.session, place.view.creation is Creation.Running, onBack)
         }
 
         Screens.CREATE_LOCAL -> {
@@ -102,7 +110,15 @@ private fun NetworkScreen(
     when (place.screen) {
         // The network appears a little before its words.
         Screens.CREATE -> {
-            CreateScreen(session, true, onBack)
+            InstallScreen(session, true, {}, onBack)
+        }
+
+        Screens.GITHUB -> {
+            GitHubScreen(session, true, onBack)
+        }
+
+        Screens.RELAY -> {
+            network.relay?.let { UpdateRelayScreen(session.relayCare, it, onBack) }
         }
 
         Screens.INVITE -> {
@@ -115,7 +131,7 @@ private fun NetworkScreen(
 
         Screens.SETTINGS -> {
             val onPhone = { open(Screens.PHONE) }
-            SettingsScreen(session, network, kit.rights, kit.usesSystemColors, kit.onSystemColors, onPhone, onBack)
+            SettingsScreen(kit, network, onPhone, { open(Screens.RELAY) }, onBack)
         }
 
         Screens.PHONE -> {
@@ -145,6 +161,13 @@ private fun Home(
     val scope = rememberCoroutineScope()
     val (courier, navigation) = kit.courier to kit.navigation
     val open = navigation.open
+    val care = kit.session.relayCare
+    val news by care.news.collectAsStateWithLifecycle()
+    val relay = network.relay.takeIf { network.link == LinkState.Connected }
+    LifecycleResumeEffect(relay) {
+        relay?.let(care::look)
+        onPauseOrDispose {}
+    }
     val actions =
         HomeActions(
             onDevice = { open(Screens.DEVICE + it.id) },
@@ -157,12 +180,21 @@ private fun Home(
             onRecover = { open(Screens.RECOVER) },
             onJoinAgain = navigation::joinAgain,
             onLeave = navigation::leave,
+            onUpdateRelay = { open(Screens.RELAY) },
+            onCloseRelay = care::close,
         )
     val last =
         place.view.shown.history
             .firstOrNull()
     val view =
-        HomeView(network, place.view.transfers, last, courier.clipboard.delivery, courier.files.delivery)
+        HomeView(
+            network,
+            place.view.transfers,
+            last,
+            courier.clipboard.delivery,
+            courier.files.delivery,
+            news.isAnnounced(network.relay),
+        )
     HomeScreen(view, actions, kit.rights, courier.shuttle, place.passage) {
         FirstTryCard(kit.firstTry, last, courier::show)
     }

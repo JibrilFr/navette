@@ -14,30 +14,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jibrilfr.navette.BuildConfig
 import io.github.jibrilfr.navette.R
-import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.platform.Right
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(
-    session: Session,
+internal fun SettingsScreen(
+    kit: Kit,
     network: Network,
-    rights: Rights,
-    usesSystemColors: Boolean,
-    onSystemColors: (Boolean) -> Unit,
     onPhone: () -> Unit,
+    onUpdateRelay: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val action = rememberAction()
+    val news by kit.session.relayCare.news
+        .collectAsStateWithLifecycle()
     var isLeaving by remember { mutableStateOf(false) }
     Page(stringResource(R.string.settings), onBack, modifier) {
         BackgroundNotice()
-        RefusedRights(rights)
+        RefusedRights(kit.rights)
         Frame {
             LinkRow(
                 stringResource(R.string.with_computers),
@@ -57,14 +57,17 @@ fun SettingsScreen(
                 SwitchRow(
                     R.string.system_colors,
                     R.string.system_colors_detail,
-                    usesSystemColors,
-                    onChange = onSystemColors,
+                    kit.usesSystemColors,
+                    onChange = kit.onSystemColors,
                 )
             }
         }
         network.relay?.let {
             Text(stringResource(R.string.create_title), style = MaterialTheme.typography.titleSmall)
             Text(it, color = LocalPalette.current.soft, style = MaterialTheme.typography.bodyMedium)
+            if (news.isOld(it)) {
+                MainButton(stringResource(R.string.relay_update_title), onUpdateRelay, isMain = false)
+            }
         }
         FailureNotice(action.failure)
         MainButton(
@@ -87,7 +90,7 @@ fun SettingsScreen(
             stringResource(R.string.leave),
             { isLeaving = false },
             {
-                action.run { session.leave() }
+                action.run { kit.session.leave() }
             },
         )
     }

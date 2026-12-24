@@ -35,11 +35,7 @@ import io.github.jibrilfr.navette.platform.Clipboard
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
-private const val DEPLOY_URL =
-    "https://deploy.workers.cloudflare.com/?url=https://github.com/JibrilFr/navette/tree/main/server"
 private const val TABLET_WIDTH = 600
-private const val SETUP_CODE_LETTERS = 20
-private const val SETUP_CODE_GROUP = 4
 
 /** The first screen: a new network, or one that exists. */
 @Composable
@@ -71,62 +67,6 @@ fun WelcomeScreen(
                 detail = stringResource(R.string.welcome_recover_detail),
             )
         }
-    }
-}
-
-/** Deploys a relay, then creates the network. */
-@Composable
-fun CreateScreen(
-    session: Session,
-    isCreating: Boolean,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val action = rememberAction()
-    // Kept until the relay accepts it: the person may close the app while the relay is deployed.
-    val kept = remember { context.getSharedPreferences("setup", Context.MODE_PRIVATE) }
-    var code by rememberSaveable {
-        mutableStateOf(kept.getString("code", null) ?: newSetupCode().also { kept.edit { putString("code", it) } })
-    }
-    var relay by rememberSaveable { mutableStateOf("") }
-    var name by rememberSaveable { mutableStateOf(defaultName(context)) }
-    Page(stringResource(R.string.create_title), onBack, modifier) {
-        Explanation(R.string.create_text)
-        Step(R.string.create_step_code)
-        Field(
-            code,
-            {
-                code = it
-                kept.edit { putString("code", it) }
-            },
-            R.string.setup_code,
-            keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
-        )
-        CopyButton(code, isSecret = true)
-        Step(R.string.create_step_deploy)
-        MainButton(
-            stringResource(R.string.open_cloudflare),
-            { openPage(context, DEPLOY_URL) },
-            isMain = false,
-        )
-        Step(R.string.create_step_address)
-        Explanation(R.string.create_address_help)
-        AddressField(relay, { relay = it })
-        NameField(name, { name = it })
-        FailureNotice(action.failure)
-        MainButton(
-            stringResource(R.string.create_button),
-            {
-                action.run {
-                    val language = wordLanguage(context)
-                    session.creator.create(relay, code, name, deviceKind(context), language)
-                    kept.edit { clear() }
-                }
-            },
-            isEnabled = relay.isNotBlank() && name.isNotBlank(),
-            isBusy = action.isRunning || isCreating,
-        )
     }
 }
 
@@ -199,7 +139,7 @@ fun RecoverScreen(
     }
 }
 
-private fun openPage(
+internal fun openPage(
     context: Context,
     address: String,
 ) {
@@ -211,14 +151,14 @@ private fun openPage(
 }
 
 @Composable
-private fun Step(
+internal fun Step(
     @androidx.annotation.StringRes text: Int,
 ) {
     Text(stringResource(text), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
 }
 
 @Composable
-private fun AddressField(
+internal fun AddressField(
     value: String,
     onChange: (String) -> Unit,
 ) {
@@ -263,11 +203,3 @@ fun defaultName(context: Context): String =
 
 fun deviceKind(context: Context): DeviceKind =
     if (context.resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH) DeviceKind.TABLET else DeviceKind.PHONE
-
-/** Without letters that look alike, as it may be typed on a computer. */
-private fun newSetupCode(): String {
-    val letters = "abcdefghjkmnpqrstuvwxyz23456789"
-    val random = SecureRandom()
-    val code = List(SETUP_CODE_LETTERS) { letters[random.nextInt(letters.length)] }
-    return code.chunked(SETUP_CODE_GROUP).joinToString("-") { it.joinToString("") }
-}

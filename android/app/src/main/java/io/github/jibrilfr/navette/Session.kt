@@ -89,6 +89,7 @@ class Session(
     val phone = PhoneLink(app, this)
     val outbox = Outbox(app, this)
     val transfers = Transfers(this)
+    val relayCare = RelayCare(app, scope)
 
     val isConnected: Boolean
         get() {

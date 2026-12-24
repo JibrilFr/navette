@@ -15,4 +15,6 @@ class HomeActions(
     val onRecover: () -> Unit,
     val onJoinAgain: () -> Unit,
     val onLeave: () -> Unit,
+    val onUpdateRelay: () -> Unit,
+    val onCloseRelay: () -> Unit,
 )
