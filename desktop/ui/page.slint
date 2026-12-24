@@ -1,0 +1,93 @@
+// A screen with a title, that scrolls.
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { IconButton, Label, MainButton } from "components.slint";
+import { Notice } from "messages.slint";
+import { Entering } from "motion.slint";
+import { Problem } from "model.slint";
+import { Texts } from "texts.slint";
+
+export component Page inherits Entering {
+    in property <string> title;
+    in property <bool> has-back: true;
+    // The main button and what went wrong stay in sight under what scrolls. Enter presses the button.
+    in property <string> action;
+    in property <bool> can-act: true;
+    in property <Problem> problem: none;
+    // A field takes the keyboard when the screen opens.
+    in property <bool> has-first-field: false;
+    // On a very large window, lines would be too long.
+    property <length> side: max(32px, (root.width - 760px) / 2);
+    callback back();
+    callback act();
+
+    public function submit() {
+        if (root.action != "" && root.can-act) { root.act(); }
+    }
+
+    init => { if (!root.has-first-field) { scope.focus(); } }
+
+    scope := FocusScope {
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if (event.text == Key.Escape && root.has-back) {
+                root.back();
+                return accept;
+            }
+            if (event.text == Key.Return && root.action != "") {
+                root.submit();
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 20px;
+                padding-left: root.has-back ? root.side - 12px : root.side;
+                padding-bottom: 10px;
+                spacing: 8px;
+                if root.has-back: IconButton {
+                    label: @tr("Back");
+                    icon: @image-url("images/back.svg");
+                    clicked => { root.back(); }
+                }
+                Label {
+                    text: root.title;
+                    font-size: 24px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    accessible-role: AccessibleRole.text;
+                }
+            }
+            ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 32px;
+                    padding-left: root.side;
+                    padding-right: root.side;
+                    padding-top: 6px;
+                    padding-bottom: root.action == "" ? 32px : 16px;
+                    spacing: 16px;
+                    @children
+                }
+            }
+            if root.action != "" || root.problem != Problem.none: VerticalLayout {
+                padding-left: root.side;
+                padding-right: root.side;
+                padding-top: 12px;
+                padding-bottom: 24px;
+                spacing: 12px;
+                if root.problem != Problem.none: Notice { text: Texts.problem(root.problem); }
+                if root.action != "": MainButton {
+                    text: root.action;
+                    is-enabled: root.can-act;
+                    clicked => { root.act(); }
+                }
+            }
+        }
+    }
+}

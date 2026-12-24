@@ -1,5 +1,5 @@
 // Texts that depend on a value, or that the Rust side needs.
-import { Problem } from "model.slint";
+import { Delivery, DeliveryStep, Problem, SizeUnit } from "model.slint";
 
 export global Texts {
     public pure function problem(problem: Problem) -> string {
@@ -10,7 +10,7 @@ export global Texts {
         if (problem == Problem.no-setup-code) { return @tr("The relay has no setup code. Add SETUP_CODE on Cloudflare."); }
         if (problem == Problem.not-set-up) { return @tr("This relay does not serve any network yet."); }
         if (problem == Problem.refused) { return @tr("The relay refused. Check the setup code, and that the relay is not already used."); }
-        if (problem == Problem.removed) { return @tr("This device was removed from the network. Leave the network in the settings, then join it again."); }
+        if (problem == Problem.removed) { return @tr("This device was removed from the network."); }
         if (problem == Problem.busy) { return @tr("The relay is not available for now. Try again later."); }
         if (problem == Problem.other-device-left) { return @tr("The devices were not linked."); }
         if (problem == Problem.invalid-code) { return @tr("This code is not valid."); }
@@ -28,20 +28,31 @@ export global Texts {
         if (problem == Problem.not-allowed) { return @tr("This is not possible now."); }
         if (problem == Problem.storage) { return @tr("Navette cannot save its data. Check the free space."); }
         if (problem == Problem.conflict) { return @tr("Two devices removed each other. Click to settle it with your recovery words."); }
-        if (problem == Problem.relay-refused) { return @tr("Your relay does not accept this device anymore. It may have been removed from the network."); }
+        if (problem == Problem.relay-refused) { return @tr("Your relay does not accept this device anymore. It may have been removed from the network, or the relay may have been set up again."); }
         if (problem == Problem.wrong-recovery-key) { return @tr("The relay was taken over with other recovery words."); }
         if (problem == Problem.relay-full) { return @tr("The relay is full. It will work again when your devices come back."); }
         if (problem == Problem.needs-update) { return @tr("Another device has a newer version: update Navette."); }
         if (problem == Problem.nothing-to-send) { return @tr("There is nothing to send."); }
-        if (problem == Problem.file-not-read) { return @tr("A file could not be read. Folders cannot be sent."); }
+        if (problem == Problem.file-not-read) { return @tr("It could not be read."); }
         if (problem == Problem.none) { return ""; }
         return @tr("Something unexpected happened.");
     }
 
     public pure function file-from(device: string) -> string { return @tr("File from {}", device); }
+    public pure function files-from(count: int, device: string) -> string {
+        return @tr("{n} file from {0}" | "{n} files from {0}" % count, device);
+    }
+    public pure function reveal() -> string { return @tr("Show in the folder"); }
+    public pure function copy() -> string { return @tr("Copy"); }
     public pure function copy-from(device: string) -> string { return @tr("Copied from {}", device); }
+    public pure function link-from(device: string) -> string { return @tr("Link from {}", device); }
+    public pure function code-from(device: string) -> string { return @tr("A code arrived from {}", device); }
+    public pure function paused() -> string { return @tr("Navette is paused."); }
+    public pure function open() -> string { return @tr("Open"); }
+    public pure function copy-code(code: string) -> string { return @tr("Copy {}", code); }
     public pure function file-not-saved() -> string { return @tr("A file could not be saved"); }
-    public pure function not-delivered() -> string { return @tr("Something could not reach all your devices"); }
+    public pure function stays-open() -> string { return @tr("Navette stays near the clock"); }
+    public pure function how-to-quit() -> string { return @tr("Click on its icon to open it again. To quit, right click on it."); }
     public pure function menu-entry() -> string { return @tr("Send with Navette"); }
     public pure function recovery-note(relay: string, words: string) -> string {
         return @tr("Navette relay: {}", relay) + "\n" + @tr("Recovery words: {}", words);
@@ -52,13 +63,53 @@ export global Texts {
     public pure function sheet-text() -> string {
         return @tr("If you lose all your devices, these 12 words and the address of your relay let you get your network back: in Navette, choose “I lost my devices”. Anyone who has them can do the same: keep this page somewhere safe, and never send it.");
     }
-    public pure function sent-to(device: string) -> string { return @tr("Sent to {}", device); }
+    public pure function delivery(delivery: Delivery) -> string {
+        if (delivery.step == DeliveryStep.sending) { return @tr("On its way to {}", delivery.devices); }
+        if (delivery.step == DeliveryStep.waiting) {
+            return delivery.are-several ? @tr("Will leave when {} are there", delivery.devices) : @tr("Will leave when {} is there", delivery.devices);
+        }
+        if (delivery.step == DeliveryStep.stored) {
+            return delivery.are-several ? @tr("Will arrive when {} are there", delivery.devices) : @tr("Will arrive when {} is there", delivery.devices);
+        }
+        if (delivery.step == DeliveryStep.arrived) { return @tr("Arrived"); }
+        if (delivery.step == DeliveryStep.replaced) { return @tr("Replaced by a later copy"); }
+        if (delivery.step == DeliveryStep.missed) {
+            return delivery.are-several ? @tr("Several" => "{} did not get it", delivery.devices) : @tr("{} did not get it", delivery.devices);
+        }
+        if (delivery.step == DeliveryStep.refused) { return @tr("Refused by {}", delivery.devices); }
+        if (delivery.step == DeliveryStep.cancelled) { return @tr("Cancelled"); }
+        return "";
+    }
+    public pure function and(first: string, last: string) -> string { return @tr("{0} and {1}", first, last); }
+    public pure function unnamed() -> string { return @tr("Unnamed device"); }
+    public pure function your-copy() -> string { return @tr("Your copy"); }
+    public pure function resend() -> string { return @tr("Send again"); }
+    public pure function files(count: int) -> string { return @tr("{n} file" | "{n} files" % count); }
+    public pure function decimal-mark() -> string { return @tr("Decimal mark" => "."); }
+    public pure function size(number: string, unit: SizeUnit) -> string {
+        if (unit == SizeUnit.gigabytes) { return @tr("{} GB", number); }
+        if (unit == SizeUnit.megabytes) { return @tr("{} MB", number); }
+        return @tr("{} KB", number);
+    }
+    public pure function amount(done: string, length: string) -> string { return @tr("{0} of {1}", done, length); }
+    public pure function moving(done: string, length: string, speed: string) -> string {
+        return @tr("{0} of {1} · {2}/s", done, length, speed);
+    }
+    public pure function not-sent(name: string, device: string) -> string {
+        return device == "" ? @tr("{} was not sent", name) : @tr("{0} was not sent to {1}", name, device);
+    }
+    public pure function preparing() -> string { return @tr("Preparing…"); }
+    public pure function left-out(count: int, folder: string) -> string {
+        return @tr("{n} item of {0} was not sent" | "{n} items of {0} were not sent" % count, folder);
+    }
+    public pure function why-left-out(count: int) -> string {
+        return @tr("Navette could not read it, or it leads to another folder." | "Navette could not read them, or they lead to another folder." % count);
+    }
     public pure function app-on(app: string, device: string) -> string { return app + " · " + device; }
     public pure function reply() -> string { return @tr("Reply"); }
     public pure function send() -> string { return @tr("Send"); }
     public pure function mute-app(app: string) -> string { return @tr("Do not show {} anymore", app); }
     public pure function reply-failed() -> string { return @tr("Your answer was not sent: the notification is gone from the phone"); }
     public pure function phone-not-reached() -> string { return @tr("The phone could not be reached"); }
-    public pure function copy-sent() -> string { return @tr("Your copy was sent"); }
     public pure function not-copied() -> string { return @tr("A copy that arrived could not be put on the clipboard"); }
 }

@@ -1,10 +1,14 @@
 // The sky and the shuttle, on the left of the window.
 import { Theme } from "theme.slint";
-import { LinkStep, Model } from "model.slint";
+import { Model } from "model.slint";
+import { Once } from "motion.slint";
 
 export component Sky inherits Rectangle {
-    // The shuttle rests when no device is connected.
-    in property <bool> is-flying;
+    // The flame: 1 with a device, less when they are all away, 0 without any connection.
+    in property <float> power;
+    in property <bool> is-connecting;
+    // Files are over the window: it is about to leave.
+    in property <bool> is-waiting-for-drop;
     in property <string> headline;
     clip: true;
     background: @linear-gradient(37deg, Theme.sky-low 0%, Theme.sky-middle 50%, Theme.sky-high 100%);
@@ -17,49 +21,83 @@ export component Sky inherits Rectangle {
         background: @radial-gradient(circle, Theme.glow.transparentize(0.15) 0%, Theme.glow.transparentize(1) 70%);
     }
 
+    // Three stars light up in turn while it connects.
+    property <float> beat: root.is-connecting ? 1 : 0;
+    animate beat { duration: 1200ms; iteration-count: root.is-connecting ? -1 : 1; }
+    property <length> stars-top: title.preferred-height;
     for star in [
-        { x: 0.12, y: 0.30, size: 2px }, { x: 0.82, y: 0.26, size: 3px }, { x: 0.50, y: 0.33, size: 2px },
-        { x: 0.93, y: 0.38, size: 2px }, { x: 0.20, y: 0.44, size: 2px }, { x: 0.90, y: 0.58, size: 2px },
-        { x: 0.42, y: 0.38, size: 2px }, { x: 0.70, y: 0.70, size: 2px },
+        { x: 0.12, y: 0.13, size: 2px, turn: -1 }, { x: 0.82, y: 0.06, size: 3px, turn: 1 },
+        { x: 0.50, y: 0.14, size: 2px, turn: 0 }, { x: 0.93, y: 0.20, size: 2px, turn: 2 },
+        { x: 0.20, y: 0.27, size: 2px, turn: -1 }, { x: 0.90, y: 0.45, size: 2px, turn: -1 },
+        { x: 0.42, y: 0.20, size: 2px, turn: -1 }, { x: 0.70, y: 0.61, size: 2px, turn: -1 },
     ]: Rectangle {
-        x: root.width * star.x;
-        y: root.height * star.y;
-        width: star.size;
-        height: star.size;
-        border-radius: star.size / 2;
+        property <float> light: root.is-connecting && star.turn >= 0
+            ? Math.max(0, 1 - Math.abs(root.beat * 3 - star.turn - 0.5)) : 0;
+        x: root.width * star.x - self.width / 2;
+        y: root.stars-top + (root.height - root.stars-top) * star.y - self.height / 2;
+        width: star.size + 5px * self.light;
+        height: self.width;
+        border-radius: self.width / 2;
         background: #FFFFFF;
-        opacity: 0.8;
+        opacity: 0.8 + 0.2 * self.light;
     }
 
-    property <length> lift: is-flying ? 0px : 46px;
+    // Something went from one device to another: the shuttle leaves, then comes back from the other side.
+    trip := Once {
+        asked: Model.passages;
+        time: 1000ms;
+    }
+    // Something waits for a device that is away: the shuttle gets ready, and stays.
+    settling := Once {
+        asked: Model.departures;
+        time: 700ms;
+    }
+    property <float> readiness: root.is-waiting-for-drop ? 1 : 0;
+    animate readiness { duration: 220ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <float> effort: Math.sin(settling.share * 180deg);
+    property <length> way: trip.share == 0 ? root.readiness * 12px
+        : trip.share < 0.09 ? -7px * Math.sin(trip.share / 0.09 * 90deg)
+        : trip.share < 0.47 ? -7px + 480px * Math.pow((trip.share - 0.09) / 0.38, 2.2)
+        : -460px * Math.pow((1 - trip.share) / 0.53, 3);
+    property <length> lift: root.power == 1 ? 0px : 46px;
     animate lift { duration: 900ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <float> steady: root.power;
+    animate steady { duration: 600ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <float> flame: trip.share > 0 ? 1 : Math.min(1, root.steady + 0.35 * root.effort + 0.3 * root.readiness);
+    // Its end is hidden by the edge of the window, unless it is short or far from it: then it is a point.
+    property <float> point: Math.max(Math.min(1, Math.abs(root.way / 60px)), 1 - root.flame);
 
     Path {
-        x: 0;
-        y: root.lift;
         width: root.width;
         height: root.height;
         viewbox-width: root.width / 1px;
         viewbox-height: root.height / 1px;
         fill: @linear-gradient(42deg, Theme.glow.transparentize(1) 0%, Theme.glow 60%, #FFF3CF 100%);
-        opacity: root.is-flying ? 0.9 : 0;
-        animate opacity { duration: 600ms; }
-        MoveTo { x: shuttle.x / 1px + 62; y: shuttle.y / 1px - root.lift / 1px + 130; }
-        LineTo { x: shuttle.x / 1px + 92; y: shuttle.y / 1px - root.lift / 1px + 160; }
-        LineTo { x: -20; y: shuttle.y / 1px - root.lift / 1px + 280; }
-        LineTo { x: -20; y: shuttle.y / 1px - root.lift / 1px + 236; }
+        opacity: 0.9 * Math.min(1, root.flame * 4);
+        MoveTo { x: shuttle.x / 1px + 62; y: shuttle.y / 1px + 130; }
+        LineTo { x: shuttle.x / 1px + 92; y: shuttle.y / 1px + 160; }
+        LineTo {
+            x: shuttle.x / 1px + 92 - 174 * root.flame - 15 * (1 - root.flame) * root.point;
+            y: shuttle.y / 1px + 160 + 120 * root.flame - (15 + 7 * root.flame) * root.point;
+        }
+        LineTo {
+            x: shuttle.x / 1px + 62 - 144 * root.flame + 15 * (1 - root.flame) * root.point;
+            y: shuttle.y / 1px + 130 + 106 * root.flame + (15 + 7 * root.flame) * root.point;
+        }
         Close { }
     }
 
     shuttle := Image {
-        x: (root.width - self.width) / 2 + 24px;
-        y: root.height * 0.36 + root.lift;
+        x: (root.width - self.width) / 2 + 24px + root.way * 0.743;
+        y: root.height * 0.36 + root.lift + root.effort * 7px - root.way * 0.669;
         width: 224px;
         height: 224px;
         source: @image-url("images/shuttle.svg");
     }
 
-    VerticalLayout {
+    title := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
         alignment: start;
         padding: 28px;
         spacing: 10px;

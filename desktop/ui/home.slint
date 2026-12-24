@@ -1,36 +1,23 @@
 import { Theme } from "theme.slint";
-import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Notice, Separator, Soft } from "components.slint";
-import { Device, DeviceKind, LinkStep, Model, Problem, Screen } from "model.slint";
+import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Pair, Separator, Silent, Soft } from "components.slint";
+import { Notice, NotSentCard, OutCard, PauseCard, SendingRow, TryCard } from "messages.slint";
+import { Kinds } from "kinds.slint";
+import { LinkStep, Model, Problem, Screen, Sharing, TryStep } from "model.slint";
+import { Entering, Once } from "motion.slint";
 import { Texts } from "texts.slint";
+import { TransferCard } from "transfers.slint";
 import { ScrollView } from "std-widgets.slint";
-
-export global Kinds {
-    public pure function icon(kind: DeviceKind) -> image {
-        if (kind == DeviceKind.phone) { return @image-url("images/phone.svg"); }
-        if (kind == DeviceKind.tablet) { return @image-url("images/tablet.svg"); }
-        if (kind == DeviceKind.laptop) { return @image-url("images/laptop.svg"); }
-        if (kind == DeviceKind.desktop) { return @image-url("images/desktop.svg"); }
-        return @image-url("images/device.svg");
-    }
-    public pure function name(device: Device) -> string {
-        return device.name == "" ? @tr("Unnamed device") : device.name;
-    }
-    public pure function state(device: Device) -> string {
-        if (device.is-this) { return @tr("This device"); }
-        if (device.is-connected) {
-            return device.receives-copies && device.sends-copies ? @tr("Connected") : @tr("Connected, clipboard partly shared");
-        }
-        if (!device.receives-copies || !device.sends-copies) { return @tr("Clipboard partly shared"); }
-        return device.seen == "" ? @tr("Not connected") : @tr("Last seen: {}", device.seen);
-    }
-}
 
 component SmallLink inherits Clickable {
     in property <string> text;
     in property <image> icon;
+    // It lights up once when it changes.
+    in property <int> news;
     label: text;
     height: 40px;
     border-radius: 12px;
+    background: Theme.glow.with-alpha(0.5 * Math.sin(light.share * 180deg));
+    light := Once { asked: root.news; }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 12px;
@@ -43,7 +30,7 @@ component SmallLink inherits Clickable {
                 height: 19px;
             }
         }
-        Label {
+        Silent {
             text: root.text;
             font-weight: 500;
             wrap: no-wrap;
@@ -52,14 +39,21 @@ component SmallLink inherits Clickable {
     }
 }
 
-export component HomeScreen inherits Rectangle {
+export component HomeScreen inherits Entering {
+    depth: 0;
+    property <bool> is-removed: Model.out == Problem.removed;
+    property <bool> can-send: Model.devices.length > 1 && !root.is-removed;
+
+    property <length> side: max(32px, (root.width - 760px) / 2);
+
     VerticalLayout {
-        padding: 32px;
         padding-top: 24px;
         padding-bottom: 16px;
         spacing: 14px;
 
         HorizontalLayout {
+            padding-left: root.side;
+            padding-right: root.side;
             Label {
                 text: @tr("Your devices");
                 font-size: 18px;
@@ -79,7 +73,10 @@ export component HomeScreen inherits Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
                 alignment: start;
+                padding-left: root.side;
+                padding-right: root.side;
                 spacing: 14px;
+                if Model.out != Problem.none: OutCard { }
                 for problem in Model.problems: Rectangle {
                     Notice { text: Texts.problem(problem); }
                     if problem == Problem.conflict: Clickable {
@@ -88,7 +85,7 @@ export component HomeScreen inherits Rectangle {
                         clicked => { Model.screen = Screen.recover; }
                     }
                 }
-                Frame {
+                if !root.is-removed: Frame {
                     for device in Model.devices: VerticalLayout {
                         LinkRow {
                             text: Kinds.name(device);
@@ -111,41 +108,50 @@ export component HomeScreen inherits Rectangle {
                         clicked => { Model.invite(false); }
                     }
                 }
-                HorizontalLayout {
-                    spacing: 12px;
+                if !root.is-removed: Pair {
+                    is-stacked: root.width < 500px;
                     MainButton {
                         text: @tr("Send a file");
                         icon: @image-url("images/file.svg");
                         horizontal-stretch: 1;
-                        is-enabled: Model.devices.length > 1 && !Model.is-busy;
+                        is-enabled: root.can-send;
                         clicked => { Model.pick-files(""); }
                     }
                     MainButton {
-                        text: Model.was-sent ? @tr("Sent") : @tr("Send my last copy");
-                        icon: Model.was-sent ? @image-url("images/check.svg") : @image-url("images/copy.svg");
+                        text: @tr("Send my last copy");
+                        icon: @image-url("images/copy.svg");
                         horizontal-stretch: 1;
                         is-main: false;
-                        is-enabled: Model.devices.length > 1 && !Model.is-busy;
+                        is-enabled: root.can-send && Model.sharing != Sharing.nothing && Model.sharing != Sharing.arriving;
                         clicked => { Model.send-clipboard(); }
                     }
                 }
+                if root.can-send && Model.paused-until != "": PauseCard { }
+                if root.can-send && Model.try-step != TryStep.none: TryCard { }
                 if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
-                if Model.files-sent-to != "": Notice {
-                    text: Texts.sent-to(Model.files-sent-to);
-                    is-problem: false;
+                if Model.not-sent.length > 0: NotSentCard { }
+                for transfer in Model.transfers: TransferCard { transfer: transfer; }
+                for sending in Model.sendings: SendingRow { sending: sending; }
+                if root.can-send && Model.paused-until == "" && Model.try-step == TryStep.none: Soft {
+                    text: Model.sharing == Sharing.nothing ? @tr("The clipboard is not shared. You can turn it on in the page of each device.")
+                        : Model.sharing == Sharing.arriving ? @tr("What you copy here stays here. What you copy on your other devices arrives by itself.")
+                        : @tr("What you copy here goes to your devices by itself.");
                 }
-                if Model.devices.length > 1 && Model.problem == Problem.none: Soft {
-                    text: @tr("What you copy here goes to your devices by itself. To send files, drop them on this window.");
+                if root.can-send && Model.try-step == TryStep.none: Soft {
+                    text: @tr("To send files or folders, drop them on this window, or press Ctrl+C three times in a row on them.");
                 }
             }
         }
 
         HorizontalLayout {
             alignment: start;
+            padding-left: root.side - 10px;
+            padding-right: root.side;
             spacing: 14px;
             SmallLink {
                 text: @tr("Recent exchanges");
                 icon: @image-url("images/recent.svg");
+                news: Model.arrivals;
                 clicked => {
                     Model.problem = Problem.none;
                     Model.screen = Screen.history;

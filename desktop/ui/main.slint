@@ -1,15 +1,17 @@
 // The window and the icon near the clock.
 import { Theme } from "theme.slint";
-import { Notice, Page } from "components.slint";
+import { Notice } from "messages.slint";
+import { Page } from "page.slint";
 import { Exchange, LinkStep, Model, PairingStep, Problem, Screen } from "model.slint";
 import { Sky } from "sky.slint";
 import { HomeScreen } from "home.slint";
 import { CreateLocalScreen, CreateScreen, WayScreen, RecoverScreen, WelcomeScreen, WordsScreen } from "start.slint";
 import { InviteScreen, JoinScreen } from "pairing.slint";
 import { ChooseScreen, DeviceScreen, HistoryScreen, SettingsScreen } from "details.slint";
+import { QuickWindow } from "quick.slint";
 import { Texts } from "texts.slint";
 
-export { Model, Texts, Theme }
+export { Model, QuickWindow, Texts, Theme }
 
 
 export component MainWindow inherits Window {
@@ -24,13 +26,22 @@ export component MainWindow inherits Window {
     default-font-size: 15px;
 
     in property <bool> is-dropping;
+    // The title bar of Windows continues the sky.
+    out property <color> bar: Theme.sky-high;
+    callback bar-changed();
+    changed bar => { root.bar-changed(); }
     out property <string> headline: !Model.has-network ? @tr("Your copies, on all your devices")
+        : Model.out == Problem.removed ? @tr("Out of the network")
+        : Model.paused-until != "" ? @tr("Paused until {}", Model.paused-until)
         : Model.connected-count == 1 && Model.connected-name != "" ? @tr("Connected to {}", Model.connected-name)
         : Model.connected-count > 0 ? @tr("Connected to {n} device" | "Connected to {n} devices" % Model.connected-count)
         : Model.link == LinkStep.connecting ? @tr("Connecting…")
         : Model.link == LinkStep.waiting ? @tr("No connection")
         : Model.devices.length < 2 ? @tr("Add your other devices")
         : @tr("Your devices are away");
+
+    property <bool> is-pairing: Model.screen == Screen.invite || Model.screen == Screen.join;
+    changed is-pairing => { if (!root.is-pairing) { Model.stop-pairing(); } }
 
     function go-home() {
         Model.problem = Problem.none;
@@ -42,7 +53,11 @@ export component MainWindow inherits Window {
     HorizontalLayout {
         Sky {
             width: 300px;
-            is-flying: Model.connected-count > 0;
+            power: !Model.has-network || Model.out != Problem.none ? 0
+                : Model.connected-count > 0 ? 1
+                : Model.link == LinkStep.connecting || Model.link == LinkStep.waiting || Model.devices.length < 2 ? 0 : 0.35;
+            is-connecting: Model.has-network && Model.link == LinkStep.connecting && Model.connected-count == 0;
+            is-waiting-for-drop: root.is-dropping && Model.has-network;
             headline: root.headline;
         }
         Rectangle {
@@ -71,13 +86,18 @@ export component MainWindow inherits Window {
     }
 
     // While files are dragged over the window.
-    if root.is-dropping && Model.has-network: Rectangle {
-        background: Theme.background.transparentize(0.12);
+    property <float> veil: root.is-dropping && Model.has-network ? 1 : 0;
+    animate veil { duration: root.is-dropping ? 140ms : 100ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    if root.veil > 0: Rectangle {
+        x: 300px;
+        width: root.width - self.x;
+        background: Theme.background;
+        // It hides the screen first, then it speaks: two texts are never over each other.
+        opacity: Math.min(1, 2 * root.veil);
         Rectangle {
-            x: 24px;
-            y: 24px;
-            width: parent.width - 48px;
-            height: parent.height - 48px;
+            property <float> size: 0.97 + 0.03 * root.veil;
+            width: (parent.width - 48px) * self.size;
+            height: (parent.height - 48px) * self.size;
             border-radius: 28px;
             border-width: 3px;
             border-color: Theme.action;
@@ -86,6 +106,7 @@ export component MainWindow inherits Window {
                 color: Theme.ink;
                 font-size: 28px;
                 font-weight: 600;
+                opacity: Math.max(0, 2 * root.veil - 1);
             }
         }
     }
@@ -94,13 +115,16 @@ export component MainWindow inherits Window {
 export component Tray inherits SystemTrayIcon {
     in property <string> state;
     in property <bool> has-devices;
+    in property <bool> is-paused;
     callback open();
+    callback set-paused(bool);
     callback send-clipboard();
     callback send-files();
+    callback send-folder();
     callback history();
     callback quit();
 
-    icon: @image-url("images/navette.svg");
+    icon: root.is-paused ? @image-url("images/navette-paused.svg") : @image-url("images/navette.svg");
     title: "Navette";
     tooltip: root.state == "" ? "Navette" : "Navette – " + root.state;
     clicked => { root.open(); }
@@ -122,9 +146,19 @@ export component Tray inherits SystemTrayIcon {
             activated => { root.send-files(); }
         }
         MenuItem {
+            title: @tr("Send a folder…");
+            enabled: root.has-devices;
+            activated => { root.send-folder(); }
+        }
+        MenuItem {
             title: @tr("Send my last copy");
             enabled: root.has-devices;
             activated => { root.send-clipboard(); }
+        }
+        MenuItem {
+            title: root.is-paused ? @tr("Resume") : @tr("Pause for an hour");
+            enabled: root.has-devices;
+            activated => { root.set-paused(!root.is-paused); }
         }
         MenuSeparator { }
         MenuItem {

@@ -1,0 +1,117 @@
+// Two devices were just linked: the icons join, a line goes from one device to the other, and the shuttle follows it.
+import { Theme } from "theme.slint";
+import { Icon, Silent } from "components.slint";
+import { CheckPictures } from "check-icons.slint";
+import { Kinds } from "kinds.slint";
+import { Device, Model } from "model.slint";
+
+component LinkedDevice inherits Rectangle {
+    in property <Device> device;
+    width: 140px;
+    VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 64px;
+                height: 64px;
+                border-radius: 21px;
+                background: Theme.hollow;
+                Icon {
+                    source: Kinds.icon(root.device.kind);
+                    width: 30px;
+                    height: 30px;
+                }
+            }
+        }
+        Silent {
+            text: Kinds.name(root.device);
+            font-size: 14px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+}
+
+export component Linked inherits Rectangle {
+    // From 0 to 1, once. At 1, everything is said.
+    property <float> time: 0;
+    animate time { duration: 1500ms; }
+    init => { root.time = 1; }
+
+    // How much is done of what starts and ends at these times.
+    pure function part(start: float, end: float) -> float {
+        return Math.clamp((root.time - start) / (end - start), 0, 1);
+    }
+    pure function soft(share: float) -> float { return 1 - Math.pow(1 - share, 3); }
+
+    property <float> together: soft(part(0, 0.28));
+    property <float> apart: soft(part(0.24, 0.50));
+    property <float> line: soft(part(0.42, 0.66));
+    property <float> flight: part(0.52, 0.90);
+    property <float> end: soft(part(0.86, 1));
+    // Between the middles of the two devices.
+    property <length> reach: Math.min(130px, (root.width - 140px) / 2);
+    height: 118px;
+    accessible-role: none;
+
+    for icon[index] in Model.icons: Image {
+        property <float> size: 1 - 0.5 * root.together;
+        x: root.width / 2 - self.width / 2 + (index - 1.5) * 72px * (1 - root.together);
+        y: 32px - self.height / 2 + 6px;
+        width: 56px * self.size;
+        height: self.width;
+        source: CheckPictures.all[icon];
+        opacity: 1 - root.part(0.18, 0.30);
+        accessible-role: none;
+    }
+
+    Rectangle {
+        x: root.width / 2 - root.reach + 44px;
+        y: 30px;
+        width: (root.reach * 2 - 88px) * root.line;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.connected;
+    }
+    LinkedDevice {
+        x: root.width / 2 - 70px - root.reach * (0.6 + 0.4 * root.apart);
+        y: 0;
+        opacity: root.apart;
+        device: Model.this-device;
+    }
+    LinkedDevice {
+        x: root.width / 2 - 70px + root.reach * (0.6 + 0.4 * root.apart);
+        y: 0;
+        opacity: root.apart;
+        device: Model.new-device;
+    }
+    Image {
+        x: root.width / 2 - self.width / 2 + (root.flight * 2 - 1) * (root.reach - 40px);
+        y: 32px - self.height / 2;
+        width: 46px;
+        height: 46px;
+        source: @image-url("images/shuttle.svg");
+        transform-rotation: 42deg;
+        opacity: Math.min(1, 6 * Math.min(root.flight, 1 - root.flight));
+        accessible-role: none;
+    }
+    Rectangle {
+        property <float> size: 0.5 + 0.5 * root.end;
+        width: 30px * self.size;
+        height: self.width;
+        x: (root.width - self.width) / 2;
+        y: 32px - self.height / 2;
+        border-radius: self.width / 2;
+        background: Theme.connected;
+        opacity: root.end;
+        Icon {
+            source: @image-url("images/check.svg");
+            width: 18px * parent.size;
+            height: self.width;
+            colorize: Theme.background;
+        }
+    }
+}

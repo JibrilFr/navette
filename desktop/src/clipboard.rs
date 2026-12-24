@@ -1,11 +1,11 @@
 //! The clipboard of Windows.
 
-use crate::picture;
+use crate::{picture, trial};
 use clipboard_win::options::NoClear;
 use clipboard_win::{ErrorCode, SysResult, formats, raw};
 use navette_client::app::ExchangeContent;
 use std::num::NonZeroU32;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -76,6 +76,10 @@ pub(crate) fn read() -> SysResult<Option<Clip>> {
         Png(Vec<u8>),
         Bitmap(Vec<u8>),
     }
+    if let Some(directory) = trial::directory() {
+        let copied = trial::copied(directory);
+        return Ok(copied.map(|(content, is_own)| Clip::Content { content, is_private: false, is_own }));
+    }
     let opened = Opened::new()?;
     if raw::is_format_avail(formats::CF_HDROP) {
         let mut files = Vec::new();
@@ -122,6 +126,10 @@ pub(crate) fn place(content: &ExchangeContent, privacy: Privacy) -> SysResult<Op
         }
         ExchangeContent::Text(_) => None,
     };
+    if let Some(directory) = trial::directory() {
+        trial::place(directory, content)?;
+        return Ok(Some(NonZeroU32::MIN));
+    }
     let opened = Opened::new()?;
     raw::empty()?;
     if privacy != Privacy::None {
@@ -150,13 +158,16 @@ pub(crate) fn place(content: &ExchangeContent, privacy: Privacy) -> SysResult<Op
 
 /// Empties the clipboard, unless something else was copied since.
 pub(crate) fn erase(placed: NonZeroU32) -> SysResult<()> {
+    if let Some(directory) = trial::directory() {
+        return Ok(trial::erase(directory)?);
+    }
     let _opened = Opened::new()?;
     if raw::seq_num() == Some(placed) { raw::empty() } else { Ok(()) }
 }
 
 /// Empties the clipboard if it has a one-time copy. Only for when Navette starts or closes.
 pub(crate) fn erase_one_time() {
-    if !has(ONE_TIME) {
+    if trial::directory().is_some() || !has(ONE_TIME) {
         return;
     }
     if let Ok(_opened) = Opened::new()
@@ -167,6 +178,49 @@ pub(crate) fn erase_one_time() {
 }
 
 const ERROR_INVALID_DATA: i32 = 13;
+
+/// Tells when something is copied.
+pub(crate) enum Watcher {
+    Windows(clipboard_win::Monitor),
+    Trial(&'static Path),
+}
+
+impl Watcher {
+    /// Time left to the app that copies.
+    const SETTLING: Duration = Duration::from_millis(120);
+
+    pub(crate) fn new() -> SysResult<Self> {
+        match trial::directory() {
+            Some(directory) => Ok(Self::Trial(directory)),
+            None => clipboard_win::Monitor::new().map(Self::Windows),
+        }
+    }
+
+    /// Waits for the next copy, or for several in a row. Returns when each one was made, or nothing if Windows does not
+    /// tell anymore.
+    pub(crate) fn wait(&mut self) -> Option<Vec<Instant>> {
+        let monitor = match self {
+            Self::Windows(monitor) => monitor,
+            Self::Trial(directory) => {
+                trial::wait_for_copy(directory);
+                return Some(vec![Instant::now()]);
+            }
+        };
+        if !matches!(monitor.recv(), Ok(true)) {
+            return None;
+        }
+        // The other app often needs the clipboard again just after: reading at once would make its copy fail.
+        let start = Instant::now();
+        let mut times = vec![start];
+        while start.elapsed() < Self::SETTLING {
+            sleep(Duration::from_millis(10));
+            while let Ok(true) = monitor.try_recv() {
+                times.push(Instant::now());
+            }
+        }
+        Some(times)
+    }
+}
 
 fn has(name: &str) -> bool {
     raw::register_format(name).is_some_and(|format| raw::is_format_avail(format.get()))

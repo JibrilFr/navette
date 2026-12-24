@@ -5,6 +5,17 @@ export enum PairingStep { none, opening, showing, showing-code, comparing, finis
 export enum LinkStep { local, connecting, connected, waiting }
 export enum ExchangeKind { text, secret, image, file }
 
+// How far something that was sent went.
+export enum DeliveryStep { unknown, sending, waiting, stored, arrived, replaced, missed, refused, cancelled }
+// A photo asked to a phone: it answers with the photo, or it is not there.
+export enum PhotoStep { none, asked, away }
+// The first try, suggested once after the first pairing.
+export enum TryStep { none, suggested, done }
+export enum TransferStep { preparing, moving, checking }
+export enum SizeUnit { kilobytes, megabytes, gigabytes }
+// Whether what is copied here leaves by itself, and whether what is copied elsewhere arrives.
+export enum Sharing { nothing, leaving, arriving, both }
+
 // Why something did not work. The texts are in texts.slint.
 export enum Problem {
     none, unreachable, no-local-network, not-a-relay, invalid-address, no-setup-code, not-set-up, refused, removed, busy,
@@ -27,18 +38,65 @@ export struct Device {
     is-kept: bool,
 }
 
+export struct Delivery {
+    step: DeliveryStep,
+    // The devices it is about, as a person says them.
+    devices: string,
+    are-several: bool,
+    can-resend: bool,
+}
+
+// The start of a name can be cut, but not its end.
 export struct Exchange {
     id: string,
     kind: ExchangeKind,
-    text: string,
+    name-start: string,
+    name-end: string,
     // Empty for a copy sent to every device.
     device: string,
     is-sent: bool,
     time: string,
+    delivery: Delivery,
+}
+
+// Something that the person just sent.
+export struct Sending {
+    // The same as long as the line is there, even when it is sent again.
+    place: int,
+    ids: string,
+    // The number of files, or 0 for the clipboard.
+    count: int,
+    name: string,
+    name-start: string,
+    name-end: string,
+    delivery: Delivery,
+}
+
+// A large file on its way.
+export struct Transfer {
+    id: string,
+    is-sent: bool,
+    name: string,
+    name-start: string,
+    name-end: string,
+    device: string,
+    step: TransferStep,
+    // From 0 to 1.
+    share: float,
+    // How much was done, and how fast.
+    amount: string,
+}
+
+// A file that did not leave.
+export struct NotSent {
+    title: string,
+    reason: string,
 }
 
 export global Model {
     in-out property <Screen> screen: home;
+    // How far the screen that is shown is from the first one.
+    in-out property <int> depth: -1;
     in property <bool> is-ready;
     in property <bool> has-network;
     in property <bool> is-broken;
@@ -51,25 +109,42 @@ export global Model {
     // The devices to choose from, the last one chosen first.
     in property <[Device]> choices;
     in property <[Problem]> problems;
+    // The network does not want this device anymore: removed, relay-refused, or none.
+    in property <Problem> out: none;
+    in property <Sharing> sharing;
+    // The time when the pause ends. It is empty without a pause.
+    in property <string> paused-until;
     in property <[Exchange]> exchanges;
+    // Each one is one more when something went from one device to another, waits for a device, or arrived here.
+    in property <int> passages;
+    in property <int> departures;
+    in property <int> arrivals;
+    // The last exchange that arrived here.
+    in property <string> newest;
     in-out property <Device> device;
     // The phone that rings to be found, and the one that may not ring.
     in-out property <string> ringing-device;
     in-out property <string> silent-device;
+    in-out property <PhotoStep> photo-step: none;
+    in-out property <string> photo-device;
 
     in property <PairingStep> pairing;
     in property <Problem> pairing-problem;
     in property <string> code;
     in property <image> qr;
+    // The devices that were just linked.
+    in property <Device> this-device;
+    in property <Device> new-device;
     // Positions in the list of CheckIcons.
     in property <[int]> icons;
 
     // The answer to the last thing asked.
     in property <bool> is-busy;
     in-out property <Problem> problem: none;
-    in-out property <bool> was-sent;
-    // The device that just received files.
-    in property <string> files-sent-to;
+    in-out property <TryStep> try-step: none;
+    in property <[Transfer]> transfers;
+    in property <[Sending]> sendings;
+    in property <[NotSent]> not-sent;
 
     in property <string> setup-code;
     in property <[string]> recovery-words;
@@ -82,6 +157,11 @@ export global Model {
     in property <bool> starts-with-windows;
     in property <bool> has-menu;
     in property <bool> notifies-copies;
+    // The keys that open the recent exchanges. It is empty when there are none.
+    in property <string> shortcut;
+    in property <[string]> shortcuts;
+    // Another program already uses them.
+    in property <bool> is-shortcut-taken;
 
     callback open-cloudflare();
     callback copy-text(string);
@@ -101,11 +181,15 @@ export global Model {
     callback invite(bool);
     callback answer-icons(bool);
     callback close-pairing();
+    // Another screen came instead: it goes on without the person otherwise.
+    callback stop-pairing();
     callback rename(string, string);
     callback remove(string);
     callback share(string, bool, bool);
     callback ring(string, bool);
+    callback ask-photo(string);
     callback send-clipboard();
+    callback resume();
     callback pick-files(string);
     callback send-files-to(string);
     callback cancel-files();
@@ -113,8 +197,17 @@ export global Model {
     callback forget(string);
     callback forget-all();
     callback leave();
+    // Leaves this network, then opens the screen to join one.
+    callback join-again();
+    callback resend(string);
+    callback dismiss(string);
+    // Stops what was sent, wherever it is.
+    callback cancel(string);
+    callback cancel-transfer(string);
+    callback forget-not-sent();
     callback set-starts-with-windows(bool);
     callback set-has-menu(bool);
     callback set-notifies-copies(bool);
+    callback set-shortcut(string);
     callback set-system-colors(bool);
 }

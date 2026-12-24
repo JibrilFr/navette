@@ -1,0 +1,50 @@
+//! Gives the names of the interface to what goes wrong in the core.
+
+use crate::ui::Problem;
+use navette_client::app::{self, Failure};
+
+impl From<Failure> for Problem {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Unreachable => Self::Unreachable,
+            Failure::NoLocalNetwork => Self::NoLocalNetwork,
+            Failure::NotARelay => Self::NotARelay,
+            Failure::InvalidAddress => Self::InvalidAddress,
+            Failure::NoSetupCode => Self::NoSetupCode,
+            Failure::NotSetUp => Self::NotSetUp,
+            Failure::Refused => Self::Refused,
+            Failure::Removed => Self::Removed,
+            Failure::Busy => Self::Busy,
+            Failure::OtherDeviceLeft => Self::OtherDeviceLeft,
+            Failure::InvalidCode => Self::InvalidCode,
+            Failure::ExpiredCode => Self::ExpiredCode,
+            Failure::CodeNotFound => Self::CodeNotFound,
+            Failure::InvalidWords => Self::InvalidWords,
+            Failure::InvalidName => Self::InvalidName,
+            Failure::TooLarge => Self::TooLarge,
+            Failure::TooManyItems => Self::TooManyItems,
+            Failure::NoRecipient => Self::NoRecipient,
+            Failure::NoNetwork => Self::NoNetwork,
+            Failure::NotFound => Self::NotFound,
+            Failure::NotAllowed => Self::NotAllowed,
+            Failure::Storage => Self::Storage,
+            // The person knows it.
+            Failure::Cancelled => Self::None,
+            Failure::Unexpected => Self::Unexpected,
+        }
+    }
+}
+
+impl From<app::Problem> for Problem {
+    fn from(problem: app::Problem) -> Self {
+        match problem {
+            app::Problem::Conflict => Self::Conflict,
+            app::Problem::Removed => Self::Removed,
+            app::Problem::Refused => Self::RelayRefused,
+            app::Problem::WrongRecoveryKey => Self::WrongRecoveryKey,
+            app::Problem::RelayFull => Self::RelayFull,
+            app::Problem::NeedsUpdate => Self::NeedsUpdate,
+            app::Problem::Storage => Self::Storage,
+        }
+    }
+}

@@ -1,21 +1,35 @@
 //! Gives the state of the core to the window. Everything here runs in the thread of the window.
 
-use crate::session::Session;
-use crate::ui::{self, LinkStep, MainWindow, Model, PairingStep, Problem, Screen, Texts};
-use crate::{integration, notify};
+use crate::passages::Passages;
+use crate::ui::{self, LinkStep, MainWindow, Model, PairingStep, Problem, Screen, Sharing, Texts, TryStep};
+use crate::{first_try, integration, names, sent, shortcut, trial};
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
-use navette_client::app::{self, Exchange, ExchangeKind, Failure, LinkState, Network, Pairing, State};
+use navette_client::app::{self, Exchange, ExchangeKind, LinkState, Network, Pairing, State};
 use navette_core::device::DeviceKind;
+use slint::winit_030::{
+    WinitWindowAccessor as _, winit::platform::windows::Color, winit::platform::windows::WindowExtWindows as _,
+};
 use slint::{ComponentHandle as _, Image, Model as _, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel};
-use std::time::Duration;
 
 /// Shows the window, in front of the others.
 pub(crate) fn open(window: &MainWindow) {
-    use slint::winit_030::WinitWindowAccessor as _;
     // Without a window, the icon near the clock is still there.
     let _ = window.show();
     window.window().set_minimized(false);
-    window.window().with_winit_window(slint::winit_030::winit::window::Window::focus_window);
+    // A trial does not take the keyboard while its developer types elsewhere.
+    if trial::directory().is_none() {
+        window.window().with_winit_window(slint::winit_030::winit::window::Window::focus_window);
+    }
+    paint_bar(window);
+}
+
+/// Gives the title bar the color of the sky. Windows 10 keeps its own.
+pub(crate) fn paint_bar(window: &MainWindow) {
+    let sky = window.get_bar();
+    window.window().with_winit_window(|bar| {
+        bar.set_title_background_color(Some(Color::from_rgb(sky.red(), sky.green(), sky.blue())));
+        bar.set_title_text_color(Color::from_rgb(u8::MAX, u8::MAX, u8::MAX));
+    });
 }
 
 /// Goes back to the first screen, or to the recovery words if the person has not kept them yet.
@@ -26,10 +40,10 @@ pub(crate) fn home(window: &MainWindow) {
 }
 
 /// Changes only the rows that differ: the others keep the focus of the keyboard.
-fn update<T: Clone + PartialEq + 'static>(
+pub(crate) fn update<T: Clone + PartialEq + 'static, K: PartialEq>(
     current: &ModelRc<T>,
     new: Vec<T>,
-    key: impl Fn(&T) -> SharedString,
+    key: impl Fn(&T) -> K,
 ) -> Option<ModelRc<T>> {
     let Some(rows) = current.as_any().downcast_ref::<VecModel<T>>() else {
         return Some(ModelRc::new(VecModel::from(new)));
@@ -68,10 +82,16 @@ pub(crate) fn state(window: &MainWindow, state: &State) {
     } else if had_network {
         model.set_devices([].into());
         model.set_connected_count(0);
+        model.set_out(Problem::None);
+        model.set_try_step(TryStep::None);
         model.set_recovery_words([].into());
         model.set_screen(Screen::Home);
     }
+    let was_done = model.get_pairing() == PairingStep::Done;
     show_pairing(&model, &state.pairing);
+    if !was_done && model.get_pairing() == PairingStep::Done {
+        first_try::suggest(window);
+    }
 }
 
 fn show_network(window: &MainWindow, model: &Model<'_>, network: &Network) {
@@ -86,8 +106,18 @@ fn show_network(window: &MainWindow, model: &Model<'_>, network: &Network) {
         LinkState::Waiting(_) => LinkStep::Waiting,
     });
     model.set_relay(network.relay.clone().unwrap_or_default().into());
-    let problems: Vec<_> = network.problems.iter().copied().map(Problem::from).collect();
+    let (out, problems): (Vec<_>, Vec<_>) = network
+        .problems
+        .iter()
+        .copied()
+        .map(Problem::from)
+        .partition(|problem| matches!(problem, Problem::Removed | Problem::RelayRefused));
+    // To be removed is certain: it comes first.
+    model
+        .set_out(out.iter().find(|problem| **problem == Problem::Removed).or(out.first()).copied().unwrap_or_default());
     model.set_problems(problems.as_slice().into());
+    model.set_sharing(sharing(&network.devices));
+    show_linked(model, &devices);
     let current = model.get_device().id;
     if let Some(device) = devices.iter().find(|device| device.id == current) {
         model.set_device(device.clone());
@@ -96,6 +126,31 @@ fn show_network(window: &MainWindow, model: &Model<'_>, network: &Network) {
     }
     if let Some(devices) = update(&model.get_devices(), devices, |device| device.id.clone()) {
         model.set_devices(devices);
+    }
+}
+
+/// Remembers which device was just added, to show both of them.
+fn show_linked(model: &Model<'_>, devices: &[ui::Device]) {
+    let known: Vec<_> = model.get_devices().iter().map(|device| device.id).collect();
+    let mut new: Vec<_> = devices.iter().filter(|device| !device.is_this && !known.contains(&device.id)).collect();
+    // To join a network, any of its devices was near.
+    new.sort_by_key(|device| !device.is_connected);
+    if let Some(new) = new.first() {
+        model.set_new_device((*new).clone());
+    }
+    if let Some(this) = devices.iter().find(|device| device.is_this) {
+        model.set_this_device(this.clone());
+    }
+}
+
+/// Whether what is copied here leaves by itself, and whether what is copied elsewhere arrives.
+fn sharing(devices: &[app::Device]) -> Sharing {
+    let others = || devices.iter().filter(|device| !device.is_this);
+    match (others().any(|device| device.receives_copies), others().any(|device| device.sends_copies)) {
+        (true, true) => Sharing::Both,
+        (true, false) => Sharing::Leaving,
+        (false, true) => Sharing::Arriving,
+        (false, false) => Sharing::Nothing,
     }
 }
 
@@ -170,31 +225,51 @@ fn qr_image(code: &str) -> Image {
     Image::from_rgb8(pixels)
 }
 
+/// Tells the shuttle what just went from one device to another.
+pub(crate) fn passages(window: &MainWindow, passages: &Passages) {
+    let model = window.global::<Model>();
+    if passages.has_moved {
+        model.set_passages(model.get_passages().wrapping_add(1));
+        first_try::succeed(window);
+    } else if passages.is_waiting {
+        model.set_departures(model.get_departures().wrapping_add(1));
+    }
+    if let Some(newest) = &passages.newest {
+        model.set_newest(newest.into());
+        model.set_arrivals(model.get_arrivals().wrapping_add(1));
+    }
+}
+
 pub(crate) fn history(window: &MainWindow, exchanges: &[Exchange]) {
-    let exchanges: Vec<_> = exchanges
-        .iter()
-        .map(|exchange| {
-            let (kind, text) = match &exchange.kind {
-                ExchangeKind::Text { preview } if preview.is_empty() => (ui::ExchangeKind::Secret, String::new()),
-                ExchangeKind::Text { preview } => {
-                    (ui::ExchangeKind::Text, preview.split_whitespace().collect::<Vec<_>>().join(" "))
-                }
-                ExchangeKind::Image => (ui::ExchangeKind::Image, String::new()),
-                ExchangeKind::File { name, .. } => (ui::ExchangeKind::File, name.clone()),
-            };
-            ui::Exchange {
-                id: exchange.id.as_str().into(),
-                kind,
-                text: text.into(),
-                device: exchange.device.as_str().into(),
-                is_sent: exchange.is_sent,
-                time: moment(exchange.time).into(),
-            }
-        })
-        .collect();
+    let texts = window.global::<Texts>();
+    let exchanges: Vec<_> = exchanges.iter().map(|exchange| one_exchange(&texts, exchange)).collect();
     let model = window.global::<Model>();
     if let Some(exchanges) = update(&model.get_exchanges(), exchanges, |exchange| exchange.id.clone()) {
         model.set_exchanges(exchanges);
+    }
+}
+
+fn one_exchange(texts: &Texts<'_>, exchange: &Exchange) -> ui::Exchange {
+    let (kind, name, end) = match &exchange.kind {
+        ExchangeKind::Text { preview } if preview.is_empty() => (ui::ExchangeKind::Secret, String::new(), ""),
+        ExchangeKind::Text { preview } => {
+            (ui::ExchangeKind::Text, preview.split_whitespace().collect::<Vec<_>>().join(" "), "")
+        }
+        ExchangeKind::Image => (ui::ExchangeKind::Image, String::new(), ""),
+        ExchangeKind::File { name, .. } => {
+            let (start, end) = names::split(name);
+            (ui::ExchangeKind::File, start.to_owned(), end)
+        }
+    };
+    ui::Exchange {
+        id: exchange.id.as_str().into(),
+        kind,
+        name_start: name.into(),
+        name_end: end.into(),
+        device: exchange.device.as_str().into(),
+        is_sent: exchange.is_sent,
+        time: moment(exchange.time).into(),
+        delivery: sent::delivery(texts, &exchange.delivery),
     }
 }
 
@@ -209,49 +284,27 @@ pub(crate) fn choose(window: &MainWindow, devices: &[app::Device], files: &str) 
     open(window);
 }
 
-/// Says it in the window, or in a notification if the window is closed.
-pub(crate) fn files_sent(session: &Session, device: String) {
-    session.on_window(move |window| {
-        let model = window.global::<Model>();
-        if model.get_screen() == Screen::Choose {
-            home(window);
-        }
-        model.set_files_sent_to(device.into());
-        let window = window.as_weak();
-        slint::Timer::single_shot(Duration::from_secs(4), move || {
-            if let Some(window) = window.upgrade() {
-                window.global::<Model>().set_files_sent_to(SharedString::new());
-            }
-        });
-    });
-    tell_if_hidden(session, |window| {
-        window.global::<Texts>().invoke_sent_to(window.global::<Model>().get_files_sent_to())
-    });
+/// Whether the person is choosing a device for files.
+pub(crate) fn is_choosing(window: &MainWindow) -> bool {
+    window.global::<Model>().get_screen() == Screen::Choose
 }
 
-pub(crate) fn copy_sent(session: &Session) {
-    session.on_window(|window| {
-        window.global::<Model>().set_was_sent(true);
-        let window = window.as_weak();
-        slint::Timer::single_shot(Duration::from_secs(2), move || {
-            if let Some(window) = window.upgrade() {
-                window.global::<Model>().set_was_sent(false);
-            }
-        });
-    });
-    tell_if_hidden(session, |window| window.global::<Texts>().invoke_copy_sent());
+/// The person chose a device: the first screen shows how far the files go.
+pub(crate) fn leave_choice(window: &MainWindow) {
+    if is_choosing(window) {
+        home(window);
+    }
 }
 
-pub(crate) fn not_sent(session: &Session, problem: Problem) {
-    tell_if_hidden(session, move |window| window.global::<Texts>().invoke_problem(problem));
+/// The person cannot see the window.
+pub(crate) fn is_hidden(window: &MainWindow) -> bool {
+    !window.window().is_visible() || window.window().is_minimized()
 }
 
-fn tell_if_hidden(session: &Session, text: impl FnOnce(&MainWindow) -> SharedString + Send + 'static) {
-    session.on_window(move |window| {
-        if !window.window().is_visible() || window.window().is_minimized() {
-            notify::show(&text(window), None, None);
-        }
-    });
+/// Tells until when the clipboard rests, if it does. It is soon: the time is enough, even after midnight.
+pub(crate) fn pause(window: &MainWindow, until: Option<u64>) {
+    let time = until.and_then(local).map_or_default(|time| write_time(&time));
+    window.global::<Model>().set_paused_until(time.into());
 }
 
 /// What does not come from the core.
@@ -259,65 +312,27 @@ pub(crate) fn settings(window: &MainWindow) {
     let model = window.global::<Model>();
     model.set_starts_with_windows(integration::starts_with_windows());
     model.set_has_menu(integration::has_menu());
+    model.set_shortcuts(ModelRc::new(VecModel::from(shortcut::OFFERED.map(SharedString::from).to_vec())));
     model.set_notifies_copies(integration::choice(integration::NOTIFIES_COPIES));
     window.global::<ui::Theme>().set_uses_system_colors(integration::choice(integration::SYSTEM_COLORS));
 }
 
 /// A short date: only the time today.
 fn moment(milliseconds: u64) -> String {
-    let time = i64::try_from(milliseconds).ok().and_then(|time| Timestamp::from_millisecond(time).ok());
-    time.map_or_default(|time| write_moment(&time.to_zoned_datetime(TimeZone::system()), &ZonedDateTime::now()))
+    local(milliseconds).map_or_default(|time| write_moment(&time, &ZonedDateTime::now()))
+}
+
+fn local(milliseconds: u64) -> Option<ZonedDateTime> {
+    let time = Timestamp::from_millisecond(i64::try_from(milliseconds).ok()?).ok()?;
+    Some(time.to_zoned_datetime(TimeZone::system()))
 }
 
 fn write_moment(time: &ZonedDateTime, now: &ZonedDateTime) -> String {
-    let format = if time.date() == now.date() { "%H:%M" } else { "%d/%m, %H:%M" };
-    time.strftime(format).to_string()
+    if time.date() == now.date() { write_time(time) } else { time.strftime("%d/%m, %H:%M").to_string() }
 }
 
-impl From<Failure> for Problem {
-    fn from(failure: Failure) -> Self {
-        match failure {
-            Failure::Unreachable => Self::Unreachable,
-            Failure::NoLocalNetwork => Self::NoLocalNetwork,
-            Failure::NotARelay => Self::NotARelay,
-            Failure::InvalidAddress => Self::InvalidAddress,
-            Failure::NoSetupCode => Self::NoSetupCode,
-            Failure::NotSetUp => Self::NotSetUp,
-            Failure::Refused => Self::Refused,
-            Failure::Removed => Self::Removed,
-            Failure::Busy => Self::Busy,
-            Failure::OtherDeviceLeft => Self::OtherDeviceLeft,
-            Failure::InvalidCode => Self::InvalidCode,
-            Failure::ExpiredCode => Self::ExpiredCode,
-            Failure::CodeNotFound => Self::CodeNotFound,
-            Failure::InvalidWords => Self::InvalidWords,
-            Failure::InvalidName => Self::InvalidName,
-            Failure::TooLarge => Self::TooLarge,
-            Failure::TooManyItems => Self::TooManyItems,
-            Failure::NoRecipient => Self::NoRecipient,
-            Failure::NoNetwork => Self::NoNetwork,
-            Failure::NotFound => Self::NotFound,
-            Failure::NotAllowed => Self::NotAllowed,
-            Failure::Storage => Self::Storage,
-            // The person knows it.
-            Failure::Cancelled => Self::None,
-            Failure::Unexpected => Self::Unexpected,
-        }
-    }
-}
-
-impl From<app::Problem> for Problem {
-    fn from(problem: app::Problem) -> Self {
-        match problem {
-            app::Problem::Conflict => Self::Conflict,
-            app::Problem::Removed => Self::Removed,
-            app::Problem::Refused => Self::RelayRefused,
-            app::Problem::WrongRecoveryKey => Self::WrongRecoveryKey,
-            app::Problem::RelayFull => Self::RelayFull,
-            app::Problem::NeedsUpdate => Self::NeedsUpdate,
-            app::Problem::Storage => Self::Storage,
-        }
-    }
+fn write_time(time: &ZonedDateTime) -> String {
+    time.strftime("%H:%M").to_string()
 }
 
 #[cfg(test)]
@@ -335,10 +350,31 @@ mod tests {
     }
 
     #[test]
+    fn a_clipboard_that_nobody_shares_is_not_shared() {
+        let device = |is_this, receives_copies, sends_copies| app::Device {
+            id: String::new(),
+            name: String::new(),
+            kind: DeviceKind::Phone,
+            is_this,
+            is_connected: true,
+            last_seen: None,
+            receives_copies,
+            sends_copies,
+        };
+        let this = device(true, true, true);
+        assert_eq!(sharing(std::slice::from_ref(&this)), Sharing::Nothing);
+        assert_eq!(sharing(&[this.clone(), device(false, false, false)]), Sharing::Nothing);
+        assert_eq!(sharing(&[this.clone(), device(false, true, false)]), Sharing::Leaving);
+        assert_eq!(sharing(&[this.clone(), device(false, false, true)]), Sharing::Arriving);
+        assert_eq!(sharing(&[this, device(false, false, true), device(false, true, false)]), Sharing::Both);
+    }
+
+    #[test]
     fn the_date_is_only_written_for_another_day() {
         let now: ZonedDateTime = "2026-03-04T18:30[UTC]".parse().unwrap();
         let time = |text: &str| write_moment(&text.parse().unwrap(), &now);
         assert_eq!(time("2026-03-04T08:05[UTC]"), "08:05");
         assert_eq!(time("2026-03-03T08:05[UTC]"), "03/03, 08:05");
+        assert_eq!(write_time(&"2026-03-05T00:15[UTC]".parse().unwrap()), "00:15", "a pause can end after midnight");
     }
 }

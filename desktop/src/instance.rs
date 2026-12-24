@@ -1,5 +1,6 @@
 //! Only one Navette runs for a person. Starting it again gives an order to the first one.
 
+use crate::random;
 use std::fs::{self, File, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -20,6 +21,8 @@ pub(crate) enum Order {
     Background,
     /// Show the recent exchanges.
     History,
+    /// Show them in the small window near the mouse, or close it.
+    Quick,
     /// Send the clipboard.
     SendClipboard,
     /// Send these files.
@@ -35,6 +38,7 @@ impl Order {
             }
             Some((first, _)) if first == "--background" => Self::Background,
             Some((first, _)) if first == "--history" => Self::History,
+            Some((first, _)) if first == "--quick" => Self::Quick,
             Some((first, _)) if first == "--send-clipboard" => Self::SendClipboard,
             _ => Self::Open,
         }
@@ -71,9 +75,7 @@ pub(crate) fn start(directory: &Path, arguments: &[String]) -> std::io::Result<S
         }
         Err(TryLockError::Error(error)) => return Err(error),
     }
-    let mut random = [0_u8; 16];
-    getrandom::fill(&mut random).map_err(std::io::Error::other)?;
-    let name = format!(r"\\.\pipe\navette-{:032x}", u128::from_be_bytes(random));
+    let name = format!(r"\\.\pipe\navette-{}", random::name()?);
     let server = runtime
         .block_on(async { ServerOptions::new().access_outbound(false).first_pipe_instance(true).create(&name) })?;
     fs::write(place, &name)?;

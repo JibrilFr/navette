@@ -7,6 +7,9 @@ export global Theme {
     in-out property <bool> uses-system-colors: false;
     out property <bool> is-dark: Palette.color-scheme == ColorScheme.dark;
 
+    // Instead of the choice made in Windows.
+    public function force(is-dark: bool) { Palette.color-scheme = is-dark ? ColorScheme.dark : ColorScheme.light; }
+
     out property <color> background: is-dark ? #0E1130 : #FFF8F3;
     out property <color> surface: is-dark ? #191D47 : #FFFFFF;
     // Behind icons and secondary buttons.

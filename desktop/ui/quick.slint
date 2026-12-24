@@ -1,0 +1,201 @@
+// The recent exchanges, near the mouse: a shortcut opens them from anywhere in Windows.
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Icon, Name, SilentSoft, Soft } from "components.slint";
+import { Exchanges } from "exchanges.slint";
+import { Exchange, ExchangeKind } from "model.slint";
+
+component QuickRow inherits Rectangle {
+    in property <Exchange> exchange;
+    in property <bool> is-selected;
+    callback pointed();
+    callback clicked();
+
+    accessible-role: list-item;
+    accessible-label: Exchanges.subject(exchange) + exchange.name-end + ", " + Exchanges.origin(exchange);
+    accessible-item-selectable: true;
+    accessible-item-selected: is-selected;
+    accessible-action-default => { root.clicked(); }
+
+    height: 54px;
+    border-radius: 14px;
+    background: is-selected ? Theme.hollow : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Exchanges.icon(root.exchange.kind);
+                width: 20px;
+                height: 20px;
+                colorize: Theme.soft;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Name {
+                start: Exchanges.subject(root.exchange);
+                end: root.exchange.name-end;
+            }
+            SilentSoft {
+                text: Exchanges.origin(root.exchange);
+                font-size: 13px;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        // Not when a row only comes under a mouse that does not move.
+        moved => { root.pointed(); }
+        pointer-event(event) => { if (event.kind == PointerEventKind.move) { root.pointed(); } }
+        clicked => { root.clicked(); }
+    }
+}
+
+export component QuickWindow inherits Window {
+    in property <[Exchange]> exchanges;
+    // How many of them it has room for. It does not change while the person searches.
+    in property <int> rows: 1;
+    in property <bool> is-searching;
+    out property <length> full-width: self.width;
+    out property <length> full-height: self.height;
+    property <int> selected;
+    property <length> row-height: 54px;
+    callback search(string);
+    callback choose(string);
+    callback leave();
+
+    title: @tr("Recent exchanges");
+    icon: @image-url("images/navette.svg");
+    no-frame: true;
+    always-on-top: true;
+    width: 440px;
+    height: root.rows * root.row-height + 101px;
+    background: Theme.surface;
+    default-font-family: Theme.font;
+    default-font-size: 15px;
+
+    // It is as new each time it opens.
+    public function begin() {
+        field.text = "";
+        root.selected = 0;
+        list.content-y = 0;
+        field.focus();
+    }
+
+    // The list scrolls just enough to show it.
+    function select(index: int) {
+        root.selected = Math.max(0, Math.min(index, root.exchanges.length - 1));
+        list.content-y = Math.max(-root.selected * root.row-height,
+            Math.min(list.content-y, list.height - (root.selected + 1) * root.row-height));
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 58px;
+            padding-left: 20px;
+            padding-right: 20px;
+            Rectangle {
+                field := TextInput {
+                    height: 100%;
+                    vertical-alignment: center;
+                    single-line: true;
+                    color: Theme.ink;
+                    font-size: 16px;
+                    selection-background-color: Theme.soft;
+                    selection-foreground-color: Theme.background;
+                    accessible-label: @tr("Search");
+                    accessible-description: root.selected < root.exchanges.length
+                        ? Exchanges.subject(root.exchanges[root.selected]) + root.exchanges[root.selected].name-end : "";
+                    edited => {
+                        root.search(self.text);
+                        root.select(0);
+                    }
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape) {
+                            root.leave();
+                            return accept;
+                        }
+                        if (event.text == Key.Return) {
+                            if (root.selected < root.exchanges.length) { root.choose(root.exchanges[root.selected].id); }
+                            return accept;
+                        }
+                        if (event.text == Key.DownArrow) {
+                            root.select(root.selected + 1);
+                            return accept;
+                        }
+                        if (event.text == Key.UpArrow) {
+                            root.select(root.selected - 1);
+                            return accept;
+                        }
+                        if (event.text == Key.PageDown) {
+                            root.select(root.selected + root.rows);
+                            return accept;
+                        }
+                        if (event.text == Key.PageUp) {
+                            root.select(root.selected - root.rows);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                if field.text == "": SilentSoft {
+                    x: 2px;
+                    text: @tr("Search");
+                    font-size: 16px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            list := ScrollView {
+                x: 8px;
+                y: 4px;
+                width: parent.width - 16px;
+                height: root.rows * root.row-height;
+                content-width: self.width;
+                content-height: root.exchanges.length * root.row-height;
+                horizontal-scrollbar-policy: always-off;
+                for exchange[index] in root.exchanges: QuickRow {
+                    y: index * root.row-height;
+                    width: parent.width;
+                    exchange: exchange;
+                    is-selected: index == root.selected;
+                    pointed => { root.selected = index; }
+                    clicked => { root.choose(exchange.id); }
+                }
+            }
+            if root.exchanges.length == 0: Soft {
+                x: 20px;
+                y: 4px;
+                width: parent.width - 40px;
+                height: root.row-height;
+                text: root.is-searching ? @tr("Nothing found") : @tr("What you send and receive will appear here.");
+                vertical-alignment: center;
+                accessible-live-region: polite;
+            }
+        }
+        HorizontalLayout {
+            height: 34px;
+            padding-left: 20px;
+            padding-right: 20px;
+            Soft {
+                text: root.selected >= root.exchanges.length ? @tr("Esc to close")
+                    : root.exchanges[root.selected].kind == ExchangeKind.file ? @tr("Enter to show the file, Esc to close")
+                    : @tr("Enter to copy, Esc to close");
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
