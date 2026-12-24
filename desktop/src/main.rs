@@ -66,6 +66,7 @@ use instance::{Order, Start};
 use session::Session;
 use slint::{ComponentHandle as _, Model as _};
 use std::error::Error;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use ui::{MainWindow, Model, Texts, Theme, Tray};
@@ -81,6 +82,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => dirs::data_local_dir().ok_or("no place for the data")?.join("Navette"),
     };
     std::fs::create_dir_all(&directory)?;
+    if Order::parse(&arguments) == Order::Quit {
+        return quit(&directory, &arguments);
+    }
     let is_updated = arguments.first().is_some_and(|first| first == replace::UPDATED);
     if is_updated {
         arguments.remove(0);
@@ -147,6 +151,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Stops the Navette that runs, if there is one. The installer then puts another one in its place.
+fn quit(directory: &Path, arguments: &[String]) -> Result<(), Box<dyn Error>> {
+    if !instance::wait_for_end(directory, Duration::ZERO) {
+        let _ = instance::start(directory, arguments, Duration::ZERO)?;
+    }
+    if instance::wait_for_end(directory, replace::CLOSING_TIME) { Ok(()) } else { Err("it still runs".into()) }
+}
+
 thread_local! {
     /// The files that the Explorer sends one by one. It only exists in the thread of the window.
     static GATHERER: std::cell::Cell<Option<Gatherer>> = const { std::cell::Cell::new(None) };
@@ -160,6 +172,8 @@ fn receive(window: &slint::Weak<MainWindow>, session: &Arc<Session>, order: Orde
                 GATHERER.set(Some(gatherer));
             }
         });
+    } else if order == Order::Quit {
+        let _ = slint::quit_event_loop();
     } else if order == Order::Quick {
         let _ = slint::invoke_from_event_loop(quick::toggle);
     } else {

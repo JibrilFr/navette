@@ -46,6 +46,7 @@ Only one Navette runs. Starting it again gives it an order:
 | `navette --send <files and folders>` | Sends them |
 | `navette --send-clipboard` | Sends the last copy |
 | `navette --history` | Shows the recent exchanges |
+| `navette --quit` | Stops the one that runs, and waits for its end. The installer does it |
 | `navette --quick` | Shows them in the small window, near the mouse |
 | `navette --updated <order>` | Waits for the previous version to close. Only an update uses it |
 
@@ -69,3 +70,13 @@ NAVETTE_DIRECTORY=C:/trials/one NAVETTE_LANGUAGE=en NAVETTE_COLORS=dark navette
 | `NAVETTE_UPDATE` | A program that plays the next version. Without this file, GitHub does not answer |
 
 `SLINT_SLOW_ANIMATIONS=4` makes everything four times slower, to look at how it moves.
+
+## Installer
+
+`installer/navette.iss` makes `Navette-Setup.exe` with [Inno Setup](https://jrsoftware.org/isinfo.php), for one account of Windows and without an administrator, so that Navette can still update itself. GitHub makes the published one. To try it:
+
+```powershell
+ISCC.exe /DVersion=1.2.3 /DProgram=<full path of navette.exe> /O<folder> desktop\installer\navette.iss
+```
+
+The removal asks whether to erase what Navette keeps. The files that were received always stay.

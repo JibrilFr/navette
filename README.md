@@ -13,7 +13,7 @@
 Everything is on the [latest release](https://github.com/JibrilFr/navette/releases/latest).
 
 - **Android 10 and later**: download the `.apk`, open it, and allow the installation when Android asks. [Obtainium](https://obtainium.imranr.dev) works too, with the address of this repository.
-- **Windows 10 and 11 (64 bits)**: download `Navette.exe`, put it in a folder where it can stay, and open it. Windows may say that it does not know this app: choose *More info*, then *Run anyway*.
+- **Windows 10 and 11 (64 bits)**: download `Navette-Setup.exe` and open it. No administrator is needed. If you prefer a portable app, download `Navette.exe` instead, and put it in a folder where it can stay. Windows may say that it does not know this app: choose *More info*, then *Run anyway*.
 
 Then open Navette and follow it. For devices that are not on the same network, it helps you create **your own relay**, on a free Cloudflare account. Navette tells you when there is a new version.
 

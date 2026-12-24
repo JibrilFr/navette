@@ -309,8 +309,8 @@ impl Session {
             return;
         }
         match order {
-            // The small window is not here.
-            Order::Background | Order::Quick => {}
+            // The small window and the end are not here.
+            Order::Background | Order::Quick | Order::Quit => {}
             Order::Open => self.on_window(show::open),
             Order::History => self.on_window(|window| {
                 show::open(window);
