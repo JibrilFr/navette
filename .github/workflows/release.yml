@@ -1,0 +1,138 @@
+# Builds and publishes a version, when a tag like `v1.2.3` is pushed. Started by hand, it only builds: nothing is
+# published. Nothing is ever built on the computer of someone.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  # The tag, the workspace and the notes speak of the same version.
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.read.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: node scripts/release.mjs version >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # No cache: what is published only comes from these sources and from the locked dependencies.
+      - run: cargo build --release --locked -p navette-desktop
+      - run: |
+          mkdir out
+          cp target/release/navette.exe out/Navette.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: out
+          retention-days: 7
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    needs: version
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: true
+      - name: Accept the Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Install the Android NDK, that builds the Rust core
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null'
+      - run: rustup toolchain install
+        working-directory: .
+      - name: Install the Android targets and cargo-ndk
+        working-directory: .
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - run: ./gradlew assembleRelease
+      # The key only exists during this step, which runs nothing else than the signing tool of Android.
+      - name: Sign
+        if: github.event_name == 'push'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NAME: Navette-${{ needs.version.outputs.number }}.apk
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$RUNNER_TEMP/key.p12"' EXIT
+          (umask 077 && printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/key.p12")
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          mkdir ../out
+          "$tools/zipalign" -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/key.p12" --ks-type PKCS12 --ks-pass env:KEYSTORE_PASSWORD \
+            --v1-signing-enabled false --out "../out/$NAME" aligned.apk
+          rm -f "../out/$NAME.idsig"
+          "$tools/apksigner" verify --print-certs "../out/$NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: android
+          path: out
+          retention-days: 7
+
+  publish:
+    name: Publish
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    needs: [version, windows, android]
+    permissions:
+      # Creates the release, and signs where its files come from.
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out
+          merge-multiple: true
+      # `latest.json` tells the apps what to download, and the relay is for those who deployed it with GitHub.
+      - run: node scripts/release.mjs files out
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.number }}
+        run: |
+          node scripts/release.mjs notes > notes.md
+          gh release create "v$VERSION" out/* --verify-tag --title "Navette $VERSION" --notes-file notes.md

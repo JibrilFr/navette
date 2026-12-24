@@ -6,20 +6,30 @@
 </p>
 
 > [!WARNING]
-> **Navette is in early development and does not work yet.** Nothing here is ready to install.
-> The design is being written first; code follows. Watch the repository to follow along.
+> **Navette is young, and has not been audited.** Do not rely on it yet for what would put you at risk.
 
-## What Navette will do
+## Install
+
+Everything is on the [latest release](https://github.com/JibrilFr/navette/releases/latest).
+
+- **Android 10 and later**: download the `.apk`, open it, and allow the installation when Android asks. [Obtainium](https://obtainium.imranr.dev) works too, with the address of this repository.
+- **Windows 10 and 11 (64 bits)**: download `Navette.exe`, put it in a folder where it can stay, and open it. Windows may say that it does not know this app: choose *More info*, then *Run anyway*.
+
+Then open Navette and follow it. For devices that are not on the same network, it helps you create **your own relay**, on a free Cloudflare account. Navette tells you when there is a new version.
+
+`gh attestation verify <file> --repo JibrilFr/navette` proves that GitHub built a file from this repository.
+
+## What Navette does
 
 Navette (French for *shuttle*: something that goes back and forth) links your phone and your computers:
 
 - **Copy on one device, paste on another.** What you copy goes to your other devices automatically, and arrives on their clipboard, even when the app is in the background.
-- **Send files** on purpose: from the Android share menu, or with a right-click on your computer. Copying a file never sends it.
+- **Send files** on purpose: from the Android share menu, a right-click or a drop on your computer. Copying a file never sends it.
 - **Works anywhere.** Your devices don't need to be on the same Wi-Fi: they talk through a small relay that **you** deploy for free on Cloudflare, in two clicks. On the same network, they talk directly. Prefer no relay at all? A local-only mode works too, and you can add a relay later without pairing your devices again.
 - **End-to-end encrypted.** Each device has its own keys. The relay only ever sees encrypted packets: it cannot read what you copy or send.
 - **Your devices, your rules.** Every device you add is known to the others; you choose, per device, what goes where. Lose a phone? Remove it from any other device.
 - **Native apps.** Android (Kotlin, Jetpack Compose) and Windows (Rust, Slint). No web view, no Electron.
-- **Later:** phone notifications on your computer, pausing your music when a call comes in, and more — the kind of features KDE Connect has, but working beyond your local network.
+- **Your phone on your computer**, if you turn it on: its notifications, your music that pauses during a call, a phone that rings when you cannot find it. Like KDE Connect, but beyond your local network.
 
 ## How it is built
 
@@ -34,7 +44,7 @@ The encryption lives in a single place, the Rust core, shared by every app.
 
 ## Security
 
-Navette carries passwords, codes and private files, so security comes before features. The [protocol](docs/protocol.md), the [threat model](docs/threat-model.md) and the [design decisions](docs/adr/) are written before the code that implements them; they are drafts for now. **Navette has not been audited.** To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Navette carries passwords, codes and private files, so security comes before features. The [protocol](docs/protocol.md), the [threat model](docs/threat-model.md) and the [design decisions](docs/adr/) are public, and written before the code that implements them. **Navette has not been audited.** To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Contributing
 
