@@ -2,6 +2,8 @@
 import { Delivery, DeliveryStep, Problem, SizeUnit } from "model.slint";
 
 export global Texts {
+    // The name of a button that leaves Navette, for the screen readers.
+    public pure function opens-browser(text: string) -> string { return @tr("{} (opens the browser)", text); }
     public pure function problem(problem: Problem) -> string {
         if (problem == Problem.unreachable) { return @tr("The relay cannot be reached. Check the connection and the address."); }
         if (problem == Problem.no-local-network) { return @tr("The other device cannot be reached. Put both on the same Wi-Fi, and allow Navette if Windows asks."); }

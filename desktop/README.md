@@ -13,16 +13,18 @@ cargo test -p navette-desktop
 |---|---|
 | `ui/main.slint` | The window, and the icon near the clock |
 | `ui/home.slint`, `ui/details.slint`, `ui/start.slint`, `ui/relay.slint`, `ui/pairing.slint` | The screens |
+| `ui/tabs.slint`, `ui/accounts.slint` | The two ways to install the relay, and the accounts that they need |
 | `ui/updates.slint` | The message about a new version, and its settings |
 | `ui/quick.slint` | The small window of the recent exchanges, that a shortcut opens near the mouse |
 | `ui/model.slint` | All that goes between the screens and Rust |
 | `ui/motion.slint`, `ui/sky.slint` | How things move, and the shuttle |
-| `ui/theme.slint`, `ui/components.slint`, `ui/texts.slint` | The colors, the pieces of the screens, the shared texts |
+| `ui/theme.slint`, `ui/components.slint`, `ui/field.slint`, `ui/texts.slint` | The colors, the pieces of the screens, the shared texts |
 | `src/session.rs` | What links the core to the window |
 | `src/show.rs`, `src/sent.rs`, `src/moves.rs` | Give the state of the core to the window |
 | `src/incoming.rs`, `src/received.rs`, `src/links.rs`, `src/codes.rs` | What arrives, and what a notification offers |
 | `src/outgoing.rs`, `src/preparing.rs`, `src/folder.rs` | What the person sends |
 | `src/sendings.rs`, `src/notices.rs` | How far it went, in the window and in the notifications |
+| `src/first_steps.rs` | The order of the screens when this device enters a network |
 | `src/relay.rs` | Installs and updates the relay, with a key of Cloudflare |
 | `src/updates.rs`, `src/replace.rs` | Finds a new version, and puts it in the place of this one |
 | `src/integration.rs` | The place of Navette in Windows, and the choices of the person |
@@ -33,6 +35,7 @@ cargo test -p navette-desktop
 - **The shuttle only moves when something really goes from one device to another.** Only the stars turn, while Navette is connecting. Nothing is only said by a movement: when animations are off in Windows, every change is made at once.
 - **Nothing is opened by itself**: a file or a photo waits for a click. Only a link that the person shared with this computer opens in the browser, unless they turned it off.
 - **The key of Cloudflare is never written**, and never leaves this computer but to Cloudflare.
+- **The logos of Cloudflare and GitHub** belong to them. They are only on the buttons that open their sites, and are shown as they were published, in their own colors.
 - No `unsafe` here: what Windows offers is used through crates that have a safe interface.
 
 ## Orders

@@ -1,0 +1,113 @@
+// Two ways to do the same thing: one of them is shown below.
+import { Theme } from "theme.slint";
+import { Silent } from "components.slint";
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <int> index;
+    in property <bool> is-current;
+    in property <bool> is-enabled;
+    callback chosen();
+
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-enabled: root.is-enabled;
+    accessible-item-index: root.index;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.is-current;
+    accessible-action-default => { if (root.is-enabled) { root.chosen(); } }
+
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    border-radius: 12px;
+    background: touch.has-hover && !root.is-current ? Theme.ink.with-alpha(0.06) : transparent;
+    Silent {
+        width: parent.width - 16px;
+        text: root.text;
+        color: root.is-current ? Theme.background : Theme.ink;
+        opacity: root.is-enabled || root.is-current ? 1 : 0.5;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: no-wrap;
+        overflow: elide;
+        animate color { duration: 160ms; easing: ease-out; }
+    }
+    touch := TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: root.is-enabled && !root.is-current ? pointer : default;
+        clicked => { root.chosen(); }
+    }
+}
+
+// The keyboard stops once on both. Then the arrows go from one to the other.
+export component Tabs inherits Rectangle {
+    in property <string> first;
+    in property <string> second;
+    in property <bool> is-enabled: true;
+    in-out property <bool> is-second: false;
+
+    accessible-role: tab-list;
+    accessible-orientation: Orientation.horizontal;
+    accessible-item-count: 2;
+    accessible-delegate-focus: root.is-second ? 1 : 0;
+
+    height: 48px;
+    border-radius: 16px;
+    background: Theme.hollow;
+
+    scope := FocusScope {
+        enabled: root.is-enabled;
+        focus-on-click: false;
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { root.ensure-visible(ScrollBehavior.smooth); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow || event.text == Key.Home) {
+                root.is-second = false;
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == Key.End) {
+                root.is-second = true;
+                return accept;
+            }
+            reject
+        }
+    }
+    Rectangle {
+        x: 4px + (root.is-second ? self.width : 0px);
+        width: (root.width - 8px) / 2;
+        height: root.height - 8px;
+        border-radius: 12px;
+        background: Theme.ink;
+        opacity: root.is-enabled ? 1 : 0.6;
+        animate x { duration: 160ms; easing: ease-out; }
+    }
+    HorizontalLayout {
+        padding: 4px;
+        Tab {
+            text: root.first;
+            index: 0;
+            is-current: !root.is-second;
+            is-enabled: root.is-enabled;
+            chosen => { root.is-second = false; }
+        }
+        Tab {
+            text: root.second;
+            index: 1;
+            is-current: root.is-second;
+            is-enabled: root.is-enabled;
+            chosen => { root.is-second = true; }
+        }
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        visible: scope.has-focus;
+        border-radius: 19px;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+}

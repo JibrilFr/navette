@@ -1,5 +1,5 @@
 // What the Rust side gives to the screens, and what the screens ask to it.
-export enum Screen { home, way, relay-key, relay-update, create, create-local, words, recover, join, invite, device, history, settings, choose }
+export enum Screen { home, way, relay, relay-update, create-local, words, name, recover, join, invite, device, history, settings, choose }
 export enum DeviceKind { phone, tablet, laptop, desktop, other }
 export enum PairingStep { none, opening, showing, showing-code, comparing, finishing, done, failed }
 export enum LinkStep { local, connecting, connected, waiting }
@@ -137,6 +137,8 @@ export global Model {
 
     in property <PairingStep> pairing;
     in property <Problem> pairing-problem;
+    // At the first launch, the other devices can be added later.
+    in-out property <bool> can-pair-later: false;
     in property <string> code;
     in property <image> qr;
     // The devices that were just linked.
@@ -177,6 +179,7 @@ export global Model {
     in property <bool> has-key-to-delete;
     in property <[Device]> recovered;
     in-out property <bool> is-choosing-devices;
+    // The name that this device has until the person gives it another one.
     in property <string> own-name;
     in property <string> version;
     in property <string> files-to-send;
@@ -192,13 +195,16 @@ export global Model {
     // Another program already uses them.
     in property <bool> is-shortcut-taken;
 
+    callback open-cloudflare-sign-up();
+    callback open-github-sign-up();
+    // The page that installs the relay from a copy on GitHub.
     callback open-cloudflare();
     // The page that creates a key on Cloudflare, and the one that deletes it.
     callback open-key-page();
     callback open-keys();
     // The screen where the key is typed was left.
     callback leave-key();
-    callback install-relay(string, string);
+    callback install-relay(string);
     callback update-relay(string);
     callback forget-installed();
     callback check-updates();
@@ -211,17 +217,21 @@ export global Model {
     // As a PDF file, or as a text.
     callback save-recovery(bool);
     in-out property <bool> was-saved;
-    callback create(string, string, string);
-    callback create-local(string);
+    callback create(string, string);
+    callback create-local();
     callback words-kept();
     callback start-recovery(string, string);
     callback keep(int, bool);
-    callback finish-recovery(string);
-    callback join(string, string, string);
+    callback finish-recovery();
+    // The first name that the person gives to this device, before what comes next.
+    callback name-device(string);
+    callback join(string, string);
     // With a code to type instead of a QR code.
     callback invite(bool);
     callback answer-icons(bool);
     callback close-pairing();
+    // This device was added to a network.
+    callback joined();
     // Another screen came instead: it goes on without the person otherwise.
     callback stop-pairing();
     callback rename(string, string);

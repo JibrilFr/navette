@@ -50,6 +50,11 @@ pub(crate) fn of_cloudflare(failure: Failure) -> Problem {
     }
 }
 
+/// When a device is renamed, the core does not say that it is the name that it refuses.
+pub(crate) fn of_name(failure: Failure) -> Problem {
+    if failure == Failure::Unexpected { Problem::InvalidName } else { failure.into() }
+}
+
 /// And when GitHub does.
 pub(crate) fn of_github(failure: Failure) -> Problem {
     if failure == Failure::Unreachable { Problem::GithubUnreachable } else { failure.into() }
@@ -66,5 +71,16 @@ impl From<app::Problem> for Problem {
             app::Problem::NeedsUpdate => Self::NeedsUpdate,
             app::Problem::Storage => Self::Storage,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_that_is_refused_is_explained() {
+        assert_eq!(of_name(Failure::Unexpected), Problem::InvalidName);
+        assert_eq!(of_name(Failure::Storage), Problem::Storage);
     }
 }

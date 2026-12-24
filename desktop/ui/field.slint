@@ -1,0 +1,61 @@
+// Where the person types something.
+import { Theme } from "theme.slint";
+import { Soft } from "components.slint";
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> is-multiline: false;
+    // What is typed is hidden, like a password.
+    in property <bool> is-secret: false;
+    // It takes the keyboard when it appears.
+    in property <bool> is-first: false;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+    spacing: 6px;
+    init => {
+        if (root.is-first) {
+            input.focus();
+            // What is proposed is replaced by what is typed.
+            input.select-all();
+        }
+    }
+
+    Soft { text: root.label; }
+    Rectangle {
+        height: root.is-multiline ? 84px : 46px;
+        border-radius: 14px;
+        background: Theme.surface;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.ink : Theme.soft;
+        clip: true;
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { input.focus(); }
+        }
+        input := TextInput {
+            x: 14px;
+            y: root.is-multiline ? 10px : 0;
+            width: parent.width - 28px;
+            height: parent.height - (root.is-multiline ? 20px : 0px);
+            vertical-alignment: root.is-multiline ? top : center;
+            single-line: !root.is-multiline;
+            input-type: root.is-secret ? InputType.password : InputType.text;
+            wrap: root.is-multiline ? word-wrap : no-wrap;
+            color: Theme.ink;
+            font-size: 15px;
+            selection-background-color: Theme.soft;
+            selection-foreground-color: Theme.background;
+            accessible-label: root.label;
+            changed has-focus => { if (self.has-focus) { root.ensure-visible(ScrollBehavior.smooth); } }
+            accepted => { root.accepted(); }
+            // No text here needs several lines: they only wrap.
+            key-pressed(event) => {
+                if (root.is-multiline && event.text == Key.Return) {
+                    root.accepted();
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+}
