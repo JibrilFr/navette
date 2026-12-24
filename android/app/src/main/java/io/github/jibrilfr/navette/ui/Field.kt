@@ -28,12 +28,14 @@ fun Field(
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     minLines: Int = 1,
     @StringRes help: Int? = null,
+    @StringRes example: Int? = null,
 ) {
     OutlinedTextField(
         value,
         onChange,
         modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
+        placeholder = example?.let { { Text(stringResource(it)) } },
         supportingText = help?.let { { Text(stringResource(it)) } },
         singleLine = minLines == 1,
         minLines = minLines,

@@ -87,6 +87,7 @@ fun PageTitle(
     modifier: Modifier = Modifier,
 ) = Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
+/** [isPage] when it opens a page in the browser. */
 @Composable
 fun MainButton(
     text: String,
@@ -96,6 +97,7 @@ fun MainButton(
     isMain: Boolean = true,
     isEnabled: Boolean = true,
     isBusy: Boolean = false,
+    isPage: Boolean = false,
 ) {
     val palette = LocalPalette.current
     val colors =
@@ -124,9 +126,19 @@ fun MainButton(
             Icon(painterResource(icon), null, Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
+        if (isPage) PageIcon()
     }
 }
+
+/** Says that a button leaves the app, for the browser. */
+@Composable
+internal fun PageIcon() =
+    Icon(
+        painterResource(R.drawable.ic_page),
+        stringResource(R.string.opens_browser),
+        Modifier.padding(start = 10.dp).size(18.dp),
+    )
 
 /** A rounded frame that groups rows. */
 @Composable

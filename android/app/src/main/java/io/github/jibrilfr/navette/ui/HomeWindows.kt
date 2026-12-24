@@ -101,7 +101,7 @@ fun HomeWindows(
         HomeWindow.NONE -> {}
 
         HomeWindow.NOTIFICATIONS -> {
-            Choice(R.string.notice_title, R.string.notice_text, R.string.notice_allow, null) { isAccepted ->
+            Choice(R.string.notice_title, R.string.notice_text, R.string.go_on, null) { isAccepted ->
                 windows.asked()
                 if (isAccepted) scope.launch { rights.ask(Right.NOTIFICATIONS) }
             }

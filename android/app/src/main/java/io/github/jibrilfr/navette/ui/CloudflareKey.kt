@@ -55,6 +55,7 @@ internal fun KeySteps(
         stringResource(R.string.key_create),
         { openPage(context, relayKeyPage()) },
         isMain = false,
+        isPage = true,
         isEnabled = isEnabled,
     )
     Explanation(R.string.key_create_help)
@@ -72,5 +73,6 @@ internal fun DeleteKeyNotice(modifier: Modifier = Modifier) {
         stringResource(R.string.key_delete_open),
         { openPage(context, KEYS_URL) },
         modifier,
+        isPage = true,
     )
 }
