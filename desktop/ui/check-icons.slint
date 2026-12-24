@@ -2,9 +2,8 @@
 import { Frame, Label } from "components.slint";
 import { Model } from "model.slint";
 
-component CheckIcon inherits VerticalLayout {
-    in property <int> icon;
-    property <[image]> pictures: [
+export global CheckPictures {
+    out property <[image]> all: [
         @image-url("images/check/star.svg"),
         @image-url("images/check/heart.svg"),
         @image-url("images/check/sun.svg"),
@@ -70,6 +69,10 @@ component CheckIcon inherits VerticalLayout {
         @image-url("images/check/puzzle.svg"),
         @image-url("images/check/anchor.svg"),
     ];
+}
+
+component CheckIcon inherits VerticalLayout {
+    in property <int> icon;
     property <[string]> names: [
         @tr("Star"),
         @tr("Heart"),
@@ -144,7 +147,7 @@ component CheckIcon inherits VerticalLayout {
         Image {
             width: 60px;
             height: 60px;
-            source: root.pictures[root.icon];
+            source: CheckPictures.all[root.icon];
         }
     }
     Label {

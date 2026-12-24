@@ -2,9 +2,8 @@
 
 use crate::instance::Order;
 use crate::session::Session;
-use crate::show;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
-use crate::{downloads, integration};
+use crate::{downloads, integration, notify, outgoing, quick, show};
 use navette_client::app::{App, Failure};
 use navette_client::sheet::Sheet;
 use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit::event::WindowEvent};
@@ -14,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -164,6 +164,11 @@ fn connect_pairing(model: &Model<'_>, session: &Arc<Session>) {
             Ok(())
         });
     });
+    on!(model, session, on_stop_pairing, |session| {
+        // What the new screen says stays.
+        let session = Arc::clone(&session);
+        thread::spawn(move || session.app().map(App::close_pairing));
+    });
 }
 
 fn connect_devices(model: &Model<'_>, session: &Arc<Session>) {
@@ -178,8 +183,10 @@ fn connect_devices(model: &Model<'_>, session: &Arc<Session>) {
             app.share_clipboard(from, to, is_shared)
         });
     });
+    on!(model, session, on_ask_photo, |session, device| session.ask_photo(device.into()));
     on!(model, session, on_ring, |session, device, is_on| session.ring(device.into(), is_on));
     on!(model, session, on_send_clipboard, |session| session.send_clipboard());
+    on!(model, session, on_resume, |session| set_paused(&session, false));
     on!(model, session, on_pick_files, |session, device| {
         session.pick_files(Some(String::from(device)).filter(|device| !device.is_empty()));
     });
@@ -202,12 +209,24 @@ fn connect_exchanges(model: &Model<'_>, session: &Arc<Session>) {
         });
     });
     on!(model, session, on_forget_all, |session| {
-        ask(&session, |app| {
-            app.forget_exchanges(None);
+        session.run(|session| {
+            session.app()?.forget_exchanges(None);
+            session.forget_pictures();
             Ok(())
         });
     });
+    on!(model, session, on_resend, |session, ids| session.resend(split(&ids)));
+    on!(model, session, on_dismiss, |session, ids| session.dismiss(split(&ids)));
+    on!(model, session, on_cancel, |session, ids| session.cancel(split(&ids)));
+    on!(model, session, on_cancel_transfer, |session, id| session.cancel_transfer(id.into()));
+    on!(model, session, on_forget_not_sent, |session| session.on_window(outgoing::forget_not_sent));
     on!(model, session, on_leave, |session| session.leave());
+    on!(model, session, on_join_again, |session| session.join_again());
+}
+
+/// The exchanges of a line.
+fn split(ids: &str) -> Vec<String> {
+    ids.split(' ').map(str::to_owned).collect()
 }
 
 /// The settings that belong to Windows. They are read again after each change: Windows may refuse one.
@@ -227,6 +246,12 @@ fn connect_settings(window: &MainWindow, model: &Model<'_>, program: &Path) {
         update(&weak, integration::set_has_menu(is_on, &path, &text));
     });
     let weak = window.as_weak();
+    model.on_set_shortcut(move |keys| {
+        if let Some(window) = weak.upgrade() {
+            update(&weak, quick::set_shortcut(&window, &keys));
+        }
+    });
+    let weak = window.as_weak();
     model.on_set_notifies_copies(move |is_on| {
         update(&weak, integration::set_choice(integration::NOTIFIES_COPIES, is_on));
     });
@@ -241,7 +266,17 @@ fn connect_settings(window: &MainWindow, model: &Model<'_>, program: &Path) {
 
 /// Closing the window leaves the icon, and files can be dropped on it.
 fn connect_window(window: &MainWindow, session: &Arc<Session>) {
-    window.window().on_close_requested(|| CloseRequestResponse::HideWindow);
+    let closer = Arc::clone(session);
+    window.window().on_close_requested(move || {
+        tell_once_that_it_stays(&closer);
+        CloseRequestResponse::HideWindow
+    });
+    let weak = window.as_weak();
+    window.on_bar_changed(move || {
+        if let Some(window) = weak.upgrade() {
+            show::paint_bar(&window);
+        }
+    });
     let files = Gatherer::new(session);
     let (weak, session) = (window.as_weak(), Arc::clone(session));
     window.window().on_winit_window_event(move |_, event| {
@@ -263,6 +298,15 @@ fn connect_window(window: &MainWindow, session: &Arc<Session>) {
         }
         EventResult::Propagate
     });
+}
+
+/// Closing the window may look like the end of Navette: this is explained the first time.
+fn tell_once_that_it_stays(session: &Arc<Session>) {
+    if !integration::choice(integration::KNOWS_ICON) {
+        // If it is not written, the person is only told again.
+        let _ = integration::set_choice(integration::KNOWS_ICON, true);
+        notify::tell(session, |texts| (texts.invoke_stays_open(), Some(texts.invoke_how_to_quit().into())));
+    }
 }
 
 /// Puts together the files that arrive one after the other.
@@ -290,6 +334,12 @@ impl Gatherer {
     }
 }
 
+fn set_paused(session: &Arc<Session>, is_paused: bool) {
+    session.set_paused(is_paused);
+    let until = session.paused_until();
+    session.on_window(move |window| show::pause(window, until));
+}
+
 pub(crate) fn connect_tray(tray: &Tray, window: &MainWindow, session: &Arc<Session>) {
     let weak = window.as_weak();
     tray.on_open(move || {
@@ -300,6 +350,8 @@ pub(crate) fn connect_tray(tray: &Tray, window: &MainWindow, session: &Arc<Sessi
     on!(tray, session, on_history, |session| session.obey(Order::History));
     on!(tray, session, on_send_clipboard, |session| session.obey(Order::SendClipboard));
     on!(tray, session, on_send_files, |session| session.pick_files(None));
+    on!(tray, session, on_send_folder, |session| session.pick_folder());
+    on!(tray, session, on_set_paused, |session, is_paused| set_paused(&session, is_paused));
     tray.on_quit(|| {
         let _ = slint::quit_event_loop();
     });

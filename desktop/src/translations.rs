@@ -3,7 +3,7 @@
 use std::fs::{read_dir, read_to_string};
 use std::path::Path;
 
-/// The first text of each `@tr("…")`, with the component it is in.
+/// The first text of each `@tr("…")`, with the component it is in, or with the context that is given to it.
 fn texts(source: &str) -> Vec<(String, String)> {
     let mut component = "";
     let mut found = Vec::new();
@@ -13,7 +13,12 @@ fn texts(source: &str) -> Vec<(String, String)> {
             component = rest.split(' ').next().unwrap_or_default();
         }
         let after = line.split("@tr(\"").skip(1);
-        found.extend(after.filter_map(|text| Some((component.to_owned(), text.split('"').next()?.to_owned()))));
+        found.extend(after.filter_map(|text| {
+            let mut parts = text.split('"');
+            let (first, then, second) = (parts.next()?, parts.next().unwrap_or_default(), parts.next());
+            let (context, text) = if then.trim() == "=>" { (first, second?) } else { (component, first) };
+            Some((context.to_owned(), text.to_owned()))
+        }));
     }
     found
 }

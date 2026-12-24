@@ -1,0 +1,18 @@
+// What was sent or received, and how it is said.
+import { Exchange, ExchangeKind } from "model.slint";
+
+export global Exchanges {
+    public pure function subject(exchange: Exchange) -> string {
+        return exchange.kind == ExchangeKind.secret ? @tr("Hidden text")
+            : exchange.kind == ExchangeKind.image ? @tr("Image") : exchange.name-start;
+    }
+    public pure function origin(exchange: Exchange) -> string {
+        return (!exchange.is-sent ? @tr("From {}", exchange.device)
+            : exchange.device == "" ? @tr("To your devices") : @tr("To {}", exchange.device)) + "  ·  " + exchange.time;
+    }
+    public pure function icon(kind: ExchangeKind) -> image {
+        if (kind == ExchangeKind.file) { return @image-url("images/file.svg"); }
+        if (kind == ExchangeKind.image) { return @image-url("images/image.svg"); }
+        return @image-url("images/copy.svg");
+    }
+}

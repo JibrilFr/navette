@@ -1,0 +1,371 @@
+// What Navette says to the person: a problem, a question, how far something went.
+import { Theme } from "theme.slint";
+import { Icon, IconButton, Label, MainButton, Name, Pair, Silent, SilentSoft, SmallButton, Soft } from "components.slint";
+import { DeliveryStep, Model, Problem, Sending, TryStep } from "model.slint";
+import { Opening } from "motion.slint";
+import { Texts } from "texts.slint";
+
+// A message that stands out.
+export component Notice inherits Opening {
+    in property <string> text;
+    in property <bool> is-problem: true;
+    border-radius: 16px;
+    background: Theme.hollow;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+    accessible-live-region: is-problem ? assertive : polite;
+    VerticalLayout {
+        padding: 14px;
+        Silent {
+            text: root.text;
+            color: root.is-problem ? Theme.problem : Theme.ink;
+        }
+    }
+}
+
+// Asks before something that cannot be undone. `is-asking` shows the question.
+export component Question inherits Opening {
+    in property <string> question;
+    in property <string> answer;
+    callback confirmed();
+    callback cancelled();
+    // It is often lower than the button that opened it.
+    comes-into-view: true;
+    VerticalLayout {
+        spacing: 12px;
+        Notice {
+            text: root.question;
+            is-problem: false;
+        }
+        Pair {
+            MainButton {
+                text: @tr("Cancel");
+                is-main: false;
+                horizontal-stretch: 1;
+                clicked => { root.cancelled(); }
+            }
+            MainButton {
+                text: root.answer;
+                horizontal-stretch: 1;
+                clicked => { root.confirmed(); }
+            }
+        }
+    }
+}
+
+// A button that asks a question. Escape takes it back.
+export component Confirmed inherits FocusScope {
+    in property <string> text;
+    in property <string> question;
+    in property <string> answer;
+    property <bool> is-asking;
+    callback confirmed();
+    focus-on-tab-navigation: false;
+    key-pressed(event) => {
+        if (root.is-asking && event.text == Key.Escape) {
+            root.is-asking = false;
+            return accept;
+        }
+        reject
+    }
+    VerticalLayout {
+        if !root.is-asking: MainButton {
+            text: root.text;
+            icon: @image-url("images/delete.svg");
+            is-main: false;
+            clicked => {
+                root.is-asking = true;
+                root.focus();
+            }
+        }
+        if root.is-asking: Question {
+            question: root.question;
+            answer: root.answer;
+            cancelled => {
+                root.is-asking = false;
+                root.focus();
+            }
+            confirmed => {
+                root.is-asking = false;
+                root.focus();
+                root.confirmed();
+            }
+        }
+    }
+}
+
+// What is over appears at once, but softly.
+component Mark inherits Icon {
+    property <float> share: 0;
+    animate share { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    init => { root.share = 1; }
+    width: 20px * (0.4 + 0.6 * root.share);
+    height: self.width;
+    opacity: root.share;
+}
+
+// The clipboard rests for a while.
+export component PauseCard inherits Opening {
+    border-radius: 16px;
+    background: Theme.hollow;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                text: @tr("What you copy stays here, and what arrives waits in the recent exchanges.");
+                accessible-live-region: polite;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            SmallButton {
+                text: @tr("Resume");
+                clicked => { Model.resume(); }
+            }
+        }
+    }
+}
+
+// Two devices were just linked for the first time: what to do now.
+export component TryCard inherits Opening {
+    property <bool> is-done: Model.try-step == TryStep.done;
+    border-radius: 16px;
+    background: Theme.hollow;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        Rectangle {
+            width: 20px;
+            if root.is-done: Mark {
+                source: @image-url("images/check.svg");
+                colorize: Theme.connected;
+            }
+            if !root.is-done: Mark {
+                source: @image-url("images/send.svg");
+                colorize: Theme.soft;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                text: root.is-done ? @tr("It arrived: Navette is ready.")
+                    : @tr("Try now: copy a word here, or send a file. The shuttle takes off when it arrives.");
+                accessible-live-region: polite;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                label: @tr("Close");
+                icon: @image-url("images/close.svg");
+                clicked => { Model.try-step = TryStep.none; }
+            }
+        }
+    }
+}
+
+// The network does not want this device anymore.
+export component OutCard inherits Opening {
+    property <bool> is-joining;
+    property <bool> is-leaving;
+    border-radius: 22px;
+    background: Theme.hollow;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+        Label {
+            text: Texts.problem(Model.out);
+            font-weight: 500;
+            accessible-live-region: assertive;
+        }
+        if !root.is-joining && !root.is-leaving: Pair {
+            MainButton {
+                text: @tr("Join again");
+                horizontal-stretch: 1;
+                clicked => { root.is-joining = true; }
+            }
+            MainButton {
+                text: @tr("Leave");
+                is-main: false;
+                is-on-hollow: true;
+                horizontal-stretch: 1;
+                clicked => { root.is-leaving = true; }
+            }
+        }
+        if root.is-joining || root.is-leaving: Soft {
+            text: root.is-joining
+                ? @tr("Navette forgets this network and its exchanges on this device, then you link it again from another one.")
+                : @tr("Navette forgets this network and its exchanges on this device. Your files stay in your downloads.");
+        }
+        if root.is-joining || root.is-leaving: Pair {
+            MainButton {
+                text: @tr("Cancel");
+                is-main: false;
+                is-on-hollow: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.is-joining = false;
+                    root.is-leaving = false;
+                }
+            }
+            MainButton {
+                text: root.is-joining ? @tr("Join again") : @tr("Leave");
+                horizontal-stretch: 1;
+                is-enabled: !Model.is-busy;
+                clicked => { if (root.is-joining) { Model.join-again(); } else { Model.leave(); } }
+            }
+        }
+    }
+}
+
+enum SendingButton { none, resend, cancel, close }
+
+// How far something that was just sent went.
+export component SendingRow inherits Opening {
+    in property <Sending> sending;
+    property <DeliveryStep> step: sending.delivery.step;
+    property <bool> is-problem: step == DeliveryStep.missed || step == DeliveryStep.refused;
+    property <string> title: sending.count == 0 ? Texts.your-copy() : sending.count == 1 ? sending.name : Texts.files(sending.count);
+    property <string> state: Texts.delivery(sending.delivery);
+    border-radius: 16px;
+    background: Theme.hollow;
+    accessible-role: AccessibleRole.text;
+    accessible-label: title + ", " + state;
+    accessible-live-region: polite;
+    comes-into-view: true;
+
+    // The button that has the keyboard can go away: the keyboard stays on the line, just before the others.
+    property <bool> can-resend: sending.delivery.can-resend;
+    property <bool> can-cancel: step == DeliveryStep.waiting || step == DeliveryStep.stored;
+    property <bool> can-close: step != DeliveryStep.sending;
+    property <SendingButton> held: none;
+    property <bool> is-held-gone: (held == SendingButton.resend && !can-resend) || (held == SendingButton.cancel && !can-cancel)
+        || (held == SendingButton.close && !can-close);
+    changed is-held-gone => {
+        if (root.is-held-gone) {
+            root.held = SendingButton.none;
+            line.focus();
+        }
+    }
+    function hold(button: SendingButton, has-focus: bool) {
+        if (has-focus) { root.held = button; } else if (root.held == button) { root.held = SendingButton.none; }
+    }
+
+    line := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        Rectangle {
+            visible: line.has-focus;
+            border-radius: 16px;
+            border-width: 2px;
+            border-color: Theme.ink;
+        }
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 14px;
+            padding-right: 10px;
+            spacing: 12px;
+            Rectangle {
+                width: 20px;
+                if root.step == DeliveryStep.arrived: Mark {
+                    source: @image-url("images/check.svg");
+                    colorize: Theme.connected;
+                }
+                if root.is-problem: Mark {
+                    source: @image-url("images/close.svg");
+                    colorize: Theme.problem;
+                }
+                if root.step != DeliveryStep.arrived && !root.is-problem: Mark {
+                    source: root.step == DeliveryStep.sending ? @image-url("images/send.svg") : @image-url("images/recent.svg");
+                    colorize: Theme.soft;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Name {
+                    start: root.sending.count == 1 ? root.sending.name-start : root.title;
+                    end: root.sending.name-end;
+                }
+                SilentSoft {
+                    text: root.state;
+                    color: root.step == DeliveryStep.arrived ? Theme.connected : root.is-problem ? Theme.problem : Theme.soft;
+                }
+            }
+            if root.can-resend: VerticalLayout {
+                alignment: center;
+                SmallButton {
+                    text: Texts.resend();
+                    label: Texts.resend() + ", " + root.title;
+                    clicked => { Model.resend(root.sending.ids); }
+                    changed has-focus => { root.hold(SendingButton.resend, self.has-focus); }
+                }
+            }
+            if root.can-cancel: VerticalLayout {
+                alignment: center;
+                SmallButton {
+                    text: @tr("Cancel");
+                    label: @tr("Cancel {}", root.title);
+                    clicked => { Model.cancel(root.sending.ids); }
+                    changed has-focus => { root.hold(SendingButton.cancel, self.has-focus); }
+                }
+            }
+            if root.can-close: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    label: @tr("Close");
+                    icon: @image-url("images/close.svg");
+                    width: 34px;
+                    height: 34px;
+                    clicked => { Model.dismiss(root.sending.ids); }
+                    changed has-focus => { root.hold(SendingButton.close, self.has-focus); }
+                }
+            }
+        }
+    }
+}
+
+// The files that did not leave.
+export component NotSentCard inherits Opening {
+    border-radius: 16px;
+    background: Theme.hollow;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 8px;
+            for file[index] in Model.not-sent: VerticalLayout {
+                if index < 4: Label {
+                    text: file.title;
+                    color: Theme.problem;
+                    font-weight: 500;
+                    accessible-live-region: assertive;
+                }
+                if index < 4: Soft { text: file.reason; }
+            }
+            if Model.not-sent.length > 4: Soft { text: @tr("And {} others.", Model.not-sent.length - 4); }
+        }
+        VerticalLayout {
+            alignment: start;
+            IconButton {
+                label: @tr("Close");
+                icon: @image-url("images/close.svg");
+                width: 34px;
+                height: 34px;
+                clicked => { Model.forget-not-sent(); }
+            }
+        }
+    }
+}

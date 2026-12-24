@@ -1,9 +1,9 @@
 // Adding a device, and joining a network.
-import { Theme } from "theme.slint";
-import { Field, Frame, Label, MainButton, Notice, Page, Soft } from "components.slint";
+import { Field, Frame, Label, MainButton, Soft } from "components.slint";
+import { Page } from "page.slint";
 import { Model, PairingStep, Problem } from "model.slint";
-import { Texts } from "texts.slint";
 import { CheckIcons } from "check-icons.slint";
+import { Linked } from "linked.slint";
 
 // What is the same on both devices.
 component Steps inherits VerticalLayout {
@@ -26,18 +26,25 @@ component Steps inherits VerticalLayout {
     if Model.pairing == PairingStep.finishing: Soft { text: @tr("Confirm on the other device too."); }
     if Model.pairing == PairingStep.done: VerticalLayout {
         spacing: 16px;
-        Label { text: @tr("Your devices are linked."); }
+        Linked { }
+        Label {
+            text: @tr("Your devices are linked.");
+            horizontal-alignment: center;
+        }
         MainButton {
             text: @tr("Finish");
             clicked => { Model.close-pairing(); }
         }
     }
-    if Model.pairing == PairingStep.failed: Notice { text: Texts.problem(Model.pairing-problem); }
 }
 
 export component InviteScreen inherits Page {
     property <bool> is-by-code;
+    depth: 3;
     title: @tr("Add a device");
+    action: Model.pairing == PairingStep.failed ? @tr("Try again") : "";
+    problem: Model.pairing == PairingStep.failed ? Model.pairing-problem : Problem.none;
+    act => { Model.invite(root.is-by-code); }
     if Model.pairing == PairingStep.showing: VerticalLayout {
         spacing: 16px;
         Soft {
@@ -89,32 +96,40 @@ export component InviteScreen inherits Page {
         }
     }
     Steps { }
-    if Model.pairing == PairingStep.failed: MainButton {
-        text: @tr("Try again");
-        clicked => { Model.invite(root.is-by-code); }
-    }
 }
 
 export component JoinScreen inherits Page {
+    // Kept if the code is wrong.
+    property <string> code;
+    property <string> relay: Model.relay;
+    property <string> name: Model.own-name;
+    property <bool> is-typing: Model.pairing == PairingStep.none || Model.pairing == PairingStep.failed;
     title: @tr("Join my devices");
-    if Model.pairing == PairingStep.none || Model.pairing == PairingStep.failed: VerticalLayout {
+    action: is-typing ? @tr("Join") : "";
+    can-act: code != "" && name != "";
+    problem: Model.pairing == PairingStep.failed ? Model.pairing-problem : is-typing ? Model.problem : Problem.none;
+    has-first-field: true;
+    act => { Model.join(code, relay, name); }
+    if root.is-typing: VerticalLayout {
         spacing: 16px;
         Soft {
             text: @tr("On a device that already has Navette, choose “Add a device”, then “The other device has no camera”. Type here the code that it shows.");
         }
-        code := Field {
+        Field {
             label: @tr("Code");
+            text <=> root.code;
+            is-first: true;
+            accepted => { root.submit(); }
         }
-        relay := Field { label: @tr("Relay address, if the devices are not on the same network"); }
-        name := Field {
+        Field {
+            label: @tr("Relay address, if the devices are not on the same network");
+            text <=> root.relay;
+            accepted => { root.submit(); }
+        }
+        Field {
             label: @tr("Name of this device");
-            text: Model.own-name;
-        }
-        if Model.problem != Problem.none: Notice { text: Texts.problem(Model.problem); }
-        MainButton {
-            text: @tr("Join");
-            is-enabled: code.text != "" && name.text != "";
-            clicked => { Model.join(code.text, relay.text, name.text); }
+            text <=> root.name;
+            accepted => { root.submit(); }
         }
     }
     Steps { }

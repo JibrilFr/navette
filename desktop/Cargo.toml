@@ -37,17 +37,23 @@ zeroize.workspace = true
 
 # Windows only. All of them have a safe interface: this crate has no `unsafe` of its own.
 clipboard-win = { version = "5.5", features = ["monitor", "std"] }
-tauri-winrt-notification = "0.8"
+global-hotkey = "0.11"
 windows = { version = "0.62", features = [
   "Data_Pdf",
   "Data_Xml_Dom",
   "Foundation_Collections",
   "Media_Control",
+  "Storage",
   "Storage_Streams",
+  "System",
   "UI_Notifications",
 ] }
 windows-dpapi = "0.2"
 windows-registry = "0.101"
+# Where the mouse is.
+winsafe = { version = "0.0.29", features = ["user"] }
+# Only to write the folders that are sent.
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2", "jiff-1"] }
 
 [dev-dependencies]
 tempfile = "3"
