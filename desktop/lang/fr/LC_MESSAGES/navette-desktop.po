@@ -394,10 +394,6 @@ msgid "Navette erases its keys and its exchanges on this device. Then remove it 
 msgstr "Navette efface ses clés et ses échanges sur cet appareil. Retire-le ensuite depuis un autre appareil."
 
 msgctxt "SettingsScreen"
-msgid "Version {}"
-msgstr "Version {}"
-
-msgctxt "SettingsScreen"
 msgid "“Send with Navette” in the menu of files and folders"
 msgstr "« Envoyer avec Navette » dans le menu des fichiers et des dossiers"
 
@@ -1350,3 +1346,27 @@ msgstr "Échap pour fermer"
 msgctxt "QuickWindow"
 msgid "Enter to show the file, Esc to close"
 msgstr "Entrée pour montrer le fichier, Échap pour fermer"
+
+msgctxt "DeviceScreen"
+msgid "Send a link"
+msgstr "Envoyer un lien"
+
+msgctxt "DeviceScreen"
+msgid "Send"
+msgstr "Envoyer"
+
+msgctxt "SettingsScreen"
+msgid "Open the links that you share with this device"
+msgstr "Ouvrir les liens que tu partages avec cet appareil"
+
+msgctxt "SettingsScreen"
+msgid "In your browser, at once. Otherwise a notification offers it"
+msgstr "Dans ton navigateur, tout de suite. Sinon, une notification le propose"
+
+msgctxt "Texts"
+msgid "This is not a link. It looks like https://example.org."
+msgstr "Ce n’est pas un lien. Un lien ressemble à https://example.org."
+
+msgctxt "SettingsScreen"
+msgid "Version {}"
+msgstr "Version {}"

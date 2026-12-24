@@ -64,7 +64,7 @@ impl Trial {
             Change::Show { tag, line, is_quiet } => {
                 let subject = match line.subject {
                     Subject::Copy => "copy".to_owned(),
-                    Subject::File(name) => name,
+                    Subject::File(name) | Subject::Link(name) => name,
                     Subject::Files(count) => format!("{count} files"),
                 };
                 let state = match line.delivery {

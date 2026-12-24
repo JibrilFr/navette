@@ -1,22 +1,37 @@
-//! A link that another device sent. It is only opened if the person asks for it here too.
+//! The links: those that other devices send, those that the person sends, and the pages that Navette opens.
 
 use crate::session::Session;
 use crate::toast::{Button, Group, Toast};
-use crate::trial;
-use crate::ui::Texts;
+use crate::ui::{Model, Problem, Texts};
+use crate::{integration, trial};
 use navette_core::message::link;
 use slint::ComponentHandle as _;
 use std::sync::Arc;
+use std::thread;
 use windows::Foundation::Uri;
 use windows::System::Launcher;
 use windows::core::HSTRING;
+use winsafe::{HDESK, co};
 
 const OPEN: &str = "open";
 
-/// Tells that a link arrived, with a button to open it.
-pub(crate) fn show(session: &Arc<Session>, device: String, url: String) {
+/// Opens a link that the person shared with this computer. Any other one is only opened if they ask for it here too.
+pub(crate) fn receive(session: &Arc<Session>, device: String, url: String, is_shared: bool) {
     // What is not a web address is never shown as one.
     let Some(address) = address(&url) else { return };
+    let opens = is_shared && !integration::is_turned_off(integration::OPENS_LINKS);
+    if !(opens && is_someone_there() && open(&address)) {
+        show(session, device, url, address);
+    }
+}
+
+/// While the computer is locked, Windows shows another desktop, that only it can open.
+fn is_someone_there() -> bool {
+    HDESK::OpenInputDesktop(None, false, co::DESKTOP_RIGHTS::SWITCHDESKTOP).is_ok()
+}
+
+/// Tells that a link arrived, with a button to open it.
+fn show(session: &Arc<Session>, device: String, url: String, address: Uri) {
     let session = Arc::clone(session);
     session.clone().on_window(move |window| {
         let texts = window.global::<Texts>();
@@ -42,13 +57,43 @@ fn address(url: &str) -> Option<Uri> {
     (is_web && address.Host().is_ok_and(|host| !host.is_empty())).then_some(address)
 }
 
-/// Opens it in the browser of the person.
-fn open(address: &Uri) {
+/// What the person typed as a web address. They can leave out how it starts.
+fn typed(text: &str) -> Option<String> {
+    let text = text.trim();
+    let start = text.split('/').next().unwrap_or_default();
+    let is_short = start.contains('.') && !start.contains([':', '@', '\\']);
+    let url = if is_short { format!("https://{text}") } else { text.to_owned() };
+    let host = address(&url)?.Host().ok()?.to_string_lossy();
+    // The end of a sentence is not an address.
+    (!is_short || !(host.starts_with('.') || host.ends_with('.'))).then_some(url)
+}
+
+/// Opens it in the browser of the person. Returns whether Windows could.
+fn open(address: &Uri) -> bool {
     if let Some(directory) = trial::directory() {
-        return trial::note(directory, &format!("open {}", address.AbsoluteUri().unwrap_or_default()));
+        trial::note(directory, &format!("open {}", address.AbsoluteUri().unwrap_or_default()));
+        return true;
     }
-    // Without a browser, Windows says it itself.
-    let _ = Launcher::LaunchUriAsync(address);
+    Launcher::LaunchUriAsync(address).and_then(|opening| opening.join()).unwrap_or(false)
+}
+
+/// Opens a page that Navette chose. Without a browser, Windows says it itself.
+pub(crate) fn open_page(url: &'static str) {
+    // The window does not wait for it.
+    thread::spawn(move || address(url).is_some_and(|address| open(&address)));
+}
+
+impl Session {
+    /// Sends a link that the person typed to a device, where it opens.
+    pub(crate) fn send_link(self: &Arc<Self>, text: &str, device: String) {
+        let url = typed(text);
+        self.run(move |session| {
+            let id = session.app()?.send_text(url.ok_or(Problem::InvalidLink)?, &[device])?;
+            session.follow_copy(id);
+            session.on_window(|window| window.global::<Model>().set_link_to_send("".into()));
+            Ok(())
+        });
+    }
 }
 
 #[cfg(test)]
@@ -71,6 +116,27 @@ mod tests {
             "",
         ] {
             assert!(address(url).is_none(), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_page_of_navette_is_opened_as_it_is_written() {
+        let page = navette_client::cloudflare::KEY_PAGE;
+        assert_eq!(address(page).unwrap().RawUri().unwrap(), page);
+    }
+
+    #[test]
+    fn the_start_of_an_address_can_be_left_out() {
+        for (text, url) in [
+            (" example.org/a?b=c ", "https://example.org/a?b=c"),
+            ("example.org/@me:you", "https://example.org/@me:you"),
+            ("http://example.org", "http://example.org"),
+            ("https://localhost:8080/a", "https://localhost:8080/a"),
+        ] {
+            assert_eq!(typed(text).as_deref(), Some(url));
+        }
+        for text in ["", "hello", "see example.org", "me@example.org", "file:///C:/a.txt", "c:\\a.txt", "end.", "..."] {
+            assert_eq!(typed(text), None, "{text}");
         }
     }
 }

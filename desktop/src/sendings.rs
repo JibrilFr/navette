@@ -1,6 +1,7 @@
 //! What the person sent, followed until it arrives.
 
 use navette_client::app::{Delivery, Exchange, ExchangeKind};
+use navette_core::message::link;
 use std::time::{Duration, Instant};
 
 /// How long the good news stays.
@@ -22,6 +23,8 @@ struct Followed {
 pub(crate) enum Subject {
     /// The clipboard.
     Copy,
+    /// A web address.
+    Link(String),
     /// A file, by its name.
     File(String),
     /// Several files that went as far.
@@ -97,15 +100,20 @@ impl Sendings {
 /// many.
 fn add(lines: &mut Vec<(i32, Line)>, place: i32, exchange: Exchange) {
     let Exchange { id, kind, delivery, .. } = exchange;
-    let ExchangeKind::File { name, .. } = kind else {
-        lines.push((place, Line { ids: vec![id], subject: Subject::Copy, delivery }));
-        return;
+    let name = match kind {
+        ExchangeKind::File { name, .. } => name,
+        ExchangeKind::Text { preview } if link(&preview).is_some() => {
+            return lines.push((place, Line { ids: vec![id], subject: Subject::Link(preview), delivery }));
+        }
+        ExchangeKind::Text { .. } | ExchangeKind::Image => {
+            return lines.push((place, Line { ids: vec![id], subject: Subject::Copy, delivery }));
+        }
     };
     let has_problem = matches!(delivery, Delivery::Missed { .. } | Delivery::Refused { .. });
     let mut same = lines
         .iter_mut()
         .map(|(_, line)| line)
-        .filter(|line| line.subject != Subject::Copy && line.delivery == delivery);
+        .filter(|line| matches!(line.subject, Subject::File(_) | Subject::Files(_)) && line.delivery == delivery);
     let same = if has_problem { same.nth(MAX_PROBLEMS - 1) } else { same.next() };
     if let Some(line) = same {
         line.ids.push(id);
@@ -167,6 +175,17 @@ mod tests {
                 ("f".to_owned(), Subject::Copy),
             ]
         );
+    }
+
+    #[test]
+    fn a_link_is_shown_as_it_is() {
+        let find = |id: &str| {
+            let preview = if id == "a" { "https://example.org/a" } else { "a word" }.to_owned();
+            Some(Exchange { kind: ExchangeKind::Text { preview }, ..exchange(id, None, sending()) })
+        };
+        let (lines, _) = sendings("ab").lines(Instant::now(), find);
+        let subjects: Vec<_> = lines.into_iter().map(|(_, line)| line.subject).collect();
+        assert_eq!(subjects, [Subject::Link("https://example.org/a".to_owned()), Subject::Copy]);
     }
 
     #[test]

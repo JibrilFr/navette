@@ -34,6 +34,7 @@ export global Texts {
         if (problem == Problem.needs-update) { return @tr("Another device has a newer version: update Navette."); }
         if (problem == Problem.nothing-to-send) { return @tr("There is nothing to send."); }
         if (problem == Problem.file-not-read) { return @tr("It could not be read."); }
+        if (problem == Problem.invalid-link) { return @tr("This is not a link. It looks like https://example.org."); }
         if (problem == Problem.none) { return ""; }
         return @tr("Something unexpected happened.");
     }

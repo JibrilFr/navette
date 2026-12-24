@@ -30,7 +30,12 @@ impl From<Failure> for Problem {
             Failure::Storage => Self::Storage,
             // The person knows it.
             Failure::Cancelled => Self::None,
-            Failure::Unexpected => Self::Unexpected,
+            Failure::InvalidKey
+            | Failure::KeyRights
+            | Failure::SeveralAccounts
+            | Failure::OtherAccount
+            | Failure::Damaged
+            | Failure::Unexpected => Self::Unexpected,
         }
     }
 }

@@ -23,6 +23,7 @@ export enum Problem {
     no-recipient, no-network, not-found, not-allowed, storage, unexpected,
     not-printed, not-saved,
     conflict, relay-refused, wrong-recovery-key, relay-full, needs-update, nothing-to-send, file-not-read,
+    invalid-link,
 }
 
 export struct Device {
@@ -157,6 +158,7 @@ export global Model {
     in property <bool> starts-with-windows;
     in property <bool> has-menu;
     in property <bool> notifies-copies;
+    in property <bool> opens-links;
     // The keys that open the recent exchanges. It is empty when there are none.
     in property <string> shortcut;
     in property <[string]> shortcuts;
@@ -188,6 +190,8 @@ export global Model {
     callback share(string, bool, bool);
     callback ring(string, bool);
     callback ask-photo(string);
+    in-out property <string> link-to-send;
+    callback send-link(string, string);
     callback send-clipboard();
     callback resume();
     callback pick-files(string);
@@ -208,6 +212,7 @@ export global Model {
     callback set-starts-with-windows(bool);
     callback set-has-menu(bool);
     callback set-notifies-copies(bool);
+    callback set-opens-links(bool);
     callback set-shortcut(string);
     callback set-system-colors(bool);
 }
