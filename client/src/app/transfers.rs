@@ -136,13 +136,13 @@ impl Read for Watched<'_> {
 }
 
 impl Inner {
-    /// Encrypts a file on this thread. Returns `None` if the person cancelled it.
+    /// Encrypts a file on this thread. It stays among the files that are prepared until [`Self::end_preparing`].
     pub(super) fn seal(
         &self,
         preparation: engine::Preparation,
         path: &Path,
         (id, device, name): (String, String, String),
-    ) -> Result<Option<engine::Prepared>> {
+    ) -> Result<(Arc<Preparing>, engine::Prepared)> {
         let (done, is_cancelled) = (AtomicU64::new(0), AtomicBool::new(false));
         let preparing = Arc::new(Preparing { id, device, name, length: preparation.total(), done, is_cancelled });
         if preparing.length >= SHOWN_FROM {
@@ -152,12 +152,21 @@ impl Inner {
         let sealed = preparation.seal(|| {
             Ok(Watched { file: File::open(path)?, preparing: &preparing, inner: self, told_at: Instant::now() })
         });
-        self.shared().preparing.retain(|other| other.id != preparing.id);
-        if preparing.is_cancelled.load(Ordering::Relaxed) {
-            self.config.platform.changed();
-            return Ok(None);
+        match sealed {
+            Ok(prepared) => Ok((preparing, prepared)),
+            Err(error) => {
+                let was_wanted = self.end_preparing(&preparing);
+                self.config.platform.changed();
+                Err(if was_wanted { error.into() } else { Failure::Cancelled })
+            }
         }
-        Ok(Some(sealed?))
+    }
+
+    /// Returns whether the file must still leave. After this, the person can only stop its exchange.
+    pub(super) fn end_preparing(&self, preparing: &Preparing) -> bool {
+        let mut shared = self.shared();
+        shared.preparing.retain(|other| other.id != preparing.id);
+        !preparing.is_cancelled.load(Ordering::Relaxed)
     }
 
     /// The files that are on their way now, as the engine says it.
@@ -214,25 +223,25 @@ impl App {
     /// # Errors
     /// If there is nothing to stop anymore.
     pub fn cancel(&self, id: &str) -> Result<()> {
-        let shared = self.inner.shared();
-        if let Some(preparing) = shared.preparing.iter().find(|preparing| preparing.id == id) {
+        if let Some(preparing) = self.inner.shared().preparing.iter().find(|preparing| preparing.id == id) {
             preparing.cancel();
             return Ok(());
         }
-        let items = shared.history.sending(id).map_or_else(Vec::new, Sending::awaited);
-        drop(shared);
-        let inner = Arc::clone(&self.inner);
-        if items.is_empty() {
-            let item = item_id(id)?;
-            return self.inner.run(move |engine, clock| engine.refuse(item, clock)).map_err(|_| Failure::NotFound);
-        }
-        self.inner.run(move |engine, clock| {
-            for item in items {
-                engine.cancel(item, clock)?;
-                inner.followed(item, Step::Cancelled);
+        let (exchange, inner) = (id.to_owned(), Arc::clone(&self.inner));
+        // The main loop looks for it: a file that was just prepared is recorded there.
+        let is_sent = self.inner.run(move |engine, clock| {
+            let items = inner.shared().history.sending(&exchange).map_or_else(Vec::new, Sending::awaited);
+            for item in &items {
+                engine.cancel(*item, clock)?;
+                inner.followed(*item, Step::Cancelled);
             }
-            Ok(())
-        })
+            Ok(!items.is_empty())
+        })?;
+        if is_sent {
+            return Ok(());
+        }
+        let item = item_id(id)?;
+        self.inner.run(move |engine, clock| engine.refuse(item, clock)).map_err(|_| Failure::NotFound)
     }
 }
 

@@ -181,7 +181,7 @@ impl Engine {
             return Ok(());
         }
         let Some(candidate) = self.candidate.take() else { return Ok(()) };
-        let is_kept = candidate.copied_at >= self.clipboard_at;
+        let is_kept = candidate.copied_at.replaces(&self.clipboard_at);
         if is_kept {
             self.clipboard_at = candidate.copied_at;
             self.output.push_back(Output::Event(Event::Clipboard {

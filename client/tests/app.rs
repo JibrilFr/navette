@@ -411,6 +411,18 @@ fn a_large_file_can_be_stopped_on_both_sides() {
     laptop.app().cancel(&going.id).unwrap();
     laptop.wait_delivery(&going.id, &Delivery::Cancelled);
     assert_eq!(laptop.app().cancel(&going.id), Err(Failure::NotFound));
+
+    // Even when it was just prepared, and did not leave yet.
+    let sent = std::thread::scope(|scope| {
+        let sent = scope.spawn(start);
+        let preparing = transfer(&laptop, TransferStage::Preparing);
+        while laptop.app().state().transfers.iter().any(|transfer| transfer.stage == TransferStage::Preparing) {
+            std::thread::yield_now();
+        }
+        laptop.app().cancel(&preparing.id).unwrap();
+        sent.join().unwrap()
+    });
+    laptop.wait_delivery(&sent.exchanges[0], &Delivery::Cancelled);
     for device in [&laptop, &phone] {
         device.wait("nothing", |state| state.transfers.is_empty().then_some(()));
     }

@@ -88,6 +88,24 @@ fn only_the_latest_copy_is_placed_after_an_absence() {
     assert_eq!(world.pasted(1), [""; 0]);
 }
 
+/// The first one travels for longer: on the clock of the device that receives them, it looks later.
+#[test]
+fn two_copies_made_at_once_keep_their_order() {
+    let mut world = world(2);
+    let to = [world.devices[1].id];
+    let clock = world.clock();
+    world.engine(0).send_to(&TEXT, Source::Bytes(b"first"), &to, clock).unwrap();
+    world.time += 10;
+    let clock = world.clock();
+    let preparation = world.engine(0).prepare(&TEXT, 6, &to, Purpose::Direct, clock).unwrap();
+    let prepared = preparation.seal(|| Ok(b"second".as_slice())).unwrap();
+    world.time += 30;
+    let clock = world.clock();
+    world.engine(0).send_prepared(prepared, clock).unwrap();
+    world.run();
+    assert_eq!(world.pasted(1).last().map(String::as_str), Some("second"));
+}
+
 #[test]
 fn a_later_copy_replaces_the_one_that_waits() {
     let mut world = world(2);
