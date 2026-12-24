@@ -12,11 +12,12 @@ cargo install cargo-ndk --version 4.1.2 --locked
 Gradle builds the Rust core and writes its Kotlin side (`buildCoreDebug`, `generateBindingsDebug`): there is nothing to
 run by hand.
 
-| Folder      | What is inside                                                                       |
-| ----------- | ------------------------------------------------------------------------------------ |
-| `ui/`       | the screens. Every color is in `Palette.kt`                                          |
-| `platform/` | what Android does: clipboard, files, notifications, service, tile, share menu, keys  |
-| `Session`   | runs the core, shared by all of them                                                 |
+| Folder      | What is inside                                                                      |
+| ----------- | ----------------------------------------------------------------------------------- |
+| `ui/`       | the screens and how they move from one to another. Every color is in `Palette.kt`   |
+| `platform/` | what Android does: clipboard, files, links, photos, notifications, tile, share menu |
+| `phone/`    | what a computer can do with the phone: calls, notifications, ringing                |
+| `Session`   | runs the core, shared by all of them                                                |
 
 ```sh
 ./gradlew ktlintCheck detekt   # formatting and static analysis

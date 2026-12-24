@@ -1,5 +1,6 @@
 package io.github.jibrilfr.navette.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Device
+import io.github.jibrilfr.navette.platform.ShareTargets
 
 /** One device: its name, its clipboard, and how to remove it. */
 @Composable
@@ -34,6 +36,7 @@ fun DeviceScreen(
     session: Session,
     device: Device,
     own: Device,
+    passage: Passage,
     onBack: () -> Unit,
     onSendFile: () -> Unit,
     modifier: Modifier = Modifier,
@@ -41,12 +44,7 @@ fun DeviceScreen(
     val action = rememberAction()
     var name by rememberSaveable(device.name) { mutableStateOf(device.name) }
     var isRemoving by remember { mutableStateOf(false) }
-    Page(device.shownName(), onBack, modifier) {
-        Text(
-            device.status(LocalContext.current),
-            color = LocalPalette.current.soft,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+    Page(device.shownName(), onBack, modifier, { DeviceHeading(device, passage) }) {
         NameField(name, { name = it })
         if (name.trim() != device.name) {
             MainButton(
@@ -92,6 +90,23 @@ fun DeviceScreen(
     }
 }
 
+/** It comes from its row of the home screen. */
+@Composable
+private fun DeviceHeading(
+    device: Device,
+    passage: Passage,
+) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    IconTile(ShareTargets.icon(device.kind), Modifier.same(passage, iconKey(device)))
+    Column(Modifier.weight(1f)) {
+        PageTitle(device.shownName())
+        Text(
+            device.status(LocalContext.current),
+            color = LocalPalette.current.soft,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
 @Composable
 fun SwitchRow(
     @androidx.annotation.StringRes title: Int,
@@ -128,19 +143,21 @@ fun Confirmation(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
+    isDangerous: Boolean = true,
 ) {
+    val palette = LocalPalette.current
     AlertDialog(
         onDismiss,
         {
             TextButton({
                 onDismiss()
                 onConfirm()
-            }) { Text(confirm, color = LocalPalette.current.problem) }
+            }) { Text(confirm, color = if (isDangerous) palette.problem else palette.ink) }
         },
         modifier,
-        { TextButton(onDismiss) { Text(stringResource(R.string.cancel), color = LocalPalette.current.ink) } },
+        { TextButton(onDismiss) { Text(stringResource(R.string.cancel), color = palette.ink) } },
         title = { Text(title) },
         text = { Text(text) },
-        containerColor = LocalPalette.current.surface,
+        containerColor = palette.surface,
     )
 }

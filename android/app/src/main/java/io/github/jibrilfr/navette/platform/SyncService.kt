@@ -30,7 +30,7 @@ class SyncService : Service() {
             } else {
                 0
             }
-        val notification = Notifications.connection(this, shown.state?.network)
+        val notification = Notifications.connection(application, shown.state?.network)
         try {
             ServiceCompat.startForeground(this, Notifications.CONNECTION_ID, notification, type)
         } catch (problem: IllegalStateException) {

@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -17,12 +18,14 @@ import io.github.jibrilfr.navette.BuildConfig
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Network
-import io.github.jibrilfr.navette.platform.Clipboard
+import io.github.jibrilfr.navette.platform.Right
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
     session: Session,
     network: Network,
+    rights: Rights,
     usesSystemColors: Boolean,
     onSystemColors: (Boolean) -> Unit,
     onPhone: () -> Unit,
@@ -34,6 +37,7 @@ fun SettingsScreen(
     var isLeaving by remember { mutableStateOf(false) }
     Page(stringResource(R.string.settings), onBack, modifier) {
         BackgroundNotice()
+        RefusedRights(rights)
         Frame {
             LinkRow(
                 stringResource(R.string.with_computers),
@@ -83,12 +87,27 @@ fun SettingsScreen(
             stringResource(R.string.leave),
             { isLeaving = false },
             {
-                action.run {
-                    session.ask { it.leave() }
-                    Clipboard.forgetImages(context)
-                }
+                action.run { session.leave() }
             },
         )
+    }
+}
+
+/** What the person did not allow: they can change their mind here, even if they do not want to see it at home. */
+@Composable
+private fun RefusedRights(rights: Rights) {
+    val scope = rememberCoroutineScope()
+    val refused = listOf(Right.NOTIFICATIONS, Right.NEARBY).filterNot(rights::isGranted)
+    if (refused.isEmpty()) return
+    Frame {
+        refused.forEach { right ->
+            val isNotifications = right == Right.NOTIFICATIONS
+            val title = if (isNotifications) R.string.notifications else R.string.nearby_devices
+            val detail = if (isNotifications) R.string.notifications_refused else R.string.nearby_useful
+            val icon = if (isNotifications) R.drawable.ic_stat_navette else R.drawable.ic_device
+            val onClick: () -> Unit = { scope.launch { rights.allow(right) } }
+            LinkRow(stringResource(title), icon, onClick, detail = stringResource(detail))
+        }
     }
 }
 

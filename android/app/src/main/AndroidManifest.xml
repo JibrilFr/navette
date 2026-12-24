@@ -14,9 +14,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Finishes to send or receive a large file when the screen turns off. Never held without a time limit. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Announces received files. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Scans the code of another device. The code can also be pasted. -->
+    <!-- Scans the code of another device. The code can also be pasted. Android also wants it before the camera app is
+         opened for a photo that a computer asked for. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Tells the computers that a call starts, never who calls. Only asked when the person turns it on. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
@@ -90,11 +93,33 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- The menu of a selected text. It is sent, and never changed. -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <!-- Not exported: another app must not be able to send the clipboard. -->
         <activity
             android:name=".platform.SendActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Navette.Transparent" />
+
+        <!-- Takes the photo that a computer asked for, from its notification only. -->
+        <activity
+            android:name=".platform.PhotoActivity"
+            android:autoRemoveFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Navette.Transparent" />
+
+        <!-- Opens a received link, from its notification only. -->
+        <activity
+            android:name=".platform.LinkActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:taskAffinity=""
@@ -133,6 +158,11 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- The buttons of the notifications. -->
+        <receiver
+            android:name=".platform.NotificationActions"
+            android:exported="false" />
 
         <receiver
             android:name=".phone.StopRinging"

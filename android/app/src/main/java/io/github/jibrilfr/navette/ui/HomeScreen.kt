@@ -1,27 +1,19 @@
 package io.github.jibrilfr.navette.ui
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,100 +28,106 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.jibrilfr.navette.R
+import io.github.jibrilfr.navette.core.Delivery
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.LinkState
 import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.core.Problem
 import io.github.jibrilfr.navette.platform.ShareTargets
 
+/** [content] comes last, once there is something to send to. */
 @Composable
 fun HomeScreen(
-    network: Network,
-    isSending: Boolean,
+    view: HomeView,
     actions: HomeActions,
+    rights: Rights,
+    shuttle: Shuttle,
+    passage: Passage,
     modifier: Modifier = Modifier,
+    content: @Composable () -> Unit = {},
 ) {
-    val palette = LocalPalette.current
-    Column(
-        modifier.fillMaxSize().background(palette.background).verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Header(network, actions.onSettings)
-        Column(
-            Modifier
-                .offset(y = (-26).dp)
-                .fillMaxWidth()
-                .background(palette.background, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .padding(start = 16.dp, top = 22.dp, end = 16.dp)
-                .windowInsetsPadding(WindowInsets.navigationBars),
-            Arrangement.spacedBy(16.dp),
-            Alignment.CenterHorizontally,
-        ) {
-            Column(Modifier.widthIn(max = 560.dp), Arrangement.spacedBy(16.dp)) {
-                network.problems.forEach { problem ->
-                    val onClick = { actions.onProblem(problem) }
-                    Notice(stringResource(problem.message()), onClick = onClick.takeIf { problem == Problem.CONFLICT })
-                }
-                Devices(network, actions)
-                LinkRow(stringResource(R.string.recent_exchanges), R.drawable.ic_recent, actions.onRecent)
-                val canSend = network.devices.size > 1
-                MainButton(
-                    stringResource(R.string.send_clipboard),
-                    actions.onSendClipboard,
-                    icon = R.drawable.ic_copy,
-                    isEnabled = canSend,
-                    isBusy = isSending,
-                )
-                MainButton(
-                    stringResource(R.string.send_file),
-                    actions.onSendFile,
-                    icon = R.drawable.ic_file,
-                    isMain = false,
-                    isEnabled = canSend && !isSending,
-                )
-            }
+    val network = view.network
+    val isRemoved = Problem.REMOVED in network.problems
+    SkyPage(headline(network), modifier, flameOf(network), shuttle, {
+        IconButton(actions.onSettings, Modifier.size(48.dp)) {
+            Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), tint = Color.White)
+        }
+    }) {
+        Problems(network, actions)
+        // One thing to do at a time.
+        if (network.problems.isEmpty()) HomeRight(rights, isLocal = network.relay == null)
+        TransferCards(view.transfers, actions.onCancel)
+        if (!isRemoved) Devices(network, actions, passage)
+        RecentRow(view.last, actions.onRecent)
+        if (!isRemoved) {
+            SendButtons(view, actions)
+            content()
         }
     }
 }
 
 @Composable
-private fun Header(
+private fun Problems(
     network: Network,
-    onSettings: () -> Unit,
-) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 268.dp)) {
-        Sky(Modifier.matchParentSize())
-        Column(Modifier.statusBarsPadding().padding(start = 24.dp, end = 8.dp, bottom = 46.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.app_name),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                IconButton(onSettings, Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), tint = Color.White)
-                }
-            }
-            Spacer(Modifier.heightIn(min = 70.dp))
-            Text(
-                headline(network),
-                Modifier.widthIn(max = 230.dp).semantics { heading() },
-                Color.White,
-                style = MaterialTheme.typography.headlineLarge,
-            )
-        }
+    actions: HomeActions,
+) = shownProblems(network.problems).forEach { problem ->
+    if (problem.isRemoval) {
+        RemovalNotice(problem, actions.onJoinAgain, actions.onLeave)
+    } else {
+        Notice(stringResource(problem.message()), onClick = actions.onRecover.takeIf { problem == Problem.CONFLICT })
     }
 }
+
+/** Once this device was removed, nothing else matters. */
+internal fun shownProblems(problems: List<Problem>): List<Problem> =
+    if (Problem.REMOVED in problems) listOf(Problem.REMOVED) else problems
+
+@Composable
+private fun SendButtons(
+    view: HomeView,
+    actions: HomeActions,
+) {
+    val canSend = view.network.devices.size > 1
+    SendButton(
+        R.string.send_clipboard,
+        R.drawable.ic_copy,
+        view.clipboard,
+        actions.onSendClipboard,
+        isEnabled = canSend,
+    )
+    SendButton(R.string.send_file, R.drawable.ic_file, view.files, actions.onSendFile, false, canSend)
+}
+
+/** For a moment, it says how far what it sent went. It can be used again meanwhile. */
+@Composable
+private fun SendButton(
+    @StringRes text: Int,
+    @DrawableRes icon: Int,
+    sent: Delivery?,
+    onClick: () -> Unit,
+    isMain: Boolean = true,
+    isEnabled: Boolean = true,
+) = MainButton(
+    sent?.read() ?: stringResource(text),
+    onClick,
+    Modifier.semantics { if (sent != null) liveRegion = LiveRegionMode.Polite },
+    icon = if (sent == Delivery.Arrived) R.drawable.ic_check else icon,
+    isMain = isMain,
+    isEnabled = isEnabled,
+)
 
 @Composable
 private fun headline(network: Network): String {
     val others = network.devices.filterNot(Device::isThis)
     val connected = others.filter(Device::isConnected)
     return when {
+        Problem.REMOVED in network.problems -> stringResource(R.string.headline_removed)
         others.isEmpty() -> stringResource(R.string.headline_alone)
         connected.size == 1 -> stringResource(R.string.headline_connected_to, connected.first().shownName())
         connected.isNotEmpty() -> pluralStringResource(R.plurals.connected_to, connected.size, connected.size)
@@ -143,6 +141,7 @@ private fun headline(network: Network): String {
 private fun Devices(
     network: Network,
     actions: HomeActions,
+    passage: Passage,
 ) {
     val palette = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -152,23 +151,34 @@ private fun Devices(
             palette.ink,
             style = MaterialTheme.typography.titleMedium,
         )
-        val way = if (network.relay == null) R.string.on_local_network else R.string.over_the_internet
-        Text(stringResource(way), color = palette.soft, style = MaterialTheme.typography.bodySmall)
+        wayOf(network)?.let { way ->
+            Text(stringResource(way), color = palette.soft, style = MaterialTheme.typography.bodySmall)
+        }
     }
     Frame {
         network.devices.forEach { device ->
-            DeviceRow(device, { actions.onDevice(device) })
+            DeviceRow(device, { actions.onDevice(device) }, passage = passage)
             HorizontalDivider(Modifier.padding(start = 76.dp), color = palette.line)
         }
         LinkRow(stringResource(R.string.add_device), R.drawable.ic_add, actions.onAdd)
     }
 }
 
+/** How the devices reach each other now. Without a connection to the relay, nothing goes over the Internet. */
+@StringRes
+internal fun wayOf(network: Network): Int? =
+    when {
+        network.relay == null -> R.string.on_local_network
+        network.link == LinkState.Connected -> R.string.over_the_internet
+        else -> null
+    }
+
 @Composable
 fun DeviceRow(
     device: Device,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    passage: Passage? = null,
 ) {
     val palette = LocalPalette.current
     val isConnected = device.isConnected && !device.isThis
@@ -178,9 +188,13 @@ fun DeviceRow(
             Arrangement.spacedBy(14.dp),
             Alignment.CenterVertically,
         ) {
-            IconTile(ShareTargets.icon(device.kind))
+            IconTile(ShareTargets.icon(device.kind), passage?.let { Modifier.same(it, iconKey(device)) } ?: Modifier)
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                Text(device.shownName(), color = palette.ink, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    device.shownName(),
+                    color = palette.ink,
+                    style = MaterialTheme.typography.labelLarge,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isConnected) {
                         Box(Modifier.size(9.dp).background(palette.connected, CircleShape))
@@ -192,9 +206,9 @@ fun DeviceRow(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (!device.isThis && !(device.receivesCopies && device.sendsCopies)) {
+                clipboardLimit(device)?.let { text ->
                     Text(
-                        stringResource(R.string.clipboard_cut),
+                        stringResource(text),
                         color = palette.soft,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -204,3 +218,15 @@ fun DeviceRow(
         }
     }
 }
+
+/** What a device keeps from the home screen to its own. */
+internal fun iconKey(device: Device) = "icon-${device.id}"
+
+/** What does not go through the clipboard of this device, if anything. */
+@StringRes
+internal fun clipboardLimit(device: Device): Int? =
+    when {
+        device.isThis || (device.receivesCopies && device.sendsCopies) -> null
+        device.receivesCopies || device.sendsCopies -> R.string.clipboard_cut
+        else -> R.string.clipboard_not_shared
+    }

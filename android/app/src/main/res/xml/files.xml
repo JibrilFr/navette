@@ -2,4 +2,6 @@
 <paths>
     <!-- The images received, that other apps paste. -->
     <cache-path name="clipboard" path="clipboard/" />
+    <!-- The photo that a computer asked for, that the camera app writes. -->
+    <cache-path name="photos" path="photos/" />
 </paths>
