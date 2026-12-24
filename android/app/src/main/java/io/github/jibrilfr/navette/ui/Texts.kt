@@ -39,8 +39,33 @@ fun Failure.message(): Int =
         is Failure.NotAllowed -> R.string.failure_not_allowed
         is Failure.Storage -> R.string.problem_storage
         is Failure.Cancelled -> R.string.failure_cancelled
+        is Failure.InvalidKey -> R.string.failure_invalid_key
+        is Failure.KeyRights -> R.string.failure_key_rights
+        is Failure.SeveralAccounts -> R.string.failure_several_accounts
+        is Failure.OtherAccount -> R.string.failure_other_account
+        is Failure.Damaged -> R.string.failure_damaged
         is Failure.Unexpected -> R.string.failure_unexpected
     }
+
+/** While a key is used, Cloudflare answers, not the relay. */
+@StringRes
+fun Failure.cloudflareMessage(): Int =
+    when (this) {
+        is Failure.Unreachable -> R.string.cloudflare_unreachable
+
+        is Failure.Busy -> R.string.cloudflare_busy
+
+        is Failure.TooManyItems -> R.string.cloudflare_full
+
+        // Navette chose the setup code itself: the person cannot check it.
+        is Failure.Refused -> R.string.installed_refused
+
+        else -> message()
+    }
+
+/** The updates of the app come from GitHub. */
+@StringRes
+fun Failure.updateMessage(): Int = if (this is Failure.Unreachable) R.string.github_unreachable else message()
 
 /** For the clipboard, no recipient means that the person turned the sharing off. */
 @StringRes

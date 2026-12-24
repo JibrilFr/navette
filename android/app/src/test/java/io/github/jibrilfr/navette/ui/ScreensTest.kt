@@ -23,6 +23,8 @@ class ScreensTest {
     fun `the way back goes one step at a time`() {
         assertEquals(Screens.WAY, parent(Screens.CREATE))
         assertEquals(Screens.WAY, parent(Screens.CREATE_LOCAL))
+        assertEquals(Screens.CREATE, parent(Screens.GITHUB))
+        assertEquals(Screens.HOME, parent(Screens.RELAY))
         assertEquals(Screens.HOME, parent(Screens.WAY))
         assertEquals(Screens.PHONE, parent(Screens.APPS))
         assertEquals(Screens.SETTINGS, parent(Screens.PHONE))
@@ -35,8 +37,16 @@ class ScreensTest {
 
     @Test
     fun `the way back is always a step back`() =
-        listOf(Screens.CREATE, Screens.PHONE, Screens.APPS, Screens.HISTORY, Screens.INVITE, Screens.DEVICE + "1")
-            .forEach { assertTrue(it, depth(parent(it)!!) < depth(it)) }
+        listOf(
+            Screens.CREATE,
+            Screens.GITHUB,
+            Screens.RELAY,
+            Screens.PHONE,
+            Screens.APPS,
+            Screens.HISTORY,
+            Screens.INVITE,
+            Screens.DEVICE + "1",
+        ).forEach { assertTrue(it, depth(parent(it)!!) < depth(it)) }
 
     @Test
     fun `a device without a network is welcomed`() {
@@ -64,7 +74,8 @@ class ScreensTest {
     fun `the words come first, and nothing replaces them`() {
         val words = linked.copy(creation = Creation.Words("relay", "words"))
         for (asked in listOf(Screens.HOME, Screens.CREATE)) assertEquals(Screens.WORDS, destination(asked, words))
-        assertEquals(Screens.CREATE, destination(Screens.HOME, linked.copy(creation = Creation.Running)))
+        assertEquals(Screens.CREATE, destination(Screens.HOME, linked.copy(creation = Creation.Running(true))))
+        assertEquals(Screens.GITHUB, destination(Screens.HOME, linked.copy(creation = Creation.Running(false))))
     }
 
     @Test
@@ -83,7 +94,7 @@ class ScreensTest {
     @Test
     fun `a scanned code does not interrupt what the person does`() {
         assertEquals(Scanned.IGNORED, scanned(Screens.WAY, alone))
-        assertEquals(Scanned.IGNORED, scanned(Screens.HOME, alone.copy(creation = Creation.Running)))
+        assertEquals(Scanned.IGNORED, scanned(Screens.HOME, alone.copy(creation = Creation.Running(isWithKey = true))))
         assertEquals(Scanned.IGNORED, scanned(Screens.JOIN, view(null, Pairing.Opening)))
         assertEquals(Scanned.JOINING, scanned(Screens.JOIN, alone))
     }

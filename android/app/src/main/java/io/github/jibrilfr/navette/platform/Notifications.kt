@@ -29,6 +29,7 @@ object Notifications {
     const val PHOTOS = "photos"
     const val PROBLEMS = "problems"
     const val TRANSFERS = "on-the-way"
+    const val UPDATES = "updates"
     const val CONNECTION_ID = 1
 
     fun createChannels(context: Context) {
@@ -49,6 +50,7 @@ object Notifications {
                 // The person has just asked for it on the computer: they look for it now.
                 channel(context, PHOTOS, R.string.channel_photos, NotificationManager.IMPORTANCE_HIGH),
                 channel(context, PROBLEMS, R.string.channel_problems, NotificationManager.IMPORTANCE_DEFAULT),
+                channel(context, UPDATES, R.string.channel_updates, NotificationManager.IMPORTANCE_LOW),
                 RingingNotification.channel(context),
             ),
         )

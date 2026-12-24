@@ -17,6 +17,7 @@ import io.github.jibrilfr.navette.core.Message
 import io.github.jibrilfr.navette.core.Navette
 import io.github.jibrilfr.navette.core.State
 import io.github.jibrilfr.navette.phone.PhoneLink
+import io.github.jibrilfr.navette.platform.ApkInstaller
 import io.github.jibrilfr.navette.platform.Clipboard
 import io.github.jibrilfr.navette.platform.FileNotifications
 import io.github.jibrilfr.navette.platform.KeystoreStorage
@@ -34,12 +35,17 @@ import io.github.jibrilfr.navette.platform.TestRelay
 import io.github.jibrilfr.navette.platform.TransferNotifications
 import io.github.jibrilfr.navette.platform.Transfers
 import io.github.jibrilfr.navette.platform.awake
+import io.github.jibrilfr.navette.updates.AppUpdates
+import io.github.jibrilfr.navette.updates.GitHubSource
+import io.github.jibrilfr.navette.updates.PreferencesMemory
+import io.github.jibrilfr.navette.updates.TestSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +55,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.time.Duration.Companion.hours
 
 /** What the screens know. */
 data class Shown(
@@ -89,6 +96,15 @@ class Session(
     val phone = PhoneLink(app, this)
     val outbox = Outbox(app, this)
     val transfers = Transfers(this)
+    val relayCare = RelayCare(app, scope)
+    val installer = ApkInstaller(app)
+    val updates =
+        AppUpdates(
+            scope,
+            TestSource.find(app) ?: GitHubSource,
+            PreferencesMemory(app, BuildConfig.VERSION_NAME),
+            installer,
+        )
 
     val isConnected: Boolean
         get() {
@@ -131,6 +147,13 @@ class Session(
         scope.launch { TransferNotifications(app, transfers.shown).follow() }
         watchNetwork()
         phone.start()
+        scope.launch {
+            // This does not wake the phone up: it comes with what does.
+            while (true) {
+                delay(1.hours)
+                updates.search.passing()
+            }
+        }
     }
 
     /** The person looks at the app: what could not be done in the background can be done now. */
@@ -142,6 +165,7 @@ class Session(
         // The local network can also be allowed in the settings of Android, while no screen is there to notice it.
         scope.launch { ask { it.useLocalNetwork(LocalNetwork.isAllowed(app)) } }
         checkConnection()
+        updates.opened()
     }
 
     /** Forgets everything, when the storage of this device cannot be read anymore. */
@@ -215,7 +239,10 @@ class Session(
     private fun watchNetwork() {
         val callback =
             object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) = checkConnection()
+                override fun onAvailable(network: Network) {
+                    checkConnection()
+                    updates.search.passing()
+                }
 
                 override fun onLost(network: Network) = checkConnection()
             }
@@ -245,7 +272,7 @@ class Session(
             message: Message,
         ) {
             if (message is Message.Link) {
-                scope.launch { Links.received(app, nameOf(deviceId), message.url) }
+                scope.launch { Links.received(app, nameOf(deviceId), message.url, message.isShared) }
             } else {
                 phone.receive(deviceId, message)
             }

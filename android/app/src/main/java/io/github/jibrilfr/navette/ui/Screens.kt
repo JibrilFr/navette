@@ -15,12 +15,14 @@ internal object Screens {
     const val HOME = "home"
     const val WAY = "way"
     const val CREATE = "create"
+    const val GITHUB = "create-github"
     const val CREATE_LOCAL = "create-local"
     const val JOIN = "join"
     const val RECOVER = "recover"
     const val INVITE = "invite"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
+    const val RELAY = "relay"
     const val PHONE = "phone"
     const val APPS = "apps"
     const val DEVICE = "device/"
@@ -38,9 +40,9 @@ internal data class View(
     val pairing get() = shown.state?.pairing ?: Pairing.None
 }
 
-private val FIRST_SCREENS = listOf(Screens.WAY, Screens.CREATE, Screens.CREATE_LOCAL)
+private val FIRST_SCREENS = listOf(Screens.WAY, Screens.CREATE, Screens.GITHUB, Screens.CREATE_LOCAL)
 private val NETWORK_SCREENS =
-    listOf(Screens.INVITE, Screens.HISTORY, Screens.SETTINGS, Screens.PHONE, Screens.APPS)
+    listOf(Screens.INVITE, Screens.HISTORY, Screens.SETTINGS, Screens.RELAY, Screens.PHONE, Screens.APPS)
 
 /** The screen that is really shown when the person asked for [asked]. */
 internal fun destination(
@@ -55,7 +57,7 @@ internal fun destination(
         view.creation is Creation.Words -> Screens.WORDS
 
         // The network appears a little before its words.
-        view.creation == Creation.Running -> Screens.CREATE
+        view.creation is Creation.Running -> if (view.creation.isWithKey) Screens.CREATE else Screens.GITHUB
 
         asked == Screens.RECOVER -> asked
 
@@ -83,6 +85,7 @@ internal fun parent(screen: String): String? =
         Screens.PHONE -> Screens.SETTINGS
         Screens.APPS -> Screens.PHONE
         Screens.CREATE, Screens.CREATE_LOCAL -> Screens.WAY
+        Screens.GITHUB -> Screens.CREATE
         else -> Screens.HOME
     }
 
@@ -92,9 +95,10 @@ private val LEVELS =
         listOf(Screens.NONE, Screens.BROKEN, Screens.WELCOME),
         listOf(Screens.WAY, Screens.JOIN, Screens.RECOVER),
         listOf(Screens.CREATE, Screens.CREATE_LOCAL),
+        listOf(Screens.GITHUB),
         listOf(Screens.WORDS),
         listOf(Screens.HOME),
-        listOf(Screens.INVITE, Screens.HISTORY, Screens.SETTINGS),
+        listOf(Screens.INVITE, Screens.HISTORY, Screens.SETTINGS, Screens.RELAY),
         listOf(Screens.PHONE),
         listOf(Screens.APPS),
     )

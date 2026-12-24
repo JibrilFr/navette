@@ -15,4 +15,6 @@ data class HomeView(
     val clipboard: Delivery? = null,
     /** How far the files that were just sent went. */
     val files: Delivery? = null,
+    /** This app has a more recent relay than the one of the network. */
+    val isRelayOld: Boolean = false,
 )
