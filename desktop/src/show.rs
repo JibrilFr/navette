@@ -314,6 +314,8 @@ pub(crate) fn settings(window: &MainWindow) {
     model.set_has_menu(integration::has_menu());
     model.set_shortcuts(ModelRc::new(VecModel::from(shortcut::OFFERED.map(SharedString::from).to_vec())));
     model.set_notifies_copies(integration::choice(integration::NOTIFIES_COPIES));
+    model.set_opens_links(!integration::is_turned_off(integration::OPENS_LINKS));
+    model.set_checks_updates(!integration::is_turned_off(integration::CHECKS_UPDATES));
     window.global::<ui::Theme>().set_uses_system_colors(integration::choice(integration::SYSTEM_COLORS));
 }
 

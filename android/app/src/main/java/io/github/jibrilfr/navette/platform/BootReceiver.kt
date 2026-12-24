@@ -13,6 +13,8 @@ class BootReceiver : BroadcastReceiver() {
     ) {
         // The receiver is not exported, and nothing here depends on the intent: there is nothing to check but its name.
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        (context.applicationContext as NavetteApp).session.checkConnection()
+        val session = (context.applicationContext as NavetteApp).session
+        session.checkConnection()
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) session.updates.installation.replaced()
     }
 }

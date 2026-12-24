@@ -14,6 +14,7 @@ internal class Navigation(
     /** The arrow and the gesture do the same thing. */
     fun back(screen: String) {
         if (screen == Screens.INVITE || screen == Screens.JOIN) endPairing()
+        if (screen == Screens.RELAY) session.relayCare.finish()
         open(parent(screen) ?: Screens.HOME)
     }
 

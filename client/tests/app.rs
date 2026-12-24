@@ -447,8 +447,8 @@ fn a_link_can_be_opened_only_if_it_was_sent_on_purpose() {
         let messages = phone.screen.messages.lock().unwrap();
         (messages.len() == 3).then(|| messages.iter().map(|received| received.message.clone()).collect::<Vec<_>>())
     });
-    let link = |end: &str| Message::Link { url: format!("https://example.org/{end}") };
-    assert_eq!(messages, [link("sent"), link("asked"), Message::AskPhoto]);
+    let link = |end: &str, is_shared| Message::Link { url: format!("https://example.org/{end}"), is_shared };
+    assert_eq!(messages, [link("sent", true), link("asked", false), Message::AskPhoto]);
 }
 
 /// Needs a network where multicast works.

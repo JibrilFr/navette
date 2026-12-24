@@ -17,6 +17,7 @@ run by hand.
 | `ui/`       | the screens and how they move from one to another. Every color is in `Palette.kt`   |
 | `platform/` | what Android does: clipboard, files, links, photos, notifications, tile, share menu |
 | `phone/`    | what a computer can do with the phone: calls, notifications, ringing                |
+| `updates/`  | finds the new versions of the app, and installs them                                |
 | `Session`   | runs the core, shared by all of them                                                |
 
 ```sh
@@ -50,3 +51,16 @@ adb shell run-as io.github.jibrilfr.navette.dev sh -c 'mkdir -p files; cp /data/
 ```
 
 Then use the address `localhost:PORT`.
+
+## Try an update
+
+A development build does not look for new versions by itself, unless you put one in its files: the app itself, built
+with a higher `versionCode`, and its version number.
+
+```sh
+adb push new.apk /data/local/tmp/new.apk
+adb shell run-as io.github.jibrilfr.navette.dev sh -c \
+  'cp /data/local/tmp/new.apk files/test-update.apk; echo 0.2.0-dev > files/test-update.txt'
+```
+
+Then close the app and open it again.

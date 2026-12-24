@@ -35,6 +35,7 @@ import androidx.credentials.CreatePasswordRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialException
+import io.github.jibrilfr.navette.Creation
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.core.ExchangeContent
 import io.github.jibrilfr.navette.platform.Clipboard
@@ -44,11 +45,11 @@ import kotlinx.coroutines.launch
 /** Shows the recovery words, once. */
 @Composable
 fun WordsScreen(
-    relay: String,
-    words: String,
+    creation: Creation.Words,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val (relay, words) = creation
     var isKept by rememberSaveable { mutableStateOf(false) }
     var result by rememberSaveable { mutableStateOf<Int?>(null) }
     Page(stringResource(R.string.words_title), null, modifier) {
@@ -73,6 +74,7 @@ fun WordsScreen(
         result?.let { Notice(stringResource(it), isProblem = it == R.string.sheet_not_saved) }
         Text(stringResource(R.string.words_relay, relay.trim()), style = MaterialTheme.typography.bodySmall)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) SaveButton(relay.trim(), words)
+        if (creation.isKeyLeft) DeleteKeyNotice()
         CheckRow(stringResource(R.string.words_kept), isKept, { isKept = it })
         MainButton(stringResource(R.string.next), onDone, isEnabled = isKept)
     }

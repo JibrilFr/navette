@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+pub mod cloudflare;
 pub mod engine;
 mod error;
 mod lan;
@@ -16,5 +17,7 @@ pub mod sheet;
 pub mod storage;
 #[cfg(test)]
 mod testing;
+pub mod updates;
+mod web;
 
 pub use error::{Error, Result};

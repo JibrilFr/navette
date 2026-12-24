@@ -19,11 +19,15 @@ const ON: &str = "1";
 
 /// The choices of the person.
 pub(crate) const NOTIFIES_COPIES: &str = "NotifiesCopies";
+/// The links that the person shares with this computer open by themselves.
+pub(crate) const OPENS_LINKS: &str = "OpensLinks";
 pub(crate) const SYSTEM_COLORS: &str = "SystemColors";
 /// The person was told that closing the window does not stop Navette.
 pub(crate) const KNOWS_ICON: &str = "KnowsIcon";
 /// The device that received the last files.
 pub(crate) const LAST_DEVICE: &str = "LastDevice";
+/// Navette looks for its new versions.
+pub(crate) const CHECKS_UPDATES: &str = "ChecksUpdates";
 /// The first start was done.
 const IS_INSTALLED: &str = "IsInstalled";
 
@@ -42,11 +46,21 @@ pub(crate) fn set_text(name: &str, value: &str) -> Result<()> {
     }
 }
 
-pub(crate) fn choice(name: &str) -> bool {
+/// What the person chose, if they did.
+fn chosen(name: &str) -> Option<bool> {
     match trial::directory() {
-        Some(directory) => trial::choice(directory, name).is_some_and(|value| value == ON),
-        None => CURRENT_USER.open(CHOICES).and_then(|key| key.get_u32(name)).is_ok_and(|value| value != 0),
+        Some(directory) => trial::choice(directory, name).map(|value| value == ON),
+        None => CURRENT_USER.open(CHOICES).and_then(|key| key.get_u32(name)).ok().map(|value| value != 0),
     }
+}
+
+pub(crate) fn choice(name: &str) -> bool {
+    chosen(name) == Some(true)
+}
+
+/// For what is on until the person turns it off.
+pub(crate) fn is_turned_off(name: &str) -> bool {
+    chosen(name) == Some(false)
 }
 
 pub(crate) fn set_choice(name: &str, is_on: bool) -> Result<()> {

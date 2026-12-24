@@ -7,6 +7,14 @@ plugins {
     alias(libs.plugins.detekt)
 }
 
+/** The same as the workspace: 1.2.3. */
+val version =
+    Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)"$""")
+        .find(rootProject.file("../Cargo.toml").readText())!!
+        .groupValues
+        .drop(1)
+        .map(String::toInt)
+
 android {
     namespace = "io.github.jibrilfr.navette"
     ndkVersion = "30.0.16248370"
@@ -19,8 +27,9 @@ android {
         // Android 10: background clipboard and foreground-service rules are stable from there on.
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.0.0"
+        // Android only installs a version whose number is larger.
+        versionCode = version.fold(0) { code, part -> code * 1000 + part }
+        versionName = version.joinToString(".")
         // Phones, and the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

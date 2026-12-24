@@ -5,7 +5,7 @@
 
 import { isRole, network } from "./connection";
 import { Limits } from "./frames";
-import { HEALTH_PATH, PROTOCOL_VERSION } from "./version";
+import { HEALTH_PATH, PROTOCOL_VERSION, RELAY_VERSION } from "./version";
 
 // Cloudflare refuses to start a Worker whose main file exports anything but handlers and classes.
 export { Relay } from "./relay";
@@ -18,7 +18,12 @@ export default {
     const { length } = env.SETUP_CODE ?? "";
     const isReady = length >= Limits.setupCodeLength && length <= Limits.setupCodeMaxLength;
     if (pathname === HEALTH_PATH) {
-      return Response.json({ service: "navette-relay", protocol: PROTOCOL_VERSION, ready: isReady });
+      return Response.json({
+        service: "navette-relay",
+        protocol: PROTOCOL_VERSION,
+        version: RELAY_VERSION,
+        ready: isReady,
+      });
     }
     if (!isRole(pathname.replace("/v1/", ""))) return new Response(null, { status: 404 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response(null, { status: 426 });

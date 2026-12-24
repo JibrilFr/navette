@@ -72,6 +72,18 @@ minute and are not kept in the history. Once they are on:
 - A stolen and unlocked computer can read these notifications, answer them and make the phone ring until you remove it.
 - Computers learn that a call takes place, never who calls.
 
+## Updates and the relay that the app installs
+
+- **The apps ask GitHub whether there is a new version.** GitHub learns the address of the device and when it asks,
+  nothing else. The file is only used if it is the one that was published (length and SHA-256), and never installed
+  without the person. Whoever controls the project on GitHub controls the updates: Android also checks that the app still
+  has the same signature, Windows has nothing of the kind yet.
+- **To install or update the relay, the app can use a key of Cloudflare** that the person creates. This key can change
+  every Worker of the account. Navette only uses it for a relay, never stores it, and reminds the person to delete it.
+  The app sends the relay that it contains, built from the public sources and checked against them.
+- **A link that the person shares with a device opens there by itself.** Only `http` and `https` addresses, only from a
+  device of the network, and only at once. A stolen device can thus open a page on the others until it is removed.
+
 ## What Navette does not promise
 
 - To protect a device that is already infected.

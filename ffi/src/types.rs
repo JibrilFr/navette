@@ -6,6 +6,7 @@ pub use navette_client::app::{
     Delivery, Device, Exchange, ExchangeContent, ExchangeKind, FailedFile, Failure, LinkState, Message, Network,
     Notification, Pairing, Problem, Ringing, SentFiles, State, Transfer, TransferStage,
 };
+pub use navette_client::updates::Update;
 pub use navette_core::device::DeviceKind;
 pub use navette_core::words::Language;
 
@@ -49,7 +50,20 @@ pub enum Failure {
     NotAllowed,
     Storage,
     Cancelled,
+    InvalidKey,
+    KeyRights,
+    SeveralAccounts,
+    OtherAccount,
+    Damaged,
     Unexpected,
+}
+
+#[uniffi::remote(Record)]
+pub struct Update {
+    pub version: String,
+    pub address: String,
+    pub length: u64,
+    pub hash: String,
 }
 
 #[uniffi::remote(Record)]
@@ -203,7 +217,7 @@ pub enum Message {
     Reply { key: String, text: String },
     MuteApp { app: String },
     ReplyFailed { key: String },
-    Link { url: String },
+    Link { url: String, is_shared: bool },
     AskPhoto,
 }
 

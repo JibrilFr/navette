@@ -4,12 +4,18 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Where the person types something. The [label] is short: it moves to the border. The rest goes in [help], below. */
@@ -23,7 +29,6 @@ fun Field(
     minLines: Int = 1,
     @StringRes help: Int? = null,
 ) {
-    val palette = LocalPalette.current
     OutlinedTextField(
         value,
         onChange,
@@ -34,11 +39,32 @@ fun Field(
         minLines = minLines,
         keyboardOptions = keyboard,
         shape = RoundedCornerShape(18.dp),
-        colors =
-            OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = palette.accent,
-                focusedLabelColor = palette.accent,
-                cursorColor = palette.accent,
-            ),
+        colors = colors(),
+    )
+}
+
+/** The same, for something that nobody may read, and that nothing may offer to keep. */
+@Composable
+fun SecretField(
+    state: TextFieldState,
+    @StringRes label: Int,
+    modifier: Modifier = Modifier,
+    isEnabled: Boolean = true,
+) = OutlinedSecureTextField(
+    state,
+    modifier.fillMaxWidth().semantics { contentDataType = ContentDataType.None },
+    enabled = isEnabled,
+    label = { Text(stringResource(label)) },
+    shape = RoundedCornerShape(18.dp),
+    colors = colors(),
+)
+
+@Composable
+private fun colors(): TextFieldColors {
+    val palette = LocalPalette.current
+    return OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = palette.accent,
+        focusedLabelColor = palette.accent,
+        cursorColor = palette.accent,
     )
 }

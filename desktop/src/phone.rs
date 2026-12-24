@@ -34,7 +34,7 @@ pub(crate) fn receive(session: &Arc<Session>, calls: &Calls, received: ReceivedM
         }
         Message::ReplyFailed { .. } => notify::tell(session, |texts| (texts.invoke_reply_failed(), None)),
         Message::Ringing(ringing) => show_ringing(session, device_id, ringing),
-        Message::Link { url } => links::show(session, device, url),
+        Message::Link { url, is_shared } => links::receive(session, device, url, is_shared),
         // Computers do not do that.
         Message::Ring { .. } | Message::Reply { .. } | Message::MuteApp { .. } | Message::AskPhoto => {}
     }

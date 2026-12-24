@@ -1,0 +1,187 @@
+// Installing the relay, and updating it, with a key of Cloudflare.
+import { Theme } from "theme.slint";
+import { Field, IconButton, Label, MainButton, SmallButton, Soft } from "components.slint";
+import { Notice } from "messages.slint";
+import { Opening } from "motion.slint";
+import { Page } from "page.slint";
+import { Model, Problem, RelayStep, Screen } from "model.slint";
+
+// Creates a key, then receives it. Navette never writes it anywhere.
+component KeySteps inherits VerticalLayout {
+    in-out property <string> key;
+    callback accepted();
+    spacing: 16px;
+    VerticalLayout {
+        spacing: 6px;
+        Label { text: @tr("1. Create a key on Cloudflare"); }
+        Soft { text: @tr("The page is already filled in: choose “Continue to summary”, then “Create Token”, and copy the key."); }
+    }
+    HorizontalLayout {
+        alignment: start;
+        MainButton {
+            text: @tr("Create the key on Cloudflare");
+            is-main: false;
+            clicked => { Model.open-key-page(); }
+        }
+    }
+    Field {
+        label: @tr("2. Paste the key here");
+        text <=> root.key;
+        is-secret: true;
+        accepted => { root.accepted(); }
+    }
+    Soft { text: @tr("This key lets Navette change all the Workers of your Cloudflare account. Navette uses it once, then forgets it."); }
+}
+
+// A screen that uses a key. Leaving it forgets the key.
+component KeyScreen inherits Page {
+    in-out property <string> key;
+    out property <bool> is-working: Model.relay-step == RelayStep.working;
+    problem: Model.relay-problem;
+    changed problem => {
+        // This key will not work better the next time.
+        if (root.problem == Problem.invalid-key || root.problem == Problem.key-rights || root.problem == Problem.several-accounts
+            || root.problem == Problem.other-account) { root.key = ""; }
+    }
+}
+
+// The key can still be used by whoever has it.
+export component DeleteKeyCard inherits Opening {
+    border-radius: 16px;
+    background: Theme.hollow;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label { text: @tr("The Cloudflare key is not needed anymore: delete it. Navette did not keep it."); }
+        }
+        VerticalLayout {
+            alignment: center;
+            SmallButton {
+                text: @tr("Open my keys");
+                clicked => { Model.open-keys(); }
+            }
+        }
+    }
+}
+
+export component RelayKeyScreen inherits KeyScreen {
+    property <string> name: Model.own-name;
+    // Only the network is missing: no key is needed.
+    property <bool> is-installed: Model.installed-relay != "";
+    changed is-installed => { root.key = ""; }
+    depth: 2;
+    title: @tr("Your relay");
+    action: root.is-working ? (root.is-installed ? @tr("Connecting…") : @tr("Installing the relay…"))
+        : root.is-installed ? @tr("Connect") : @tr("Install my relay");
+    can-act: !root.is-working && root.name != "" && (root.is-installed || root.key != "");
+    act => { Model.install-relay(root.key, root.name); }
+    if !root.is-installed: Soft {
+        text: @tr("Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data. Navette installs it for you.");
+    }
+    if !root.is-installed && !root.is-working: KeySteps {
+        key <=> root.key;
+        accepted => { root.submit(); }
+    }
+    if !root.is-installed && root.is-working: Notice {
+        text: @tr("This can take a few minutes. Keep Navette open.");
+        is-problem: false;
+    }
+    if root.is-installed: Soft {
+        text: root.is-working ? @tr("Your relay is installed. Navette connects to it.")
+            : @tr("Your relay is installed: {}. This device only has to connect to it.", Model.installed-relay);
+    }
+    if !root.is-working: Field {
+        label: @tr("Name of this device");
+        text <=> root.name;
+        accepted => { root.submit(); }
+    }
+    if !root.is-working: HorizontalLayout {
+        alignment: start;
+        SmallButton {
+            text: root.is-installed ? @tr("Install another relay") : @tr("I prefer to use GitHub");
+            clicked => {
+                if (root.is-installed) {
+                    Model.relay-problem = Problem.none;
+                    Model.forget-installed();
+                } else {
+                    Model.problem = Problem.none;
+                    Model.screen = Screen.create;
+                }
+            }
+        }
+    }
+}
+
+export component RelayUpdateScreen inherits KeyScreen {
+    property <bool> is-done: Model.relay-step == RelayStep.done && !Model.is-relay-old;
+    changed is-done => { root.key = ""; }
+    title: @tr("Update your relay");
+    action: root.is-done ? @tr("Finish") : root.is-working ? @tr("Updating the relay…") : @tr("Update");
+    can-act: root.is-done || (!root.is-working && root.key != "");
+    act => { if (root.is-done) { root.back(); } else { Model.update-relay(root.key); } }
+    if root.is-done: Notice {
+        text: @tr("Your relay is up to date.");
+        is-problem: false;
+    }
+    if root.is-done: DeleteKeyCard { }
+    if !root.is-done: Soft { text: @tr("Your devices stay linked, and nothing is lost."); }
+    if root.is-working: Notice {
+        text: @tr("This can take a few minutes. Keep Navette open.");
+        is-problem: false;
+    }
+    if !root.is-done && !root.is-working: KeySteps {
+        key <=> root.key;
+        accepted => { root.submit(); }
+    }
+    if !root.is-done && !root.is-working: VerticalLayout {
+        spacing: 6px;
+        padding-top: 8px;
+        Label {
+            text: @tr("If you installed it with GitHub");
+            font-weight: 600;
+        }
+        Soft { text: @tr("On Cloudflare, open navette-relay, then its builds, and choose “Retry build” on the last one."); }
+    }
+}
+
+// Navette has a more recent relay than the one of the network.
+export component RelayCard inherits Opening {
+    border-radius: 16px;
+    background: Theme.hollow;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                text: @tr("An update of your relay is available");
+                accessible-live-region: polite;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            SmallButton {
+                text: @tr("Update");
+                clicked => { Model.screen = Screen.relay-update; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                label: @tr("Close");
+                icon: @image-url("images/close.svg");
+                width: 34px;
+                height: 34px;
+                clicked => { Model.has-relay-notice = false; }
+            }
+        }
+    }
+}

@@ -394,10 +394,6 @@ msgid "Navette erases its keys and its exchanges on this device. Then remove it 
 msgstr "Navette efface ses clés et ses échanges sur cet appareil. Retire-le ensuite depuis un autre appareil."
 
 msgctxt "SettingsScreen"
-msgid "Version {}"
-msgstr "Version {}"
-
-msgctxt "SettingsScreen"
 msgid "“Send with Navette” in the menu of files and folders"
 msgstr "« Envoyer avec Navette » dans le menu des fichiers et des dossiers"
 
@@ -1350,3 +1346,243 @@ msgstr "Échap pour fermer"
 msgctxt "QuickWindow"
 msgid "Enter to show the file, Esc to close"
 msgstr "Entrée pour montrer le fichier, Échap pour fermer"
+
+msgctxt "DeviceScreen"
+msgid "Send a link"
+msgstr "Envoyer un lien"
+
+msgctxt "DeviceScreen"
+msgid "Send"
+msgstr "Envoyer"
+
+msgctxt "SettingsScreen"
+msgid "Open the links that you share with this device"
+msgstr "Ouvrir les liens que tu partages avec cet appareil"
+
+msgctxt "SettingsScreen"
+msgid "In your browser, at once. Otherwise a notification offers it"
+msgstr "Dans ton navigateur, tout de suite. Sinon, une notification le propose"
+
+msgctxt "SettingsScreen"
+msgid "Update the relay"
+msgstr "Mettre à jour le relais"
+
+msgctxt "KeySteps"
+msgid "1. Create a key on Cloudflare"
+msgstr "1. Crée une clé sur Cloudflare"
+
+msgctxt "KeySteps"
+msgid "The page is already filled in: choose “Continue to summary”, then “Create Token”, and copy the key."
+msgstr "La page est déjà remplie : choisis « Continue to summary », puis « Create Token », et copie la clé."
+
+msgctxt "KeySteps"
+msgid "Create the key on Cloudflare"
+msgstr "Créer la clé sur Cloudflare"
+
+msgctxt "KeySteps"
+msgid "2. Paste the key here"
+msgstr "2. Colle la clé ici"
+
+msgctxt "KeySteps"
+msgid "This key lets Navette change all the Workers of your Cloudflare account. Navette uses it once, then forgets it."
+msgstr "Cette clé permet à Navette de modifier tous les Workers de ton compte Cloudflare. Navette s’en sert une fois, puis l’oublie."
+
+msgctxt "DeleteKeyCard"
+msgid "The Cloudflare key is not needed anymore: delete it. Navette did not keep it."
+msgstr "La clé Cloudflare ne sert plus : supprime-la. Navette ne l’a pas gardée."
+
+msgctxt "DeleteKeyCard"
+msgid "Open my keys"
+msgstr "Ouvrir mes clés"
+
+msgctxt "RelayKeyScreen"
+msgid "Your relay"
+msgstr "Ton relais"
+
+msgctxt "RelayKeyScreen"
+msgid "Connecting…"
+msgstr "Connexion…"
+
+msgctxt "RelayKeyScreen"
+msgid "Installing the relay…"
+msgstr "Installation du relais…"
+
+msgctxt "RelayKeyScreen"
+msgid "Connect"
+msgstr "Connecter"
+
+msgctxt "RelayKeyScreen"
+msgid "Install my relay"
+msgstr "Installer mon relais"
+
+msgctxt "RelayKeyScreen"
+msgid "Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data. Navette installs it for you."
+msgstr "Tes appareils se retrouvent grâce à un relais qui t’appartient, sur un compte Cloudflare gratuit. Il ne voit que des données chiffrées. Navette l’installe pour toi."
+
+msgctxt "RelayKeyScreen"
+msgid "This can take a few minutes. Keep Navette open."
+msgstr "Ça peut prendre quelques minutes. Laisse Navette ouverte."
+
+msgctxt "RelayKeyScreen"
+msgid "Your relay is installed. Navette connects to it."
+msgstr "Ton relais est installé. Navette s’y connecte."
+
+msgctxt "RelayKeyScreen"
+msgid "Your relay is installed: {}. This device only has to connect to it."
+msgstr "Ton relais est installé : {}. Il ne reste qu’à y connecter cet appareil."
+
+msgctxt "RelayKeyScreen"
+msgid "Name of this device"
+msgstr "Nom de l’appareil"
+
+msgctxt "RelayKeyScreen"
+msgid "Install another relay"
+msgstr "Installer un autre relais"
+
+msgctxt "RelayKeyScreen"
+msgid "I prefer to use GitHub"
+msgstr "Je préfère passer par GitHub"
+
+msgctxt "RelayUpdateScreen"
+msgid "Update your relay"
+msgstr "Mettre à jour ton relais"
+
+msgctxt "RelayUpdateScreen"
+msgid "Finish"
+msgstr "Terminer"
+
+msgctxt "RelayUpdateScreen"
+msgid "Updating the relay…"
+msgstr "Mise à jour du relais…"
+
+msgctxt "RelayUpdateScreen"
+msgid "Update"
+msgstr "Mettre à jour"
+
+msgctxt "RelayUpdateScreen"
+msgid "Your relay is up to date."
+msgstr "Ton relais est à jour."
+
+msgctxt "RelayUpdateScreen"
+msgid "Your devices stay linked, and nothing is lost."
+msgstr "Tes appareils restent reliés, et rien n’est perdu."
+
+msgctxt "RelayUpdateScreen"
+msgid "This can take a few minutes. Keep Navette open."
+msgstr "Ça peut prendre quelques minutes. Laisse Navette ouverte."
+
+msgctxt "RelayUpdateScreen"
+msgid "If you installed it with GitHub"
+msgstr "Si tu l’as installé avec GitHub"
+
+msgctxt "RelayUpdateScreen"
+msgid "On Cloudflare, open navette-relay, then its builds, and choose “Retry build” on the last one."
+msgstr "Sur Cloudflare, ouvre navette-relay, puis ses builds, et choisis « Retry build » sur le dernier."
+
+msgctxt "RelayCard"
+msgid "An update of your relay is available"
+msgstr "Une mise à jour de ton relais est disponible"
+
+msgctxt "RelayCard"
+msgid "Update"
+msgstr "Mettre à jour"
+
+msgctxt "RelayCard"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "Texts"
+msgid "Cloudflare does not know this key. Copy all of it, or create another one."
+msgstr "Cloudflare ne reconnaît pas cette clé. Copie-la en entier, ou crées-en une autre."
+
+msgctxt "Texts"
+msgid "This key does not have the right permissions. Create another one from here, without changing anything on the page."
+msgstr "Cette clé n’a pas les bons droits. Crées-en une autre depuis ici, sans rien changer sur la page."
+
+msgctxt "Texts"
+msgid "This key opens several accounts. Create it for a single account."
+msgstr "Cette clé ouvre plusieurs comptes. Crée-la pour un seul compte."
+
+msgctxt "Texts"
+msgid "Your relay is not in the account of this key. Create the key with the account that has the relay."
+msgstr "Ton relais n’est pas sur le compte de cette clé. Crée la clé avec le compte où il se trouve."
+
+msgctxt "Texts"
+msgid "Cloudflare or the relay does not answer. Check the connection, then try again."
+msgstr "Cloudflare ou le relais ne répond pas. Vérifie la connexion, puis réessaie."
+
+msgctxt "Texts"
+msgid "Cloudflare is not available for now. Try again later."
+msgstr "Cloudflare n’est pas disponible pour l’instant. Réessaie plus tard."
+
+msgctxt "Texts"
+msgid "This account already has too many relays. Delete one on Cloudflare."
+msgstr "Ce compte a déjà trop de relais. Supprimes-en un sur Cloudflare."
+
+msgctxt "Texts"
+msgid "GitHub does not answer. Check the connection, then try again."
+msgstr "GitHub ne répond pas. Vérifie la connexion, puis réessaie."
+
+msgctxt "Texts"
+msgid "The download is damaged. Try again."
+msgstr "Le téléchargement est abîmé. Réessaie."
+
+msgctxt "Texts"
+msgid "Navette cannot replace itself here. Download the new version from the page that just opened."
+msgstr "Navette ne peut pas se remplacer elle-même ici. Télécharge la nouvelle version sur la page qui vient de s’ouvrir."
+
+msgctxt "Texts"
+msgid "This is not a link. It looks like https://example.org."
+msgstr "Ce n’est pas un lien. Un lien ressemble à https://example.org."
+
+msgctxt "Texts"
+msgid "Navette {} is available"
+msgstr "Navette {} est disponible"
+
+msgctxt "UpdateBanner"
+msgid "Downloading… {}%"
+msgstr "Téléchargement… {} %"
+
+msgctxt "UpdateBanner"
+msgid "Installing… Navette will open again by itself."
+msgstr "Installation… Navette va se rouvrir toute seule."
+
+msgctxt "UpdateBanner"
+msgid "Update"
+msgstr "Mettre à jour"
+
+msgctxt "UpdateBanner"
+msgid "Try again"
+msgstr "Réessayer"
+
+msgctxt "UpdateBanner"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "UpdateBanner"
+msgid "Close"
+msgstr "Fermer"
+
+msgctxt "UpdateSettings"
+msgid "Look for updates"
+msgstr "Chercher les mises à jour"
+
+msgctxt "UpdateSettings"
+msgid "Navette asks GitHub whether there is a new version"
+msgstr "Navette demande à GitHub s’il y a une nouvelle version"
+
+msgctxt "UpdateSettings"
+msgid "Version {}"
+msgstr "Version {}"
+
+msgctxt "UpdateSettings"
+msgid "Looking for a new version…"
+msgstr "Recherche d’une nouvelle version…"
+
+msgctxt "UpdateSettings"
+msgid "Navette is up to date"
+msgstr "Navette est à jour"
+
+msgctxt "UpdateSettings"
+msgid "Check now"
+msgstr "Vérifier maintenant"

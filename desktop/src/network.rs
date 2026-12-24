@@ -14,19 +14,22 @@ use zeroize::Zeroizing;
 /// The words of a network that was created, until the person says that they are kept.
 const WORDS: &str = "words-to-keep";
 const SETUP_CODE: &str = "setup-code";
+/// A key of Cloudflare was used, that the person should delete.
+const HAS_KEY: &str = "HasKeyToDelete";
 
 impl Session {
     /// Creates a network, and keeps its words until the person did.
     pub(crate) fn create(self: &Arc<Self>, relay: String, code: String, name: String) {
-        self.run(move |session| {
-            let kind = integration::device_kind();
-            let words = session.app()?.create(&relay, &code, &name, kind, language())?;
-            // They would be lost for good if Navette was closed now.
-            let _ = session.secrets.set(WORDS, words.as_bytes());
-            let _ = session.secrets.delete(SETUP_CODE);
-            session.show_words(&words);
-            Ok(())
-        });
+        self.run(move |session| session.create_now(&relay, &code, &name));
+    }
+
+    pub(crate) fn create_now(&self, relay: &str, code: &str, name: &str) -> Result<()> {
+        let words = self.app()?.create(relay, code, name, integration::device_kind(), language())?;
+        // They would be lost for good if Navette was closed now.
+        let _ = self.secrets.set(WORDS, words.as_bytes());
+        let _ = self.secrets.delete(SETUP_CODE);
+        self.show_words(&words);
+        Ok(())
     }
 
     /// Creates a network that only works on the local network.
@@ -43,7 +46,22 @@ impl Session {
         });
     }
 
+    /// It stays as long as the words do: the person reads both on the same screen.
+    pub(crate) fn remind_key(&self) {
+        let _ = integration::set_choice(HAS_KEY, true);
+        self.on_window(|window| window.global::<Model>().set_has_key_to_delete(true));
+    }
+
+    fn forget_words(&self) {
+        let _ = self.secrets.delete(WORDS);
+        let _ = integration::set_choice(HAS_KEY, false);
+        self.on_window(|window| window.global::<Model>().set_has_key_to_delete(false));
+    }
+
     pub(crate) fn restore_words(&self) {
+        if integration::choice(HAS_KEY) {
+            self.remind_key();
+        }
         if let Ok(Some(words)) = self.secrets.get(WORDS) {
             self.show_words(&String::from_utf8_lossy(&words));
         }
@@ -75,7 +93,7 @@ impl Session {
     }
 
     pub(crate) fn words_kept(self: &Arc<Self>) {
-        let _ = self.secrets.delete(WORDS);
+        self.forget_words();
         self.on_window(|window| window.global::<Model>().set_recovery_words([].into()));
         self.invite(false);
     }
@@ -99,7 +117,7 @@ impl Session {
         self.app()?.leave()?;
         self.forget_pictures();
         // They were those of this network.
-        let _ = self.secrets.delete(WORDS);
+        self.forget_words();
         Ok(())
     }
 

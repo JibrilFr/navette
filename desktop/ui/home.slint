@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { Clickable, Frame, Icon, Label, LinkRow, MainButton, Pair, Separator, Silent, Soft } from "components.slint";
+import { RelayCard } from "relay.slint";
 import { Notice, NotSentCard, OutCard, PauseCard, SendingRow, TryCard } from "messages.slint";
 import { Kinds } from "kinds.slint";
 import { LinkStep, Model, Problem, Screen, Sharing, TryStep } from "model.slint";
@@ -77,6 +78,7 @@ export component HomeScreen inherits Entering {
                 padding-right: root.side;
                 spacing: 14px;
                 if Model.out != Problem.none: OutCard { }
+                if Model.out == Problem.none && Model.has-relay-notice: RelayCard { }
                 for problem in Model.problems: Rectangle {
                     Notice { text: Texts.problem(problem); }
                     if problem == Problem.conflict: Clickable {

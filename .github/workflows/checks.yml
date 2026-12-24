@@ -108,6 +108,8 @@ jobs:
       - run: npm run check
       - run: npm run typecheck
       - run: npx wrangler types --check
+      # The apps contain the relay: it must be the one of these sources.
+      - run: npm run bundle -- --check
       - run: npm test
 
   # The client against the real relay, started by wrangler: this is what proves that the relay can be deployed.

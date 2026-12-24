@@ -87,10 +87,13 @@ pub enum Message {
         /// Its identifier.
         key: String,
     },
-    /// The person sent this link: it can be opened here, only if they ask for it here too.
+    /// The person sent this link on purpose.
     Link {
         /// The link: see [`link`].
         url: String,
+        /// They shared the link itself with this device: it can be opened at once. Otherwise they sent what was on their
+        /// clipboard, and it is only opened if they ask for it here too.
+        is_shared: bool,
     },
     /// Asks a phone for a photo, which it sends as a file.
     AskPhoto,
@@ -129,6 +132,14 @@ pub fn link(text: &str) -> Option<&str> {
 /// Cuts a text between two characters.
 fn cut(text: &str, length: usize) -> &str {
     text.get(..text.floor_char_boundary(length)).unwrap_or_default()
+}
+
+fn flag(reader: &mut Reader<'_>) -> Result<bool> {
+    match reader.uint()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(Error::InvalidContent),
+    }
 }
 
 fn write(kind: u64, pairs: usize, fill: impl FnOnce(&mut Writer)) -> Vec<u8> {
@@ -177,8 +188,8 @@ impl Message {
             }),
             Self::MuteApp { app } => name(7, app),
             Self::ReplyFailed { key } => name(8, key),
-            Self::Link { url } => write(9, 1, |writer| {
-                writer.uint(1).text(cut(url, MAX_TEXT_LEN));
+            Self::Link { url, is_shared } => write(9, 2, |writer| {
+                writer.uint(1).text(cut(url, MAX_TEXT_LEN)).uint(2).uint(u64::from(*is_shared));
             }),
             Self::AskPhoto => write(10, 0, |_| {}),
         }
@@ -231,11 +242,7 @@ impl Message {
                     let title = text(&mut reader, 4, MAX_NAME_LEN)?;
                     let content = text(&mut reader, 5, MAX_TEXT_LEN)?;
                     reader.key(&mut map, 6)?;
-                    let can_reply = match reader.uint()? {
-                        0 => false,
-                        1 => true,
-                        _ => return Err(Error::InvalidContent),
-                    };
+                    let can_reply = flag(&mut reader)?;
                     Self::Notification(Notification { key: first, app, app_name, title, text: content, can_reply })
                 }
                 5 => Self::NotificationGone { key: first },
@@ -243,13 +250,16 @@ impl Message {
                 7 => Self::MuteApp { app: first },
                 8 => Self::ReplyFailed { key: first },
                 // Nothing else can be opened: an address can make another app do something.
-                _ if link(&first) == Some(&first) => Self::Link { url: first },
+                _ if link(&first) == Some(&first) => {
+                    reader.key(&mut map, 2)?;
+                    Self::Link { url: first, is_shared: flag(&mut reader)? }
+                }
                 _ => return Err(Error::InvalidContent),
             }
         };
         let last = match kind {
             4 => 6,
-            6 => 2,
+            6 | 9 => 2,
             10 => 0,
             _ => 1,
         };
@@ -290,7 +300,8 @@ mod tests {
             Message::Reply { key: key.clone(), text },
             Message::ReplyFailed { key },
             Message::MuteApp { app },
-            Message::Link { url: "https://example.org/é?a=b".to_owned() },
+            Message::Link { url: "https://example.org/é?a=b".to_owned(), is_shared: true },
+            Message::Link { url: "http://example.org".to_owned(), is_shared: false },
             Message::AskPhoto,
         ] {
             assert_eq!(Message::decode(&message.encode()).unwrap(), Some(message));
@@ -342,7 +353,7 @@ mod tests {
             assert_eq!(link(text), expected, "{text}");
         }
         assert_eq!(link(&format!("https://{}", "a".repeat(MAX_TEXT_LEN))), None);
-        assert!(Message::decode(&Message::Link { url: "file:///a".to_owned() }.encode()).is_err());
+        assert!(Message::decode(&Message::Link { url: "file:///a".to_owned(), is_shared: true }.encode()).is_err());
     }
 
     #[test]
