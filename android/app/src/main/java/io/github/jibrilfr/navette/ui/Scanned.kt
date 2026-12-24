@@ -33,7 +33,7 @@ internal fun scanned(
         view.shown.state == null -> Scanned.WAITING
         view.network != null -> Scanned.ALREADY_LINKED
         view.pairing != Pairing.None || view.creation != Creation.None -> Scanned.IGNORED
-        asked != Screens.HOME && asked != Screens.JOIN -> Scanned.IGNORED
+        asked != Screens.HOME && asked !in JOIN_SCREENS -> Scanned.IGNORED
         else -> Scanned.JOINING
     }
 

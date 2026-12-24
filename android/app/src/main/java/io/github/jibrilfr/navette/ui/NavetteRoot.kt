@@ -54,8 +54,8 @@ fun NavetteRoot(
     var seen by remember { mutableStateOf(current) }
     StatusBar(isUnderSky(seen))
     Box(modifier.fillMaxSize().background(LocalPalette.current.background)) {
-        val previous = parent(current)?.let { destination(it, view) }?.takeIf { it != current }
-        Stage(current, previous, { navigation.back(current) }, { seen = it }) { screen, passage ->
+        val previous = previous(current, view)?.let { destination(it, view) }?.takeIf { it != current }
+        Stage(current, previous, { navigation.back(current, view) }, { seen = it }) { screen, passage ->
             Screen(Place(screen, rememberWhile(screen == current, view), passage), kit)
         }
         HomeWindows(rights, shown.state?.let { it.network != null }, seen == Screens.HOME)

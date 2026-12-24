@@ -62,9 +62,7 @@
     <string name="recover_button">Retrouver</string>
     <string name="invite_text">Scanne ce code avec l’appareil photo de l’autre appareil, ou dans Navette : « Rejoindre mes appareils ». Il se renouvelle tout seul.</string>
     <string name="qr_code">QR code à scanner avec l’autre appareil</string>
-    <string name="join_text">Sur un appareil qui a déjà Navette, choisis « Ajouter un appareil ».</string>
-    <string name="scan">Scanner le code</string>
-    <string name="code_field">Ou tape le code</string>
+    <string name="code_field">Code</string>
     <string name="join_button">Rejoindre</string>
     <string name="compare_text">Vérifie que les deux appareils affichent les mêmes icônes, dans le même ordre.</string>
     <string name="icons_same">Ce sont les mêmes</string>
@@ -178,7 +176,6 @@
     <string name="share_with_all">Navette - Tous</string>
     <string name="notice_title">Navette en arrière-plan</string>
     <string name="notice_text">Pour recevoir quand elle est fermée, Navette a besoin d’une notification permanente : c’est une règle d’Android. Autorise les notifications, puis tu pourras masquer celle-ci et garder les autres, comme les fichiers reçus.</string>
-    <string name="notice_allow">Continuer</string>
     <string name="hide_title">Masquer la notification permanente ?</string>
     <string name="hide_text">Dans l’écran suivant, désactive seulement « Connexion ». Navette continue de marcher en arrière-plan, et te prévient toujours des fichiers reçus.</string>
     <string name="hide_open">Ouvrir le réglage</string>
@@ -188,7 +185,7 @@
     <string name="code_text">Sur l’autre appareil, ouvre Navette, choisis « Rejoindre mes appareils », puis tape ce code.</string>
     <string name="code_same_network">Si les appareils ne sont pas sur le même réseau, écris aussi l’adresse du relais : %1$s</string>
     <string name="relay_if_far">Seulement si les appareils ne sont pas sur le même réseau</string>
-    <string name="scanned_text">Un code d’association de Navette a été ouvert. Si tu viens de le scanner sur un de tes appareils, vérifie le nom de celui-ci, puis rejoins.</string>
+    <string name="scanned_text">Un code d’association de Navette a été ouvert. Si tu viens de le scanner sur un de tes appareils, rejoins-les.</string>
     <string name="already_linked">Ce téléphone a déjà ses appareils : utilise plutôt « Ajouter un appareil »</string>
     <string name="failure_code_not_found">Aucun appareil n’affiche ce code. Vérifie-le, et mets les deux appareils sur le même réseau, ou écris l’adresse du relais.</string>
     <string name="download">Télécharger</string>
@@ -247,7 +244,6 @@
     <string name="nearby_needed">Android empêche Navette de trouver tes appareils sur ce réseau.</string>
     <string name="nearby_useful">Sur le même réseau, Navette peut parler directement à tes appareils : c’est plus rapide, et ça marche pour les gros fichiers.</string>
     <string name="nearby_explained">Android va demander si Navette peut trouver les appareils à proximité.</string>
-    <string name="camera_refused">Navette n’a pas accès à l’appareil photo. Autorise-le, ou tape le code ci-dessous.</string>
     <string name="a_text">Un texte</string>
     <string name="an_image">Une image</string>
     <string name="just_now">À l’instant</string>
@@ -403,7 +399,6 @@
         <item>Puzzle</item>
         <item>Ancre</item>
     </string-array>
-    <string name="opens_browser">(ouvre le navigateur)</string>
     <string name="way_cloudflare">Cloudflare seul</string>
     <string name="way_cloudflare_text">Le plus simple : Navette installe ton relais avec une clé que tu crées.</string>
     <string name="way_github_text">Navette ne touche pas à ton compte : Cloudflare installe le relais depuis une copie sur ton GitHub.</string>
@@ -411,4 +406,16 @@
     <string name="create_cloudflare_account">Créer un compte Cloudflare (ouvre le navigateur)</string>
     <string name="create_github_account">Créer un compte GitHub (ouvre le navigateur)</string>
     <string name="link_accounts">Cloudflare te demandera de relier ton compte GitHub.</string>
+    <string name="opens_browser">(ouvre le navigateur)</string>
+    <string name="name_title">Comment s’appelle cet appareil ?</string>
+    <string name="name_text">C’est le nom que verront tes autres appareils.</string>
+    <string name="go_on">Continuer</string>
+    <string name="later">Plus tard</string>
+    <string name="camera_allow">Touche pour autoriser l’appareil photo</string>
+    <string name="camera_view">Appareil photo, pour scanner le code</string>
+    <string name="scan_text">Sur un appareil qui a déjà Navette, choisis « Ajouter un appareil », puis scanne le code qu’il affiche.</string>
+    <string name="type_code">Entrer un code plutôt</string>
+    <string name="type_title">Entrer le code</string>
+    <string name="type_text">Sur un appareil qui a déjà Navette, choisis « Ajouter un appareil », puis « L’autre appareil n’a pas de caméra ».</string>
+    <string name="relay_example">navette-relay.toncompte.workers.dev</string>
 </resources>

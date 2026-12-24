@@ -1,5 +1,7 @@
 package io.github.jibrilfr.navette.ui
 
+import android.content.Context
+import android.graphics.Color
 import android.widget.Toast
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -28,7 +30,7 @@ import com.google.zxing.qrcode.QRCodeReader
 import io.github.jibrilfr.navette.R
 import java.util.concurrent.Executors
 
-/** Reads a QR code with the camera. Images are only looked at on this phone, and never kept. */
+/** Reads the QR code of another device with the camera. Images are only looked at on this phone, and never kept. */
 @Composable
 fun Scanner(
     onRead: (String) -> Unit,
@@ -36,7 +38,7 @@ fun Scanner(
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val view = remember { PreviewView(context) }
+    val view = remember { preview(context) }
     val executor = remember { Executors.newSingleThreadExecutor() }
     val read by rememberUpdatedState(onRead)
     DisposableEffect(Unit) { onDispose { executor.shutdown() } }
@@ -49,13 +51,14 @@ fun Scanner(
                 .Builder()
                 .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(size).build())
                 .build()
-        var isFound = false
+        // A code that failed would fail again at once.
+        var last: String? = null
         analysis.setAnalyzer(executor) { image ->
             val text = image.use(::readQrCode)
-            if (text != null) {
+            if (text != null && isPairingLink(text)) {
                 view.post {
-                    if (!isFound) {
-                        isFound = true
+                    if (text != last) {
+                        last = text
                         read(text)
                     }
                 }
@@ -73,6 +76,16 @@ fun Scanner(
     }
     AndroidView({ view }, modifier)
 }
+
+/** It is clipped and moves like the rest of the screen, and shows what is behind it until the camera is ready. */
+private fun preview(context: Context) =
+    PreviewView(context).apply {
+        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        setBackgroundColor(Color.TRANSPARENT)
+    }
+
+/** Whether a code comes from Navette. The camera also sees the ones of other things. */
+internal fun isPairingLink(text: String) = text.startsWith("navette://pair/")
 
 private fun readQrCode(image: ImageProxy): String? {
     // The first plane is the brightness.

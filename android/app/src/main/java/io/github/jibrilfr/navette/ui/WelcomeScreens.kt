@@ -31,7 +31,9 @@ import io.github.jibrilfr.navette.Session
 import io.github.jibrilfr.navette.core.Device
 import io.github.jibrilfr.navette.core.DeviceKind
 import io.github.jibrilfr.navette.core.ExchangeContent
+import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.platform.Clipboard
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
@@ -71,12 +73,13 @@ fun WelcomeScreen(
     }
 }
 
-/** Takes a network back with its words, and chooses the devices to keep. */
+/** Takes a network back with its words, and chooses the devices to keep. [network] is the one it has, if any. */
 @Composable
 fun RecoverScreen(
     session: Session,
+    network: Network?,
     onBack: () -> Unit,
-    onDone: () -> Unit,
+    onDone: (isNamed: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -84,7 +87,7 @@ fun RecoverScreen(
     var relay by rememberSaveable { mutableStateOf("") }
     // They survive a turn of the screen, but are never written anywhere.
     var words by retain { mutableStateOf("") }
-    var name by rememberSaveable { mutableStateOf(defaultName(context)) }
+    val own = network?.devices?.find(Device::isThis)
     var devices by retain { mutableStateOf<List<Device>?>(null) }
     val kept = retain { mutableStateListOf<String>() }
     Page(stringResource(R.string.recover_title), onBack, modifier) {
@@ -100,7 +103,6 @@ fun RecoverScreen(
                 keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
                 minLines = 3,
             )
-            NameField(name, { name = it })
             FailureNotice(action.failure)
             MainButton(
                 stringResource(R.string.next),
@@ -111,7 +113,7 @@ fun RecoverScreen(
                         devices = list
                     }
                 },
-                isEnabled = relay.isNotBlank() && words.isNotBlank() && name.isNotBlank(),
+                isEnabled = relay.isNotBlank() && words.isNotBlank(),
                 isBusy = action.isRunning,
             )
         } else {
@@ -130,8 +132,11 @@ fun RecoverScreen(
                 stringResource(R.string.recover_button),
                 {
                     action.run {
+                        val name = own?.name?.takeIf(String::isNotBlank) ?: defaultName(context)
                         session.ask { it.finishRecovery(kept.toList(), name, deviceKind(context)) }
-                        onDone()
+                        // The next screen is about it.
+                        session.shown.first { it.state?.network != null }
+                        onDone(own != null)
                     }
                 },
                 isBusy = action.isRunning,

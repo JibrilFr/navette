@@ -38,7 +38,7 @@ internal fun Screen(
 ) {
     val network = place.view.network
     val navigation = kit.navigation
-    val onBack = { navigation.back(place.screen) }
+    val onBack = { navigation.back(place.screen, place.view) }
     when (place.screen) {
         Screens.NONE -> {}
 
@@ -56,14 +56,13 @@ internal fun Screen(
             CreateScreen(kit.session, place.view.creation as? Creation.Running, onBack)
         }
 
-        Screens.JOIN -> {
-            val end = navigation::endPairing
-            val other = network?.devices?.singleOrNull { !it.isThis }
-            JoinScreen(kit.session, place.view.pairing, place.view.scanned, other, kit.rights, onBack, end)
+        Screens.JOIN, Screens.JOIN_CODE -> {
+            JoinScreen(place, kit, onBack)
         }
 
         Screens.RECOVER -> {
-            RecoverScreen(kit.session, onBack, navigation::home)
+            val end = { isNamed: Boolean -> if (isNamed) navigation.home() else navigation.goOn(place.screen) }
+            RecoverScreen(kit.session, network, onBack, end)
         }
 
         else -> {
@@ -106,12 +105,19 @@ private fun NetworkScreen(
 ) {
     val (session, open) = kit.session to kit.navigation.open
     when (place.screen) {
+        Screens.FIRST_NAME, Screens.NAME -> {
+            network.devices.find(Device::isThis)?.let { own ->
+                NameScreen(session, own, { kit.navigation.goOn(place.screen) })
+            }
+        }
+
         Screens.RELAY -> {
             network.relay?.let { UpdateRelayScreen(session.relayCare, it, onBack) }
         }
 
-        Screens.INVITE -> {
-            InviteScreen(session, place.view.pairing, network, kit.navigation::endPairing)
+        Screens.INVITE, Screens.FIRST_INVITE -> {
+            val isFirst = place.screen == Screens.FIRST_INVITE
+            InviteScreen(session, place.view.pairing, network, isFirst, kit.navigation::endPairing)
         }
 
         Screens.HISTORY -> {

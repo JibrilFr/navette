@@ -64,9 +64,7 @@
     <string name="recover_button">Get it back</string>
     <string name="invite_text">Scan this code with the camera of the other device, or in Navette: “Join my devices”. It is renewed by itself.</string>
     <string name="qr_code">QR code to scan with the other device</string>
-    <string name="join_text">On a device that already has Navette, choose “Add a device”.</string>
-    <string name="scan">Scan the code</string>
-    <string name="code_field">Or type the code</string>
+    <string name="code_field">Code</string>
     <string name="join_button">Join</string>
     <string name="compare_text">Check that both devices show the same icons, in the same order.</string>
     <string name="icons_same">They are the same</string>
@@ -179,7 +177,6 @@
     <string name="share_with_all">Navette - All</string>
     <string name="notice_title">Navette in the background</string>
     <string name="notice_text">To receive when it is closed, Navette needs a permanent notification: this is a rule of Android. Allow the notifications, then you can hide this one and keep the others, such as received files.</string>
-    <string name="notice_allow">Continue</string>
     <string name="hide_title">Hide the permanent notification?</string>
     <string name="hide_text">In the next screen, turn off “Connection” only. Navette keeps working in the background, and still tells you about received files.</string>
     <string name="hide_open">Open the setting</string>
@@ -189,7 +186,7 @@
     <string name="code_text">On the other device, open Navette, choose “Join my devices”, then type this code.</string>
     <string name="code_same_network">If the devices are not on the same network, also enter the address of the relay: %1$s</string>
     <string name="relay_if_far">Only if the devices are not on the same network</string>
-    <string name="scanned_text">A pairing code of Navette was opened. If you just scanned it on one of your devices, check the name of this one, then join.</string>
+    <string name="scanned_text">A pairing code of Navette was opened. If you just scanned it on one of your devices, join.</string>
     <string name="already_linked">This phone already has its devices: use “Add a device” on it</string>
     <string name="failure_code_not_found">No device shows this code. Check it, and put both devices on the same network, or enter the address of the relay.</string>
     <string name="download">Download</string>
@@ -244,7 +241,6 @@
     <string name="nearby_needed">Android stops Navette from finding your devices on this network.</string>
     <string name="nearby_useful">On the same network, Navette can talk directly to your devices: it is faster, and works for large files.</string>
     <string name="nearby_explained">Android will ask if Navette can find nearby devices.</string>
-    <string name="camera_refused">Navette cannot use the camera. Allow it, or type the code below.</string>
     <string name="a_text">A text</string>
     <string name="an_image">An image</string>
     <string name="just_now">Just now</string>
@@ -399,7 +395,6 @@
         <item>Puzzle</item>
         <item>Anchor</item>
     </string-array>
-    <string name="opens_browser">(opens the browser)</string>
     <string name="cloudflare" translatable="false">Cloudflare</string>
     <string name="way_cloudflare">Cloudflare only</string>
     <string name="way_github" translatable="false">Cloudflare + GitHub</string>
@@ -409,4 +404,16 @@
     <string name="create_cloudflare_account">Create a Cloudflare account (opens the browser)</string>
     <string name="create_github_account">Create a GitHub account (opens the browser)</string>
     <string name="link_accounts">Cloudflare will ask you to connect your GitHub account.</string>
+    <string name="opens_browser">(opens the browser)</string>
+    <string name="name_title">What is this device called?</string>
+    <string name="name_text">This is the name that your other devices will see.</string>
+    <string name="go_on">Continue</string>
+    <string name="later">Later</string>
+    <string name="camera_allow">Tap to allow the camera</string>
+    <string name="camera_view">Camera, to scan the code</string>
+    <string name="scan_text">On a device that already has Navette, choose “Add a device”, then scan the code it shows.</string>
+    <string name="type_code">Enter a code instead</string>
+    <string name="type_title">Enter the code</string>
+    <string name="type_text">On a device that already has Navette, choose “Add a device”, then “The other device has no camera”.</string>
+    <string name="relay_example">navette-relay.youraccount.workers.dev</string>
 </resources>

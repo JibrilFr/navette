@@ -46,7 +46,7 @@ fun DeviceScreen(
     var isRemoving by remember { mutableStateOf(false) }
     Page(device.shownName(), onBack, modifier, { DeviceHeading(device, passage) }) {
         NameField(name, { name = it })
-        if (name.trim() != device.name) {
+        if (isRenamed(device, name)) {
             MainButton(
                 stringResource(R.string.rename),
                 { action.run { session.ask { it.rename(device.id, name) } } },
