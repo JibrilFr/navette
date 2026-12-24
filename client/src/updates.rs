@@ -178,7 +178,7 @@ mod tests {
         let hash = crate::app::hex(&Sha256::digest(b"the update"));
         let update = Update { version: String::new(), address: String::new(), length: 10, hash };
         assert_eq!(write(&update, &b"the update"[..], &path, |_| true), Ok(()));
-        for wrong in [&b"the updatf"[..], b"the updat", b"the update!"] {
+        for wrong in [&b"the UPDATE"[..], b"update", b"the update!"] {
             assert_eq!(write(&update, wrong, &path, |_| true), Err(Failure::Damaged));
         }
         assert_eq!(write(&update, &b"the update"[..], &path, |_| false), Err(Failure::Cancelled));
