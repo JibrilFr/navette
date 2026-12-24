@@ -27,21 +27,25 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.jibrilfr.navette.R
-import io.github.jibrilfr.navette.core.Failure
+import kotlinx.coroutines.delay
 
 /** A screen with a title and a way back. */
 @Composable
@@ -49,6 +53,7 @@ fun Page(
     title: String,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    heading: @Composable () -> Unit = { PageTitle(title) },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(modifier.fillMaxSize(), color = LocalPalette.current.background) {
@@ -68,13 +73,19 @@ fun Page(
                 } else {
                     Spacer(Modifier.size(24.dp))
                 }
-                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                heading()
                 content()
                 Spacer(Modifier.size(16.dp))
             }
         }
     }
 }
+
+@Composable
+fun PageTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+) = Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
 @Composable
 fun MainButton(
@@ -93,15 +104,21 @@ fun MainButton(
         } else {
             ButtonDefaults.buttonColors(palette.hollow, palette.ink)
         }
+    // Most things end before anyone could read that they started.
+    var isSlow by remember { mutableStateOf(false) }
+    LaunchedEffect(isBusy) {
+        if (isBusy) delay(PATIENCE)
+        isSlow = isBusy
+    }
     Button(
-        onClick,
+        { if (!isBusy) onClick() },
         modifier.fillMaxWidth().heightIn(min = 56.dp),
-        enabled = isEnabled && !isBusy,
+        enabled = isEnabled,
         shape = RoundedCornerShape(18.dp),
         colors = colors,
     ) {
-        if (isBusy) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        if (isSlow) {
+            CircularProgressIndicator(Modifier.size(20.dp), LocalContentColor.current, strokeWidth = 2.dp)
             Spacer(Modifier.width(10.dp))
         } else if (icon != null) {
             Icon(painterResource(icon), null, Modifier.size(22.dp))
@@ -140,36 +157,6 @@ fun IconTile(
     }
 }
 
-/** Says something important, next to what it is about. */
-@Composable
-fun Notice(
-    text: String,
-    modifier: Modifier = Modifier,
-    isProblem: Boolean = true,
-    onClick: (() -> Unit)? = null,
-) {
-    val palette = LocalPalette.current
-    val color = if (isProblem) palette.problem else palette.ink
-    val shape = RoundedCornerShape(18.dp)
-    val content = @Composable {
-        Text(text, Modifier.padding(16.dp, 14.dp), color = color, style = MaterialTheme.typography.bodyMedium)
-    }
-    val full = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
-    if (onClick == null) {
-        Surface(full, shape, palette.hollow, content = content)
-    } else {
-        Surface(onClick, full, shape = shape, color = palette.hollow, content = content)
-    }
-}
-
-@Composable
-fun FailureNotice(
-    failure: Failure?,
-    modifier: Modifier = Modifier,
-) {
-    if (failure != null) Notice(stringResource(failure.message()), modifier)
-}
-
 @Composable
 fun Explanation(
     @StringRes text: Int,
@@ -190,6 +177,7 @@ fun LinkRow(
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconModifier: Modifier = Modifier,
     detail: String? = null,
 ) {
     val palette = LocalPalette.current
@@ -199,7 +187,9 @@ fun LinkRow(
             Arrangement.spacedBy(14.dp),
             Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(46.dp), Alignment.Center) { Icon(painterResource(icon), null, tint = palette.ink) }
+            Box(Modifier.width(46.dp), Alignment.Center) {
+                Icon(painterResource(icon), null, iconModifier, palette.ink)
+            }
             Column(Modifier.weight(1f)) {
                 Text(text, color = palette.ink, style = MaterialTheme.typography.titleSmall)
                 if (detail != null) Text(detail, color = palette.soft, style = MaterialTheme.typography.bodySmall)
@@ -208,3 +198,5 @@ fun LinkRow(
         }
     }
 }
+
+private const val PATIENCE = 300L

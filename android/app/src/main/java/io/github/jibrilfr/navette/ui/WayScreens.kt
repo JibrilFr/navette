@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
+import io.github.jibrilfr.navette.platform.Right
 
 /** The two ways the devices can meet. */
 @Composable
@@ -41,22 +42,28 @@ fun WayScreen(
 @Composable
 fun CreateLocalScreen(
     session: Session,
+    rights: Rights,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val action = rememberAction()
     var name by rememberSaveable { mutableStateOf(defaultName(context)) }
-    AskLocalNetwork(session)
     Page(stringResource(R.string.way_local), onBack, modifier) {
         Explanation(R.string.local_text)
         NameField(name, { name = it })
         FailureNotice(action.failure)
         MainButton(
             stringResource(R.string.local_button),
-            { action.run { session.ask { it.createLocal(name, deviceKind(context)) } } },
+            {
+                action.run {
+                    rights.ask(Right.NEARBY)
+                    session.ask { it.createLocal(name, deviceKind(context)) }
+                }
+            },
             isEnabled = name.isNotBlank(),
             isBusy = action.isRunning,
         )
+        NearbyNotice(rights)
     }
 }

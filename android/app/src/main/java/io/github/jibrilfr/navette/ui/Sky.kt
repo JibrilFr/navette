@@ -1,11 +1,12 @@
 package io.github.jibrilfr.navette.ui
 
-import android.app.Activity
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -15,10 +16,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import io.github.jibrilfr.navette.R
 
 private class Star(
@@ -42,11 +41,15 @@ private val stars =
 
 /** The shuttle of the icon, that leaves at dawn. */
 @Composable
-fun Sky(modifier: Modifier = Modifier) {
+fun Sky(
+    flame: Flame,
+    shuttle: Shuttle?,
+    modifier: Modifier = Modifier,
+) {
     val palette = LocalPalette.current
-    val shuttle = painterResource(R.drawable.shuttle)
-    LightStatusBar()
-    Canvas(modifier) {
+    val picture = painterResource(R.drawable.shuttle)
+    val strength by animateFloatAsState(flame.strength, tween(FLAME_TIME))
+    Canvas(modifier.clipToBounds()) {
         val end = Offset(size.width * HORIZON, 0f)
         drawRect(Brush.linearGradient(palette.sky, Offset(0f, size.height), end))
         for (star in stars) {
@@ -56,23 +59,15 @@ fun Sky(modifier: Modifier = Modifier) {
         drawGlow(palette.glow)
         translate(size.width - shuttleRight.toPx(), size.height * SHUTTLE_HEIGHT) {
             rotate(SHUTTLE_ANGLE, Offset.Zero) {
-                drawTrail(palette)
-                val side = shuttleSize.toPx()
-                translate(-side / 2, -side / 2) { with(shuttle) { draw(Size(side, side)) } }
+                // Only read here: the sky is drawn again, and nothing else.
+                val alpha = shuttle?.alpha ?: 1f
+                translate(0f, -(shuttle?.way?.value ?: 0f).dp.toPx()) {
+                    drawTrail(palette, strength + (shuttle?.boost?.value ?: 0f), alpha)
+                    val side = shuttleSize.toPx()
+                    translate(-side / 2, -side / 2) { with(picture) { draw(Size(side, side), alpha) } }
+                }
             }
         }
-    }
-}
-
-/** The sky is dark in both themes: the time and the icons of Android must be light over it. */
-@Composable
-private fun LightStatusBar() {
-    val view = LocalView.current
-    val isDark = isSystemInDarkTheme()
-    DisposableEffect(view, isDark) {
-        val bars = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
-        bars?.isAppearanceLightStatusBars = false
-        onDispose { bars?.isAppearanceLightStatusBars = !isDark }
     }
 }
 
@@ -93,6 +88,11 @@ private object Glow {
 /** Where the flame ends in the trail. */
 private const val FLAME = .35f
 private const val TRAIL_ALPHA = .9f
+private const val THIN = .6f
+
+/** Where the trail starts, under the middle of the shuttle. */
+private const val ENGINES = 104
+private const val FLAME_TIME = 500
 private const val GLOW_ALPHA = .85f
 
 private fun DrawScope.drawGlow(color: Color) {
@@ -107,7 +107,13 @@ private fun DrawScope.drawGlow(color: Color) {
     }
 }
 
-private fun DrawScope.drawTrail(palette: Palette) {
+/** [strength] is 1 when the shuttle is on its way, and 0 when nothing burns. */
+private fun DrawScope.drawTrail(
+    palette: Palette,
+    strength: Float,
+    alpha: Float,
+) {
+    if (strength <= 0f) return
     val unit = .5f.dp.toPx()
     val trail =
         Path().apply {
@@ -117,5 +123,9 @@ private fun DrawScope.drawTrail(palette: Palette) {
             close()
         }
     val colors = arrayOf(0f to Color(0xFFFFF3CF), FLAME to palette.glow, 1f to palette.sky.first().copy(alpha = 0f))
-    drawPath(trail, Brush.verticalGradient(*colors, startY = 104 * unit, endY = 420 * unit), TRAIL_ALPHA)
+    val brush = Brush.verticalGradient(*colors, startY = ENGINES * unit, endY = 420 * unit)
+    // It grows from the engines. A small flame is also thinner.
+    scale(minOf(1f, THIN + (1 - THIN) * strength), strength, Offset(0f, ENGINES * unit)) {
+        drawPath(trail, brush, TRAIL_ALPHA * alpha)
+    }
 }

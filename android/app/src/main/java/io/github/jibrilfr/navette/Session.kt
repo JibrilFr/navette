@@ -1,6 +1,7 @@
 package io.github.jibrilfr.navette
 
 import android.app.Application
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.SystemClock
@@ -17,14 +18,22 @@ import io.github.jibrilfr.navette.core.Navette
 import io.github.jibrilfr.navette.core.State
 import io.github.jibrilfr.navette.phone.PhoneLink
 import io.github.jibrilfr.navette.platform.Clipboard
+import io.github.jibrilfr.navette.platform.FileNotifications
 import io.github.jibrilfr.navette.platform.KeystoreStorage
+import io.github.jibrilfr.navette.platform.Links
 import io.github.jibrilfr.navette.platform.LocalNetwork
-import io.github.jibrilfr.navette.platform.Notifications
+import io.github.jibrilfr.navette.platform.Outbox
+import io.github.jibrilfr.navette.platform.PastedImages
+import io.github.jibrilfr.navette.platform.Photos
+import io.github.jibrilfr.navette.platform.ProblemNotifications
 import io.github.jibrilfr.navette.platform.ReceivedFiles
 import io.github.jibrilfr.navette.platform.SendTile
 import io.github.jibrilfr.navette.platform.ShareTargets
 import io.github.jibrilfr.navette.platform.SyncService
 import io.github.jibrilfr.navette.platform.TestRelay
+import io.github.jibrilfr.navette.platform.TransferNotifications
+import io.github.jibrilfr.navette.platform.Transfers
+import io.github.jibrilfr.navette.platform.awake
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -68,10 +78,17 @@ class Session(
 
     val shown: StateFlow<Shown> = mutableShown.asStateFlow()
 
+    private val mutableTurns = MutableStateFlow(0)
+
+    /** Moves each time the core has something new, even what [shown] does not list. */
+    val turns: StateFlow<Int> = mutableTurns.asStateFlow()
+
     /** The code that another app scanned, until the person used it or left the screen. */
     val scanned = MutableStateFlow<String?>(null)
     val creator = Creator(this, storage)
     val phone = PhoneLink(app, this)
+    val outbox = Outbox(app, this)
+    val transfers = Transfers(this)
 
     val isConnected: Boolean
         get() {
@@ -80,18 +97,22 @@ class Session(
         }
 
     fun start() {
+        outbox.tellInterrupted()
         scope.launch(Dispatchers.IO) { open() }
         // One at a time, in the order they arrived: the last one must stay on the clipboard.
         scope.launch {
             for (copy in copies) {
-                if (!Clipboard.put(app, copy.content, copy.isOneTime, copy.isSensitive)) Notifications.copyFailed(app)
+                if (!Clipboard.put(app, copy.content, copy.isOneTime, copy.isSensitive)) {
+                    ProblemNotifications
+                        .copyFailed(app)
+                }
                 if (copy.isOneTime) scope.launch { Clipboard.eraseOneTime(app) }
             }
         }
         scope.launch { Clipboard.eraseOneTime(app) }
         scope.launch(Dispatchers.IO) {
             val core = core.await()
-            for (change in changes) refresh(core)
+            for (change in changes) attempt { refresh(core) }
         }
         scope.launch {
             LocalNetwork
@@ -106,6 +127,8 @@ class Session(
                     },
                 )
         }
+        scope.launch { transfers.follow() }
+        scope.launch { TransferNotifications(app, transfers.shown).follow() }
         watchNetwork()
         phone.start()
     }
@@ -116,6 +139,8 @@ class Session(
         if (current.isBroken) scope.launch(Dispatchers.IO) { open() }
         current.state?.network?.let { SyncService.update(app, it) }
         phone.resume()
+        // The local network can also be allowed in the settings of Android, while no screen is there to notice it.
+        scope.launch { ask { it.useLocalNetwork(LocalNetwork.isAllowed(app)) } }
         checkConnection()
     }
 
@@ -125,8 +150,15 @@ class Session(
             if (core.isCompleted) return@withContext
             storage.eraseAll()
             directory().deleteRecursively()
+            forgetOutside(app)
             open()
         }
+
+    /** Forgets the network, its keys and what was exchanged. */
+    suspend fun leave() {
+        ask(Navette::leave)
+        forgetOutside(app)
+    }
 
     /** Asks something to the core. [Failure] says why it did not work. */
     suspend fun <T> ask(action: (Navette) -> T): T =
@@ -166,20 +198,18 @@ class Session(
         }
     }
 
-    fun closePairing() {
-        scope.launch { ask(Navette::closePairing) }
-    }
-
     private fun refresh(core: Navette) {
         val before = mutableShown.value.state?.network
         val state = core.state()
         mutableShown.value = Shown(state, core.history())
+        mutableTurns.update { it + 1 }
         val network = state.network
         if (network == before) return
-        SyncService.update(app, network)
-        SendTile.refresh(app)
+        attempt { SyncService.update(app, network) }
+        attempt { SendTile.refresh(app) }
         val devices = network?.devices.orEmpty()
-        if (devices.map(::target) != before?.devices.orEmpty().map(::target)) ShareTargets.update(app, devices)
+        if (devices.map(::target) == before?.devices.orEmpty().map(::target)) return
+        attempt { ShareTargets.update(app, devices) }
     }
 
     private fun watchNetwork() {
@@ -213,22 +243,29 @@ class Session(
         override fun message(
             deviceId: String,
             message: Message,
-        ) = phone.receive(deviceId, message)
+        ) {
+            if (message is Message.Link) {
+                scope.launch { Links.received(app, nameOf(deviceId), message.url) }
+            } else {
+                phone.receive(deviceId, message)
+            }
+        }
 
         override fun file(file: IncomingFile) {
             scope.launch(Dispatchers.IO) {
-                val saved = ReceivedFiles.save(app, file)
+                // The core has the whole file: nothing else keeps the phone awake anymore.
+                val saved = awake(app) { ReceivedFiles.save(app, file) }
                 if (saved == null) {
                     // It stays in the core, and is given again at the next start.
-                    Notifications.fileNotSaved(app, file)
+                    ProblemNotifications.fileNotSaved(app, file)
                 } else {
                     ask { it.fileSaved(file.id, saved.toString()) }
-                    Notifications.fileReceived(app, file, saved)
+                    FileNotifications.received(app, file, saved)
                 }
             }
         }
 
-        override fun notDelivered(exchange: Exchange?) = Notifications.notDelivered(app)
+        override fun notDelivered(exchange: Exchange?) = ProblemNotifications.notDelivered(app, exchange)
     }
 
     /** A copy that waits for its turn. */
@@ -241,6 +278,31 @@ class Session(
     private companion object {
         const val TAG = "Navette"
     }
+}
+
+/** The devices of the network, this one too. */
+fun Session.devices(): List<Device> =
+    shown.value.state
+        ?.network
+        ?.devices
+        .orEmpty()
+
+fun Session.nameOf(device: String) = devices().find { it.id == device }?.name.orEmpty()
+
+fun Session.closePairing() {
+    scope.launch { ask(Navette::closePairing) }
+}
+
+/** What Android refuses at times must not stop the rest: the screens would not be told anything anymore. */
+internal fun attempt(action: () -> Unit) {
+    runCatching(action).onFailure { Log.e("Navette", "refused: ${it::class.simpleName}") }
+}
+
+/** What is kept outside of the core: files that other apps read or write, and what was said of the exchanges. */
+internal fun forgetOutside(context: Context) {
+    ProblemNotifications.forgetNotDelivered(context)
+    PastedImages.forget(context)
+    Photos.forget(context)
 }
 
 /** What the share menu shows of a device. Android limits how often it changes. */

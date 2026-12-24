@@ -611,6 +611,8 @@ A device that was offline must not replay everything that was copied meanwhile. 
 - A text or an image goes on the clipboard only if its `copied_at` is later than that of the last item placed, and
   later than the last time something was copied on the device itself. Otherwise it is discarded, and acknowledged as
   **superseded** (§6).
+- An age does not tell how long the item travelled. If two items come from the same sender and their `copied_at` are
+  less than 10 seconds apart, the `created_at` that this sender signed gives their order instead.
 - These times MUST be read on a clock that never goes backwards and counts sleep (`elapsedRealtime` on Android,
   `QueryInterruptTime` on Windows), not on the time of day. After a restart, nothing is remembered: the first item
   received is placed. If two items have the same time, the last one received wins.

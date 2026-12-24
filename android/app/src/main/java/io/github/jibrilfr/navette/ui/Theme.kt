@@ -86,6 +86,7 @@ private fun systemPalette(
         line = system.outlineVariant,
         action = system.primary,
         onAction = system.onPrimary,
+        accent = system.primary,
         problem = system.error,
     )
 }

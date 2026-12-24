@@ -1,11 +1,7 @@
 package io.github.jibrilfr.navette.ui
 
-import android.Manifest
 import android.app.Activity
-import android.content.pm.PackageManager
 import android.view.WindowManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,16 +13,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,15 +44,18 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.Session
+import io.github.jibrilfr.navette.core.Device
+import io.github.jibrilfr.navette.core.Network
 import io.github.jibrilfr.navette.core.Pairing
 import io.github.jibrilfr.navette.core.qrCode
+import io.github.jibrilfr.navette.platform.Access
 import io.github.jibrilfr.navette.platform.LocalNetwork
+import io.github.jibrilfr.navette.platform.Right
 import kotlinx.coroutines.launch
 
 /** Shows a code to another device, to add it. */
@@ -61,7 +63,7 @@ import kotlinx.coroutines.launch
 fun InviteScreen(
     session: Session,
     pairing: Pairing,
-    relay: String?,
+    network: Network,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -69,6 +71,8 @@ fun InviteScreen(
     val action = rememberAction()
     var isByCode by rememberSaveable { mutableStateOf(false) }
     val start = { action.run { session.ask { it.invite(isByCode) } } }
+    val others = network.devices.filterNot(Device::isThis)
+    val before = rememberSaveable { others.map(Device::id) }
     val change = {
         isByCode = !isByCode
         start()
@@ -88,12 +92,12 @@ fun InviteScreen(
             LaunchedEffect(lifecycle) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) LocalNetwork.listen(context) }
             }
-            CodeToType(pairing.code, relay)
+            CodeToType(pairing.code, network.relay)
             MainButton(stringResource(R.string.show_qr), change, isMain = false)
         } else if (pairing == Pairing.None && action.failure != null) {
             MainButton(stringResource(R.string.retry), start)
         } else {
-            PairingSteps(session, pairing, start, onDone)
+            PairingSteps(session, pairing, others.find { it.id !in before }, start, onDone)
         }
     }
 }
@@ -108,6 +112,8 @@ private fun CodeToType(
         Text(
             code,
             Modifier.fillMaxWidth().padding(16.dp, 28.dp),
+            // On one line, even if the person made the texts of the phone larger: it would be cut.
+            autoSize = TextAutoSize.StepBased(maxFontSize = MaterialTheme.typography.displaySmall.fontSize),
             style = MaterialTheme.typography.displaySmall,
             fontFamily = FontFamily.Monospace,
             textAlign = TextAlign.Center,
@@ -119,33 +125,42 @@ private fun CodeToType(
     }
 }
 
-/** Joins the network of the device that shows a code. [scanned] is a code that another app scanned. */
+/**
+ * Joins the network of the device that shows a code. [scanned] is a code that another app scanned, and [other] is the
+ * device that let this one in, once it is known.
+ */
 @Composable
 fun JoinScreen(
     session: Session,
     pairing: Pairing,
     scanned: String?,
+    other: Device?,
+    rights: Rights,
     onBack: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val action = rememberAction()
-    var code by remember { mutableStateOf("") }
+    // It survives a turn of the screen, but is never written anywhere.
+    var code by retain { mutableStateOf("") }
     var relay by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf(defaultName(context)) }
     var isScanning by rememberSaveable { mutableStateOf(false) }
-    val permission =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isScanning = it }
-    AskLocalNetwork(session)
+    // The camera is only spoken of once the person needed it.
+    var isCameraRefused by rememberSaveable { mutableStateOf(false) }
+    val scan = rememberAction()
     val join = { text: String ->
         isScanning = false
-        session.scope.launch { LocalNetwork.listen(context) }
-        action.run { session.ask { it.join(text, relay, name, deviceKind(context)) } }
+        action.run {
+            rights.ask(Right.NEARBY)
+            session.scope.launch { LocalNetwork.listen(context) }
+            session.ask { it.join(text, relay, name, deviceKind(context)) }
+        }
     }
     Page(stringResource(R.string.welcome_join), onBack, modifier) {
         if (pairing != Pairing.None) {
-            PairingSteps(session, pairing, { action.run { session.ask { it.closePairing() } } }, onDone)
+            PairingSteps(session, pairing, other, { action.run { session.ask { it.closePairing() } } }, onDone)
             return@Page
         }
         Explanation(if (scanned == null) R.string.join_text else R.string.scanned_text)
@@ -159,38 +174,45 @@ fun JoinScreen(
                 isEnabled = name.isNotBlank(),
                 isBusy = action.isRunning,
             )
+            NearbyNotice(rights)
             return@Page
         }
-        if (isScanning) {
+        if (isScanning && rights.isGranted(Right.CAMERA)) {
             Scanner(join, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
         } else {
             MainButton(
                 stringResource(R.string.scan),
                 {
-                    val camera = Manifest.permission.CAMERA
-                    val state = ContextCompat.checkSelfPermission(context, camera)
-                    if (state == PackageManager.PERMISSION_GRANTED) isScanning = true else permission.launch(camera)
+                    scan.run {
+                        isScanning = rights.ask(Right.CAMERA)
+                        isCameraRefused = !isScanning
+                    }
                 },
                 isEnabled = name.isNotBlank(),
                 isBusy = action.isRunning,
             )
+            if (isCameraRefused && !rights.isGranted(Right.CAMERA)) {
+                RightNotice(R.string.camera_refused, {
+                    scan.run {
+                        rights.allow(Right.CAMERA)
+                        isScanning = rights.isGranted(Right.CAMERA)
+                    }
+                })
+            }
         }
-        OutlinedTextField(
+        Field(
             code,
             { code = it },
-            Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.code_field)) },
-            singleLine = true,
-            keyboardOptions =
+            R.string.code_field,
+            keyboard =
                 KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, KeyboardType.Ascii),
         )
-        OutlinedTextField(
+        Field(
             relay,
             { relay = it },
-            Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.relay_if_far)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+            R.string.relay_address,
+            keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+            help = R.string.relay_if_far,
         )
         FailureNotice(action.failure)
         MainButton(
@@ -200,6 +222,24 @@ fun JoinScreen(
             isEnabled = code.isNotBlank() && name.isNotBlank(),
             isBusy = action.isRunning,
         )
+        NearbyNotice(rights)
+    }
+}
+
+/** Finding a device on the same network needs a permission: says so before Android asks, or once it was refused. */
+@Composable
+internal fun NearbyNotice(rights: Rights) {
+    val scope = rememberCoroutineScope()
+    when (rights.access(Right.NEARBY)) {
+        Access.GRANTED -> {}
+
+        Access.CAN_ASK -> {
+            Explanation(R.string.nearby_explained)
+        }
+
+        Access.BLOCKED -> {
+            RightNotice(R.string.nearby_needed, { scope.launch { rights.allow(Right.NEARBY) } })
+        }
     }
 }
 
@@ -208,10 +248,14 @@ fun JoinScreen(
 private fun PairingSteps(
     session: Session,
     pairing: Pairing,
+    other: Device?,
     onRetry: () -> Unit,
     onDone: () -> Unit,
 ) {
     val answer = rememberAction()
+    // They stay in sight until the other device answers too: the person may still be comparing.
+    var icons by remember { mutableStateOf(ByteArray(0)) }
+    if (pairing is Pairing.Comparing) SideEffect { icons = pairing.icons }
     when (pairing) {
         Pairing.None, Pairing.Opening, is Pairing.Showing, is Pairing.ShowingCode -> {
             Waiting(R.string.connecting)
@@ -229,10 +273,12 @@ private fun PairingSteps(
         }
 
         Pairing.Finishing -> {
+            if (icons.isNotEmpty()) CheckIcons(icons)
             Waiting(R.string.confirm_on_other)
         }
 
         Pairing.Done -> {
+            LinkedDevices(other)
             Explanation(R.string.pairing_done)
             BackgroundNotice()
             MainButton(stringResource(R.string.finish), onDone)
@@ -250,7 +296,7 @@ private fun Waiting(
     @androidx.annotation.StringRes text: Int,
 ) {
     Column(Modifier.fillMaxWidth().padding(32.dp), Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
-        CircularProgressIndicator()
+        CircularProgressIndicator(color = LocalPalette.current.accent)
         Explanation(text)
     }
 }

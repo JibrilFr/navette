@@ -2,8 +2,9 @@
 
 use super::preparing::{Prepared, SealedPacket};
 use super::{
-    Clock, Content, Description, DeviceId, Engine, Event, File, Kind, MAX_CONTENT_LEN, MAX_LOCAL_LEN, MAX_MESSAGES,
-    MAX_RECIPIENTS, Message, Outbox, Outcome, Packet, Purpose, Result, SHORT_LIFETIME, Sent, Source, to_u64,
+    Clock, Content, CopiedAt, Description, DeviceId, Engine, Event, File, Kind, MAX_CONTENT_LEN, MAX_LOCAL_LEN,
+    MAX_MESSAGES, MAX_RECIPIENTS, Message, Outbox, Outcome, Packet, Purpose, Result, SHORT_LIFETIME, Sent, Source,
+    to_u64,
 };
 
 impl Engine {
@@ -16,7 +17,7 @@ impl Engine {
 
     /// Something was copied on this device, by the person and not by Navette: older copies must not replace it.
     pub fn copied_here(&mut self, clock: Clock) {
-        self.clipboard_at = i128::from(clock.steady);
+        self.clipboard_at = CopiedAt::here(clock.steady);
     }
 
     /// The devices that receive the clipboard of this one.

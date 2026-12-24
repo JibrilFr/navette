@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,15 +17,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jibrilfr.navette.R
-import io.github.jibrilfr.navette.phone.Calls
 import io.github.jibrilfr.navette.phone.PhoneLink
 import io.github.jibrilfr.navette.phone.canReadNotifications
 import io.github.jibrilfr.navette.phone.notificationListener
+import io.github.jibrilfr.navette.platform.Right
 
 /** What this phone does with the computers. Each function is off at first, and asks for its own permission. */
 @Composable
 fun PhoneScreen(
     link: PhoneLink,
+    rights: Rights,
     onApps: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -41,19 +40,19 @@ fun PhoneScreen(
         link.resume()
         onPauseOrDispose {}
     }
-    val hearsCalls = remember(checks) { Calls.isAllowed(context) }
+    val hearsCalls = rights.isGranted(Right.CALLS)
+    val asking = rememberAction()
     val readsNotifications = remember(checks) { canReadNotifications(context) }
-    val askCalls =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isAllowed ->
-            checks++
-            link.store.change { it.copy(tellsCalls = isAllowed) }
-        }
     Page(stringResource(R.string.with_computers), onBack, modifier) {
         Explanation(R.string.with_computers_text)
         Frame {
             SwitchRow(R.string.pause_calls, R.string.pause_calls_detail, choices.tellsCalls && hearsCalls, { isOn ->
                 if (isOn && !hearsCalls) {
-                    askCalls.launch(Calls.PERMISSION)
+                    asking.run {
+                        rights.allow(Right.CALLS)
+                        // If the settings were opened, it is on as soon as they allow it.
+                        link.store.change { it.copy(tellsCalls = true) }
+                    }
                 } else {
                     link.store.change { it.copy(tellsCalls = isOn) }
                 }
