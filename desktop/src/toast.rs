@@ -187,15 +187,18 @@ impl Board {
         let Ok(shown) = show(group, tag, toast, pressed) else { return };
         let (tag, owner, picture) = (tag.to_owned(), owner.to_owned(), toast.picture.clone());
         let mut board = self.lock();
+        let replaced = board.take(|kept| kept.tag == tag);
+        let oldest = board.add(Kept { tag, group, owner, picture, _toast: shown });
+        drop(board);
         // Windows already replaced it.
-        board.take(|kept| kept.tag == tag).iter().for_each(Kept::erase_picture);
-        if let Some(oldest) = board.add(Kept { tag, group, owner, picture, _toast: shown }) {
-            oldest.remove();
-        }
+        replaced.iter().for_each(Kept::erase_picture);
+        oldest.iter().for_each(Kept::remove);
     }
 
     fn remove_those(&self, is_gone: impl Fn(&Kept) -> bool) {
-        self.lock().take(is_gone).iter().for_each(Kept::remove);
+        // Windows can be slow: the others do not wait for it.
+        let gone = self.lock().take(is_gone);
+        gone.iter().for_each(Kept::remove);
     }
 
     /// What it says is not useful anymore.
