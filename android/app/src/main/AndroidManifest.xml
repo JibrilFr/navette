@@ -28,6 +28,9 @@
     <!-- Opens the links that the person shares with this device, while they use another app. Optional: without it, they
          come as notifications. Nothing is ever drawn over the other apps. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Installs the new versions of Navette, once the person asks for it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="false" />
@@ -165,6 +168,11 @@
         <!-- The buttons of the notifications. -->
         <receiver
             android:name=".platform.NotificationActions"
+            android:exported="false" />
+
+        <!-- What Android says of an update of this app. -->
+        <receiver
+            android:name=".platform.InstallReceiver"
             android:exported="false" />
 
         <receiver

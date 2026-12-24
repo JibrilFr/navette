@@ -44,13 +44,14 @@ fun SkyPage(
     flame: Flame = Flame.FULL,
     shuttle: Shuttle? = null,
     buttons: @Composable RowScope.() -> Unit = {},
+    banner: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
     val scroll = rememberScrollState()
     Box(modifier.fillMaxSize().background(palette.background)) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-            Header(title, flame, shuttle, buttons)
+            Header(title, flame, shuttle, banner, buttons)
             Column(
                 Modifier
                     .offset(y = (-26).dp)
@@ -79,30 +80,34 @@ private fun Header(
     title: String,
     flame: Flame,
     shuttle: Shuttle?,
+    banner: @Composable () -> Unit,
     content: @Composable RowScope.() -> Unit,
 ) {
     Box(Modifier.fillMaxWidth().heightIn(min = 268.dp)) {
         Sky(flame, shuttle, Modifier.matchParentSize())
-        Column(Modifier.statusBarsPadding().padding(start = 24.dp, end = 8.dp, bottom = 46.dp)) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                Arrangement.SpaceBetween,
-                Alignment.CenterVertically,
-            ) {
+        Column(Modifier.statusBarsPadding()) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) { banner() }
+            Column(Modifier.padding(start = 24.dp, end = 8.dp, bottom = 46.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    Arrangement.SpaceBetween,
+                    Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.app_name),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    content()
+                }
+                Spacer(Modifier.heightIn(min = 70.dp))
                 Text(
-                    stringResource(R.string.app_name),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
+                    title,
+                    Modifier.widthIn(max = 230.dp).semantics { heading() },
+                    Color.White,
+                    style = MaterialTheme.typography.headlineLarge,
                 )
-                content()
             }
-            Spacer(Modifier.heightIn(min = 70.dp))
-            Text(
-                title,
-                Modifier.widthIn(max = 230.dp).semantics { heading() },
-                Color.White,
-                style = MaterialTheme.typography.headlineLarge,
-            )
         }
     }
 }

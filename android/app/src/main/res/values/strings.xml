@@ -322,7 +322,18 @@
     <string name="links_right_title">Display over other apps</string>
     <string name="links_right">Allow it so that they also open while you use another app. Without it, a notification shows them</string>
     <string name="links_right_once">%1$s\nAllow Navette to display over other apps, and the next ones will open by themselves.</string>
+    <string name="channel_updates">Updates</string>
+    <string name="update_available">Navette %1$s is available</string>
+    <string name="update_installed">Navette %1$s is installed</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_installing">Installing… Navette closes for a moment.</string>
+    <string name="update_right">Android first wants you to allow Navette to install apps. It only installs its own updates.</string>
+    <string name="update_refused">Android could not install this version.</string>
     <string name="github_unreachable">GitHub cannot be reached. Check the connection.</string>
+    <string name="look_for_updates">Look for updates</string>
+    <string name="look_for_updates_detail">Navette asks GitHub whether there is a new version</string>
+    <string name="check_now">Check now</string>
+    <string name="up_to_date">Navette is up to date</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
         <item>Star</item>

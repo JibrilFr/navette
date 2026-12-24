@@ -94,7 +94,9 @@ private fun FirstScreen(
         }
 
         else -> {
-            WelcomeScreen({ open(Screens.WAY) }, { open(Screens.JOIN) }, { open(Screens.RECOVER) })
+            WelcomeScreen({ open(Screens.WAY) }, { open(Screens.JOIN) }, { open(Screens.RECOVER) }) {
+                UpdateBanner(kit.session.updates)
+            }
         }
     }
 }
@@ -195,7 +197,8 @@ private fun Home(
             courier.files.delivery,
             news.isAnnounced(network.relay),
         )
-    HomeScreen(view, actions, kit.rights, courier.shuttle, place.passage) {
+    val banner = @Composable { UpdateBanner(kit.session.updates) }
+    HomeScreen(view, actions, kit.rights, courier.shuttle, place.passage, banner = banner) {
         FirstTryCard(kit.firstTry, last, courier::show)
     }
 }

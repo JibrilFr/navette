@@ -50,6 +50,7 @@ fun HomeScreen(
     shuttle: Shuttle,
     passage: Passage,
     modifier: Modifier = Modifier,
+    banner: @Composable () -> Unit = {},
     content: @Composable () -> Unit = {},
 ) {
     val network = view.network
@@ -58,7 +59,7 @@ fun HomeScreen(
         IconButton(actions.onSettings, Modifier.size(48.dp)) {
             Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), tint = Color.White)
         }
-    }) {
+    }, banner) {
         Problems(network, actions)
         // One thing to do at a time.
         if (network.problems.isEmpty()) {

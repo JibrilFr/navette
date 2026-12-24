@@ -326,7 +326,18 @@
     <string name="links_right_title">Superposition aux autres applis</string>
     <string name="links_right">Autorise-la pour qu’ils s’ouvrent aussi pendant que tu utilises une autre appli. Sans elle, une notification les montre</string>
     <string name="links_right_once">%1$s\nAutorise Navette à s’afficher sur les autres applis, et les prochains s’ouvriront tout seuls.</string>
+    <string name="channel_updates">Mises à jour</string>
+    <string name="update_available">Navette %1$s est disponible</string>
+    <string name="update_installed">Navette %1$s est installée</string>
+    <string name="update_downloading">Téléchargement… %1$d %%</string>
+    <string name="update_installing">Installation… Navette se ferme un instant.</string>
+    <string name="update_right">Android veut d’abord que tu autorises Navette à installer des applis. Elle n’installe que ses propres mises à jour.</string>
+    <string name="update_refused">Android n’a pas pu installer cette version.</string>
     <string name="github_unreachable">GitHub est injoignable. Vérifie la connexion.</string>
+    <string name="look_for_updates">Chercher les mises à jour</string>
+    <string name="look_for_updates_detail">Navette demande à GitHub s’il y a une nouvelle version</string>
+    <string name="check_now">Vérifier maintenant</string>
+    <string name="up_to_date">Navette est à jour</string>
     <!-- In the order of the protocol, like CheckIcons.kt. -->
     <string-array name="check_icons">
         <item>Étoile</item>

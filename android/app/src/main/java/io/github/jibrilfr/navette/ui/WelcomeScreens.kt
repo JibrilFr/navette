@@ -37,15 +37,16 @@ import java.security.SecureRandom
 
 private const val TABLET_WIDTH = 600
 
-/** The first screen: a new network, or one that exists. */
+/** The first screen: a new network, or one that exists. [content] comes over the rest. */
 @Composable
 fun WelcomeScreen(
     onCreate: () -> Unit,
     onJoin: () -> Unit,
     onRecover: () -> Unit,
     modifier: Modifier = Modifier,
+    content: @Composable () -> Unit = {},
 ) {
-    SkyPage(stringResource(R.string.welcome_title), modifier) {
+    SkyPage(stringResource(R.string.welcome_title), modifier, banner = content) {
         Explanation(R.string.welcome_text)
         Frame {
             LinkRow(
