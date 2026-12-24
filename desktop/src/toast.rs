@@ -143,6 +143,9 @@ impl Shown {
 impl Kept {
     /// Its buttons do nothing anymore: it must not stay in Windows.
     fn remove(&self) {
+        if let Some(directory) = trial::directory() {
+            trial::note(directory, &format!("toast {} removed", self.tag));
+        }
         // It may be gone already.
         let _ = ToastNotificationManager::History().and_then(|history| {
             history.RemoveGroupedTagWithId(&self.tag.as_str().into(), &self.group.name(), &APP_ID.into())
