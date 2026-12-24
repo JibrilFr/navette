@@ -8,6 +8,8 @@ import { HomeScreen } from "home.slint";
 import { CreateLocalScreen, CreateScreen, WayScreen, RecoverScreen, WelcomeScreen, WordsScreen } from "start.slint";
 import { InviteScreen, JoinScreen } from "pairing.slint";
 import { ChooseScreen, DeviceScreen, HistoryScreen, SettingsScreen } from "details.slint";
+import { RelayKeyScreen, RelayUpdateScreen } from "relay.slint";
+import { UpdateBanner } from "updates.slint";
 import { QuickWindow } from "quick.slint";
 import { Texts } from "texts.slint";
 
@@ -43,6 +45,22 @@ export component MainWindow inherits Window {
     property <bool> is-pairing: Model.screen == Screen.invite || Model.screen == Screen.join;
     changed is-pairing => { if (!root.is-pairing) { Model.stop-pairing(); } }
 
+    // The key that is copied for these screens stays on this computer.
+    property <bool> is-with-key: Model.screen == Screen.relay-key || Model.screen == Screen.relay-update;
+    changed is-with-key => {
+        Model.relay-problem = Problem.none;
+        if (!root.is-with-key) { Model.leave-key(); }
+    }
+
+    property <bool> is-welcoming: Model.is-ready && !Model.has-network && Model.screen != Screen.way && Model.screen != Screen.relay-key
+        && Model.screen != Screen.create && Model.screen != Screen.create-local && Model.screen != Screen.join
+        && Model.screen != Screen.recover && Model.screen != Screen.words;
+    // The screens to create a network lead there once it exists.
+    property <bool> is-home: Model.has-network && (Model.screen == Screen.home || Model.screen == Screen.way || Model.screen == Screen.relay-key
+        || Model.screen == Screen.create || Model.screen == Screen.create-local);
+    property <bool> shows-update: Model.update-version != "" && !Model.is-update-closed
+        && (root.is-welcoming || root.is-home || Model.screen == Screen.settings);
+
     function go-home() {
         Model.problem = Problem.none;
         Model.is-choosing-devices = false;
@@ -60,28 +78,32 @@ export component MainWindow inherits Window {
             is-waiting-for-drop: root.is-dropping && Model.has-network;
             headline: root.headline;
         }
-        Rectangle {
+        VerticalLayout {
             horizontal-stretch: 1;
-            if Model.is-broken: Page {
-                title: "Navette";
-                has-back: false;
-                Notice { text: Texts.problem(Problem.storage); }
+            if root.shows-update: UpdateBanner { }
+            Rectangle {
+                vertical-stretch: 1;
+                if Model.is-broken: Page {
+                    title: "Navette";
+                    has-back: false;
+                    Notice { text: Texts.problem(Problem.storage); }
+                }
+                if Model.is-ready && Model.screen == Screen.words: WordsScreen { }
+                if Model.is-ready && Model.screen == Screen.recover: RecoverScreen { back => { root.go-home(); } }
+                if Model.is-ready && Model.screen == Screen.join: JoinScreen { back => { Model.close-pairing(); } }
+                if Model.is-ready && !Model.has-network && Model.screen == Screen.way: WayScreen { back => { root.go-home(); } }
+                if Model.is-ready && !Model.has-network && Model.screen == Screen.create-local: CreateLocalScreen { back => { Model.screen = Screen.way; } }
+                if Model.is-ready && !Model.has-network && Model.screen == Screen.create: CreateScreen { back => { Model.problem = Problem.none; Model.screen = Screen.relay-key; } }
+                if Model.is-ready && !Model.has-network && Model.screen == Screen.relay-key: RelayKeyScreen { back => { Model.screen = Screen.way; } }
+                if Model.has-network && Model.screen == Screen.relay-update: RelayUpdateScreen { back => { root.go-home(); } }
+                if root.is-welcoming: WelcomeScreen { }
+                if root.is-home: HomeScreen { }
+                if Model.has-network && Model.screen == Screen.invite: InviteScreen { back => { Model.close-pairing(); } }
+                if Model.has-network && Model.screen == Screen.device: DeviceScreen { back => { root.go-home(); } }
+                if Model.has-network && Model.screen == Screen.history: HistoryScreen { back => { root.go-home(); } }
+                if Model.has-network && Model.screen == Screen.settings: SettingsScreen { back => { root.go-home(); } }
+                if Model.has-network && Model.screen == Screen.choose: ChooseScreen { back => { Model.cancel-files(); } }
             }
-            if Model.is-ready && Model.screen == Screen.words: WordsScreen { }
-            if Model.is-ready && Model.screen == Screen.recover: RecoverScreen { back => { root.go-home(); } }
-            if Model.is-ready && Model.screen == Screen.join: JoinScreen { back => { Model.close-pairing(); } }
-            if Model.is-ready && !Model.has-network && Model.screen == Screen.way: WayScreen { back => { root.go-home(); } }
-            if Model.is-ready && !Model.has-network && Model.screen == Screen.create-local: CreateLocalScreen { back => { Model.screen = Screen.way; } }
-            if Model.is-ready && !Model.has-network && Model.screen == Screen.create: CreateScreen { back => { Model.screen = Screen.way; } }
-            if Model.is-ready && !Model.has-network && Model.screen != Screen.create && Model.screen != Screen.create-local
-                && Model.screen != Screen.way && Model.screen != Screen.join
-                && Model.screen != Screen.recover && Model.screen != Screen.words: WelcomeScreen { }
-            if Model.has-network && (Model.screen == Screen.home || Model.screen == Screen.create || Model.screen == Screen.create-local): HomeScreen { }
-            if Model.has-network && Model.screen == Screen.invite: InviteScreen { back => { Model.close-pairing(); } }
-            if Model.has-network && Model.screen == Screen.device: DeviceScreen { back => { root.go-home(); } }
-            if Model.has-network && Model.screen == Screen.history: HistoryScreen { back => { root.go-home(); } }
-            if Model.has-network && Model.screen == Screen.settings: SettingsScreen { back => { root.go-home(); } }
-            if Model.has-network && Model.screen == Screen.choose: ChooseScreen { back => { Model.cancel-files(); } }
         }
     }
 

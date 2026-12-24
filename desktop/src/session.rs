@@ -4,12 +4,16 @@ use crate::arrivals::Arrivals;
 use crate::calls::Calls;
 use crate::instance::Order;
 use crate::outgoing::Outgoing;
+use crate::relay::RelayWork;
 use crate::secrets::DpapiStore;
 use crate::toast::{self, Board};
 use crate::ui::{MainWindow, Model, Problem, Screen};
+use crate::updates::{Moment, Updates};
 use crate::{clipboard, first_try, passages, pause, phone, preparing, received, show};
 use jiff::{ZonedDateTime, civil::Date};
-use navette_client::app::{App, Config, Exchange, IncomingFile, Platform, ReceivedCopy, ReceivedMessage, State};
+use navette_client::app::{
+    App, Config, Exchange, IncomingFile, LinkState, Platform, ReceivedCopy, ReceivedMessage, State,
+};
 use navette_client::engine::Clock;
 use navette_client::storage::SecretStore;
 use slint::{ComponentHandle as _, Weak};
@@ -83,6 +87,8 @@ pub(crate) struct Session {
     calls: Calls,
     /// When the pause ends.
     pub(crate) pause: Mutex<Option<u64>>,
+    pub(crate) relay: RelayWork,
+    pub(crate) updates: Updates,
 }
 
 /// What the window shows. The dates are written differently the next day.
@@ -101,7 +107,7 @@ pub(crate) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Session {
     /// Prepares the storage. Nothing runs yet.
-    pub(crate) fn new(directory: &Path, window: &MainWindow) -> std::io::Result<Arc<Self>> {
+    pub(crate) fn new(directory: &Path, program: &Path, window: &MainWindow) -> std::io::Result<Arc<Self>> {
         Ok(Arc::new(Self {
             app: OnceLock::new(),
             directory: directory.to_owned(),
@@ -114,6 +120,8 @@ impl Session {
             arrivals: Mutex::default(),
             calls: Calls::default(),
             pause: Mutex::new(pause::last()),
+            relay: RelayWork::default(),
+            updates: Updates::new(program),
         }))
     }
 
@@ -146,6 +154,7 @@ impl Session {
             };
             let _ = this.app.set(app);
             this.restore_words();
+            this.show_installed();
             if this.app().is_ok_and(|app| app.state().network.is_some_and(|network| network.devices.len() > 1)) {
                 first_try::forget();
             }
@@ -223,6 +232,11 @@ impl Session {
         // Held until the end, so that an older state never comes after.
         let mut shown = lock(&self.shown);
         let (state, history, day) = (app.state(), app.history(), ZonedDateTime::now().date());
+        let is_connected =
+            |state: &State| state.network.as_ref().is_some_and(|network| network.link == LinkState::Connected);
+        if is_connected(&state) && !shown.as_ref().is_some_and(|shown| is_connected(&shown.state)) {
+            self.check_relay();
+        }
         let same_day = shown.as_ref().filter(|shown| shown.day == day);
         let has_new_state = same_day.is_none_or(|shown| shown.state != state);
         let has_new_history = same_day.is_none_or(|shown| shown.history != history);
@@ -265,11 +279,14 @@ impl Session {
             if lock(&self.shown).as_ref().is_some_and(|shown| shown.day != day) {
                 self.refresh();
             }
+            self.look_for_updates(Moment::Passing);
         }
     }
 
     /// The person looks at the window: what it shows must be right.
     pub(crate) fn look(self: &Arc<Self>) {
+        self.look_for_updates(Moment::Opening);
+        self.check_relay();
         let this = Arc::clone(self);
         thread::spawn(move || {
             this.check_connection();

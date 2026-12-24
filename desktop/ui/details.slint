@@ -1,19 +1,23 @@
 // The page of a device, the recent exchanges, the settings, and the choice of a device.
 import { Theme } from "theme.slint";
 import { Clickable, Field, Frame, IconButton, Label, LinkRow, MainButton, Separator, Silent, SmallButton, Soft, SwitchRow } from "components.slint";
-import { Confirmed, Notice } from "messages.slint";
+import { Confirmed, Notice, SendingRow } from "messages.slint";
 import { Opening } from "motion.slint";
 import { Page } from "page.slint";
 import { Exchanges } from "exchanges.slint";
-import { DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, PhotoStep } from "model.slint";
+import { CheckStep, DeliveryStep, Device, DeviceKind, Exchange, ExchangeKind, Model, PhotoStep, Screen } from "model.slint";
 import { Kinds } from "kinds.slint";
 import { Texts } from "texts.slint";
+import { UpdateSettings } from "updates.slint";
 
 export component DeviceScreen inherits Page {
     property <Device> device: Model.device;
     title: Kinds.name(device);
     problem: Model.problem;
-    init => { Model.photo-step = PhotoStep.none; }
+    init => {
+        Model.photo-step = PhotoStep.none;
+        Model.link-to-send = "";
+    }
     Soft { text: Kinds.state(root.device); }
     HorizontalLayout {
         spacing: 12px;
@@ -38,6 +42,29 @@ export component DeviceScreen inherits Page {
         text: @tr("Send a file");
         icon: @image-url("images/file.svg");
         clicked => { Model.pick-files(root.device.id); }
+    }
+    if !root.device.is-this: HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: @tr("Send a link");
+            text <=> Model.link-to-send;
+            horizontal-stretch: 1;
+            accepted => { if (self.text != "") { Model.send-link(root.device.id, self.text); } }
+        }
+        VerticalLayout {
+            alignment: end;
+            MainButton {
+                text: @tr("Send");
+                is-main: false;
+                height: 46px;
+                is-enabled: Model.link-to-send != "" && !Model.is-busy;
+                clicked => { Model.send-link(root.device.id, Model.link-to-send); }
+            }
+        }
+    }
+    if !root.device.is-this && Model.sendings.length > 0: VerticalLayout {
+        spacing: 10px;
+        for sending in Model.sendings: SendingRow { sending: sending; }
     }
     if root.device.kind == DeviceKind.phone && !root.device.is-this: MainButton {
         text: @tr("Take a photo with this phone");
@@ -201,6 +228,7 @@ component ShortcutChoice inherits Opening {
 export component SettingsScreen inherits Page {
     title: @tr("Settings");
     problem: Model.problem;
+    init => { Model.check-step = CheckStep.none; }
     Frame {
         SwitchRow {
             text: @tr("Start with Windows");
@@ -224,6 +252,13 @@ export component SettingsScreen inherits Page {
         }
         Separator { }
         SwitchRow {
+            text: @tr("Open the links that you share with this device");
+            detail: @tr("In your browser, at once. Otherwise a notification offers it");
+            is-on: Model.opens-links;
+            clicked => { Model.set-opens-links(!Model.opens-links); }
+        }
+        Separator { }
+        SwitchRow {
             text: @tr("Recent exchanges near the mouse");
             detail: Model.shortcut == "" || Model.is-shortcut-taken ? @tr("With a shortcut, from anywhere in Windows")
                 : @tr("Press {}, from anywhere in Windows", Model.shortcut);
@@ -239,6 +274,7 @@ export component SettingsScreen inherits Page {
             clicked => { Model.set-system-colors(!Theme.uses-system-colors); }
         }
     }
+    UpdateSettings { }
     if Model.relay != "": VerticalLayout {
         spacing: 4px;
         Label {
@@ -246,6 +282,15 @@ export component SettingsScreen inherits Page {
             font-weight: 600;
         }
         Soft { text: Model.relay; }
+        if Model.is-relay-old: HorizontalLayout {
+            alignment: start;
+            padding-top: 8px;
+            MainButton {
+                text: @tr("Update the relay");
+                is-main: false;
+                clicked => { Model.screen = Screen.relay-update; }
+            }
+        }
     }
     Confirmed {
         text: @tr("Leave the network");
@@ -253,7 +298,6 @@ export component SettingsScreen inherits Page {
         answer: @tr("Leave the network");
         confirmed => { Model.leave(); }
     }
-    Soft { text: @tr("Version {}", Model.version); }
 }
 
 export component ChooseScreen inherits Page {

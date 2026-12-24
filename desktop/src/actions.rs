@@ -3,14 +3,13 @@
 use crate::instance::Order;
 use crate::session::Session;
 use crate::ui::{Device, MainWindow, Model, Problem, Texts, Theme, Tray};
-use crate::{downloads, integration, notify, outgoing, quick, show};
+use crate::{integration, links, notify, outgoing, quick, relay, show, updates};
 use navette_client::app::{App, Failure};
 use navette_client::sheet::Sheet;
 use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit::event::WindowEvent};
 use slint::{CloseRequestResponse, ComponentHandle as _, Model as _, SharedString};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::thread;
@@ -35,6 +34,8 @@ pub(crate) fn connect(window: &MainWindow, session: &Arc<Session>, program: &Pat
     connect_devices(&model, session);
     connect_exchanges(&model, session);
     connect_settings(window, &model, program);
+    relay::connect(&model, session);
+    updates::connect(&model, session);
     connect_window(window, session);
 }
 
@@ -45,13 +46,10 @@ macro_rules! on {
         $model.$name(move |$($argument),*| $body);
     }};
 }
+pub(crate) use on;
 
 fn connect_start(window: &MainWindow, model: &Model<'_>, session: &Arc<Session>) {
-    model.on_open_cloudflare(|| {
-        let _ = Command::new(downloads::windows().join("System32").join("rundll32.exe"))
-            .args(["url.dll,FileProtocolHandler", DEPLOY_URL])
-            .spawn();
-    });
+    model.on_open_cloudflare(|| links::open_page(DEPLOY_URL));
     on!(model, session, on_copy_text, |session, text| session.copy_secret(text.into()));
     on!(model, session, on_create, |session, relay, code, name| {
         session.create(relay.into(), code.into(), name.into());
@@ -183,6 +181,7 @@ fn connect_devices(model: &Model<'_>, session: &Arc<Session>) {
             app.share_clipboard(from, to, is_shared)
         });
     });
+    on!(model, session, on_send_link, |session, device, text| session.send_link(&text, device.into()));
     on!(model, session, on_ask_photo, |session, device| session.ask_photo(device.into()));
     on!(model, session, on_ring, |session, device, is_on| session.ring(device.into(), is_on));
     on!(model, session, on_send_clipboard, |session| session.send_clipboard());
@@ -254,6 +253,12 @@ fn connect_settings(window: &MainWindow, model: &Model<'_>, program: &Path) {
     let weak = window.as_weak();
     model.on_set_notifies_copies(move |is_on| {
         update(&weak, integration::set_choice(integration::NOTIFIES_COPIES, is_on));
+    });
+    let weak = window.as_weak();
+    model.on_set_opens_links(move |is_on| update(&weak, integration::set_choice(integration::OPENS_LINKS, is_on)));
+    let weak = window.as_weak();
+    model.on_set_checks_updates(move |is_on| {
+        update(&weak, integration::set_choice(integration::CHECKS_UPDATES, is_on));
     });
     let weak = window.as_weak();
     model.on_set_system_colors(move |is_on| {

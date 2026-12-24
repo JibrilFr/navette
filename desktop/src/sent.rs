@@ -49,7 +49,7 @@ pub(crate) fn show(window: &MainWindow, lines: &[(i32, Line)]) {
         .map(|(place, line)| {
             let (name, count) = match &line.subject {
                 Subject::Copy => ("", 0),
-                Subject::File(name) => (name.as_str(), 1),
+                Subject::File(name) | Subject::Link(name) => (name.as_str(), 1),
                 Subject::Files(count) => ("", i32::try_from(*count).unwrap_or(i32::MAX)),
             };
             let (start, end) = names::split(name);
@@ -91,7 +91,7 @@ fn tell_line(session: &Arc<Session>, window: &MainWindow, tag: &str, line: Line,
     let toast = Toast {
         title: match line.subject {
             Subject::Copy => texts.invoke_your_copy().into(),
-            Subject::File(name) => name,
+            Subject::File(name) | Subject::Link(name) => name,
             Subject::Files(count) => texts.invoke_files(i32::try_from(count).unwrap_or(i32::MAX)).into(),
         },
         buttons: shown.can_resend.then(|| Button::new(texts.invoke_resend(), RESEND)).into_iter().collect(),

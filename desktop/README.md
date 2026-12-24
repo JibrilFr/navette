@@ -12,7 +12,8 @@ cargo test -p navette-desktop
 | Place | What |
 |---|---|
 | `ui/main.slint` | The window, and the icon near the clock |
-| `ui/home.slint`, `ui/details.slint`, `ui/start.slint`, `ui/pairing.slint` | The screens |
+| `ui/home.slint`, `ui/details.slint`, `ui/start.slint`, `ui/relay.slint`, `ui/pairing.slint` | The screens |
+| `ui/updates.slint` | The message about a new version, and its settings |
 | `ui/quick.slint` | The small window of the recent exchanges, that a shortcut opens near the mouse |
 | `ui/model.slint` | All that goes between the screens and Rust |
 | `ui/motion.slint`, `ui/sky.slint` | How things move, and the shuttle |
@@ -22,13 +23,16 @@ cargo test -p navette-desktop
 | `src/incoming.rs`, `src/received.rs`, `src/links.rs`, `src/codes.rs` | What arrives, and what a notification offers |
 | `src/outgoing.rs`, `src/preparing.rs`, `src/folder.rs` | What the person sends |
 | `src/sendings.rs`, `src/notices.rs` | How far it went, in the window and in the notifications |
+| `src/relay.rs` | Installs and updates the relay, with a key of Cloudflare |
+| `src/updates.rs`, `src/replace.rs` | Finds a new version, and puts it in the place of this one |
 | `src/integration.rs` | The place of Navette in Windows, and the choices of the person |
 
 ## Rules
 
 - **Texts** are only in `ui/`, with `@tr()`. They are translated in `lang/<language>/LC_MESSAGES/navette-desktop.po`, and a test fails when one is missing.
 - **The shuttle only moves when something really goes from one device to another.** Only the stars turn, while Navette is connecting. Nothing is only said by a movement: when animations are off in Windows, every change is made at once.
-- **Nothing is opened by itself**: a link, a file or a photo waits for a click.
+- **Nothing is opened by itself**: a file or a photo waits for a click. Only a link that the person shared with this computer opens in the browser, unless they turned it off.
+- **The key of Cloudflare is never written**, and never leaves this computer but to Cloudflare.
 - No `unsafe` here: what Windows offers is used through crates that have a safe interface.
 
 ## Orders
@@ -43,6 +47,7 @@ Only one Navette runs. Starting it again gives it an order:
 | `navette --send-clipboard` | Sends the last copy |
 | `navette --history` | Shows the recent exchanges |
 | `navette --quick` | Shows them in the small window, near the mouse |
+| `navette --updated <order>` | Waits for the previous version to close. Only an update uses it |
 
 ## Several on one computer
 
@@ -59,5 +64,8 @@ NAVETTE_DIRECTORY=C:/trials/one NAVETTE_LANGUAGE=en NAVETTE_COLORS=dark navette
 | `NAVETTE_COLORS` | `dark` or `light` |
 | `NAVETTE_KIND` | `phone`, to see what is only offered with one |
 | `NAVETTE_TOASTS` | Set, it really shows the notifications |
+| `NAVETTE_RELAY` | The address of a relay, a space, and its setup code: it plays the one that a key installs |
+| `NAVETTE_RELAY_AGE` | `old`, to see the update of the relay. The key `trial` then plays a good one |
+| `NAVETTE_UPDATE` | A program that plays the next version. Without this file, GitHub does not answer |
 
 `SLINT_SLOW_ANIMATIONS=4` makes everything four times slower, to look at how it moves.

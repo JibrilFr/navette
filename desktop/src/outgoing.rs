@@ -100,9 +100,14 @@ impl Session {
             return Err(Problem::NothingToSend);
         };
         let id = self.app()?.send_clipboard(content, is_private, false)?;
+        self.follow_copy(id);
+        Ok(())
+    }
+
+    /// Shows how far a copy or a link goes, instead of what was sent before.
+    pub(crate) fn follow_copy(self: &Arc<Self>, id: String) {
         self.outgoing.start(1);
         self.follow_sending(id);
-        Ok(())
     }
 
     /// Shows how far something goes, from now on.
