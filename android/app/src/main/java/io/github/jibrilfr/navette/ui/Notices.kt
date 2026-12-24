@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,7 +42,7 @@ fun Notice(
     }
 }
 
-/** Says something, and what can be done about it. */
+/** Says something, and what can be done about it. [isPage] when that opens a page in the browser. */
 @Composable
 fun ActionNotice(
     text: String,
@@ -51,6 +52,7 @@ fun ActionNotice(
     isProblem: Boolean = false,
     other: String? = null,
     onOther: () -> Unit = {},
+    isPage: Boolean = false,
 ) {
     val palette = LocalPalette.current
     Surface(modifier.fillMaxWidth(), noticeShape, palette.hollow) {
@@ -63,7 +65,7 @@ fun ActionNotice(
             )
             FlowRow(Modifier.fillMaxWidth(), Arrangement.End) {
                 if (other != null) NoticeButton(other, onOther, isMain = false)
-                NoticeButton(action, onAction)
+                NoticeButton(action, onAction, isPage = isPage)
             }
         }
     }
@@ -74,10 +76,14 @@ private fun NoticeButton(
     text: String,
     onClick: () -> Unit,
     isMain: Boolean = true,
+    isPage: Boolean = false,
 ) {
     val palette = LocalPalette.current
-    TextButton(onClick, Modifier.heightIn(min = 48.dp)) {
-        Text(text, color = if (isMain) palette.ink else palette.soft, style = MaterialTheme.typography.labelLarge)
+    val color = if (isMain) palette.ink else palette.soft
+    val colors = ButtonDefaults.textButtonColors(contentColor = color)
+    TextButton(onClick, Modifier.heightIn(min = 48.dp), colors = colors) {
+        Text(text, style = MaterialTheme.typography.labelLarge)
+        if (isPage) PageIcon()
     }
 }
 

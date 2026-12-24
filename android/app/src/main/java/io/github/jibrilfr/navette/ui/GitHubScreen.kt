@@ -54,6 +54,7 @@ fun GitHubScreen(
         MainButton(
             stringResource(R.string.open_cloudflare),
             { openPage(context, DEPLOY_URL) },
+            isPage = true,
             isMain = false,
         )
         Step(R.string.create_step_address)

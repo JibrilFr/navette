@@ -405,4 +405,5 @@
         <item>Puzzle</item>
         <item>Ancre</item>
     </string-array>
+    <string name="opens_browser">(ouvre le navigateur)</string>
 </resources>

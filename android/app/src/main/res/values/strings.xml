@@ -401,4 +401,5 @@
         <item>Puzzle</item>
         <item>Anchor</item>
     </string-array>
+    <string name="opens_browser">(opens the browser)</string>
 </resources>
