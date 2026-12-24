@@ -36,14 +36,13 @@
     <string name="welcome_recover">J’ai perdu mes appareils</string>
     <string name="welcome_recover_detail">Avec tes 12 mots de secours</string>
     <string name="way_title">Comment relier tes appareils ?</string>
-    <string name="way_internet_detail">En direct sur le même réseau, sinon par ton relais. C’est gratuit, à installer une seule fois.</string>
+    <string name="way_internet_detail">En direct sur le même réseau, sinon par ton relais, qui ne voit que des données chiffrées. C’est gratuit, à installer une seule fois.</string>
     <string name="way_local">En local seulement</string>
     <string name="way_local_detail">Même Wi‑Fi ou partage de connexion. Rien à installer.</string>
     <string name="local_text">Tes appareils partagent quand ils sont sur le même réseau. Un appareil absent reçoit ta dernière copie et tes fichiers à son retour.</string>
     <string name="local_button">Commencer</string>
     <string name="failure_no_local_network">L’autre appareil est injoignable. Mets les deux sur le même Wi‑Fi, et autorise Navette à trouver les appareils à proximité.</string>
     <string name="create_title">Ton relais</string>
-    <string name="create_text">Tes appareils se retrouvent grâce à un relais qui t’appartient, sur un compte Cloudflare gratuit. Il ne voit que des données chiffrées.</string>
     <string name="create_step_code">1. Copie ce code de mise en service</string>
     <string name="create_step_deploy">2. Déploie le relais, et colle le code quand Cloudflare demande SETUP_CODE</string>
     <string name="open_cloudflare">Ouvrir Cloudflare</string>
@@ -299,7 +298,6 @@
     <string name="install_button">Installer mon relais</string>
     <string name="installing">Installation du relais…</string>
     <string name="installing_help">Ça peut prendre quelques minutes. Garde Navette ouverte.</string>
-    <string name="prefer_github">Je préfère passer par GitHub</string>
     <string name="installed_text">Ton relais est installé. Il reste à y relier cet appareil.</string>
     <string name="installed_refused">Ce relais a refusé cet appareil : il sert peut-être déjà. Recommence avec une autre clé.</string>
     <string name="install_again">Recommencer avec une autre clé</string>
@@ -406,4 +404,11 @@
         <item>Ancre</item>
     </string-array>
     <string name="opens_browser">(ouvre le navigateur)</string>
+    <string name="way_cloudflare">Cloudflare seul</string>
+    <string name="way_cloudflare_text">Le plus simple : Navette installe ton relais avec une clé que tu crées.</string>
+    <string name="way_github_text">Navette ne touche pas à ton compte : Cloudflare installe le relais depuis une copie sur ton GitHub.</string>
+    <string name="no_account">Pas encore de compte ?</string>
+    <string name="create_cloudflare_account">Créer un compte Cloudflare (ouvre le navigateur)</string>
+    <string name="create_github_account">Créer un compte GitHub (ouvre le navigateur)</string>
+    <string name="link_accounts">Cloudflare te demandera de relier ton compte GitHub.</string>
 </resources>

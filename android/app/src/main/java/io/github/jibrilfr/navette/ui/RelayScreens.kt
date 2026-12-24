@@ -1,5 +1,6 @@
 package io.github.jibrilfr.navette.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
@@ -17,55 +18,67 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.jibrilfr.navette.Creation
 import io.github.jibrilfr.navette.R
 import io.github.jibrilfr.navette.RelayCare
 import io.github.jibrilfr.navette.RelayNews
 import io.github.jibrilfr.navette.Session
 
-/** Puts a relay on the Cloudflare account of the person, then creates the network. */
+/** Creates a network with a relay, that the person puts on Cloudflare in one of two ways. */
 @Composable
-fun InstallScreen(
+fun CreateScreen(
     session: Session,
-    isRunning: Boolean,
-    onGitHub: () -> Unit,
+    running: Creation.Running?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val action = rememberAction()
+    // What was typed in one way stays there while the person looks at the other one.
     val key = rememberPastedKey()
-    val installed by session.creator.installed.collectAsStateWithLifecycle()
-    var name by rememberSaveable { mutableStateOf(defaultName(context)) }
-    val isBusy = action.isRunning || isRunning
-    val isInstalling = isBusy && installed == null
+    val deployment = rememberDeployment()
+    var isWithGitHub by rememberSaveable { mutableStateOf(running?.isWithKey == false) }
     Page(stringResource(R.string.create_title), onBack, modifier) {
-        if (installed == null) {
-            Explanation(R.string.create_text)
-            KeySteps(key, !isBusy)
+        RelayWays(isWithGitHub, { isWithGitHub = it }, isEnabled = running == null)
+        if (isWithGitHub) {
+            RelayWithGitHub(session, deployment, running != null)
         } else {
-            Explanation(R.string.installed_text)
-        }
-        NameField(name, { name = it })
-        action.failure?.let { Notice(stringResource(it.cloudflareMessage())) }
-        MainButton(
-            stringResource(installLabel(isInstalling, installed != null)),
-            {
-                action.run {
-                    key.use { session.creator.install(it, name, deviceKind(context), wordLanguage(context)) }
-                }
-            },
-            isEnabled = isBusy || (name.isNotBlank() && (installed != null || !key.isBlank)),
-            isBusy = isBusy,
-        )
-        if (isInstalling) Explanation(R.string.installing_help, Modifier.keepScreenOn())
-        if (!isBusy) {
-            if (installed == null) {
-                TextLink(R.string.prefer_github, onGitHub)
-            } else {
-                TextLink(R.string.install_again, session.creator::forgetInstalled)
-            }
+            RelayWithKey(session, key, running != null)
         }
     }
+}
+
+/** Navette puts the relay on the Cloudflare account of the person. */
+@Composable
+private fun RelayWithKey(
+    session: Session,
+    key: PastedKey,
+    isRunning: Boolean,
+) {
+    val context = LocalContext.current
+    val action = rememberAction()
+    val installed by session.creator.installed.collectAsStateWithLifecycle()
+    val isBusy = action.isRunning || isRunning
+    val isInstalling = isBusy && installed == null
+    if (installed == null) {
+        Accounts(isWithGitHub = false)
+        KeySteps(key, !isBusy)
+    } else {
+        Explanation(R.string.installed_text)
+    }
+    action.failure?.let { Notice(stringResource(it.cloudflareMessage())) }
+    MainButton(
+        stringResource(installLabel(isInstalling, installed != null)),
+        {
+            action.run {
+                key.use {
+                    session.creator.install(it, defaultName(context), deviceKind(context), wordLanguage(context))
+                }
+            }
+        },
+        isEnabled = isBusy || installed != null || !key.isBlank,
+        isBusy = isBusy,
+    )
+    if (isInstalling) Explanation(R.string.installing_help, Modifier.keepScreenOn())
+    if (!isBusy && installed != null) TextLink(R.string.install_again, session.creator::forgetInstalled)
 }
 
 private fun installLabel(
@@ -117,7 +130,7 @@ fun UpdateRelayScreen(
 /** Another way, that few people need. */
 @Composable
 internal fun TextLink(
-    @androidx.annotation.StringRes text: Int,
+    @StringRes text: Int,
     onClick: () -> Unit,
 ) {
     TextButton(onClick, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {

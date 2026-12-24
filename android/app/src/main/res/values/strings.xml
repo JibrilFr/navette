@@ -37,14 +37,13 @@
     <string name="welcome_recover">I lost my devices</string>
     <string name="welcome_recover_detail">With your 12 recovery words</string>
     <string name="way_title">How do your devices meet?</string>
-    <string name="way_internet_detail">Directly on the same network, otherwise through your relay. It is free, and set up once.</string>
+    <string name="way_internet_detail">Directly on the same network, otherwise through your relay, which only sees encrypted data. It is free, and set up once.</string>
     <string name="way_local">Locally only</string>
     <string name="way_local_detail">Same Wi‑Fi or connection sharing. Nothing to set up.</string>
     <string name="local_text">Your devices share when they are on the same network. A device that was away gets your last copy and your files when it comes back.</string>
     <string name="local_button">Start</string>
     <string name="failure_no_local_network">The other device cannot be reached. Put both on the same Wi‑Fi, and allow Navette to find nearby devices.</string>
     <string name="create_title">Your relay</string>
-    <string name="create_text">Your devices meet through a relay that belongs to you, on a free Cloudflare account. It only sees encrypted data.</string>
     <string name="create_step_code">1. Copy this setup code</string>
     <string name="create_step_deploy">2. Deploy the relay, and paste the code when Cloudflare asks for SETUP_CODE</string>
     <string name="open_cloudflare">Open Cloudflare</string>
@@ -295,7 +294,6 @@
     <string name="install_button">Install my relay</string>
     <string name="installing">Installing the relay…</string>
     <string name="installing_help">It can take a few minutes. Keep Navette open.</string>
-    <string name="prefer_github">I prefer to use GitHub</string>
     <string name="installed_text">Your relay is installed. This device still has to connect to it.</string>
     <string name="installed_refused">This relay refused this device: it may already be used. Start again with another key.</string>
     <string name="install_again">Start again with another key</string>
@@ -402,4 +400,13 @@
         <item>Anchor</item>
     </string-array>
     <string name="opens_browser">(opens the browser)</string>
+    <string name="cloudflare" translatable="false">Cloudflare</string>
+    <string name="way_cloudflare">Cloudflare only</string>
+    <string name="way_github" translatable="false">Cloudflare + GitHub</string>
+    <string name="way_cloudflare_text">The simplest: Navette installs your relay with a key that you create.</string>
+    <string name="way_github_text">Navette does not touch your account: Cloudflare installs the relay from a copy on your GitHub.</string>
+    <string name="no_account">No account yet?</string>
+    <string name="create_cloudflare_account">Create a Cloudflare account (opens the browser)</string>
+    <string name="create_github_account">Create a GitHub account (opens the browser)</string>
+    <string name="link_accounts">Cloudflare will ask you to connect your GitHub account.</string>
 </resources>

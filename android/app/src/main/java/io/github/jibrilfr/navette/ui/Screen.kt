@@ -52,6 +52,10 @@ internal fun Screen(
             (place.view.creation as? Creation.Words)?.let { WordsScreen(it, navigation::wordsKept) }
         }
 
+        Screens.CREATE -> {
+            CreateScreen(kit.session, place.view.creation as? Creation.Running, onBack)
+        }
+
         Screens.JOIN -> {
             val end = navigation::endPairing
             val other = network?.devices?.singleOrNull { !it.isThis }
@@ -77,14 +81,6 @@ private fun FirstScreen(
 ) {
     val open = kit.navigation.open
     when (place.screen) {
-        Screens.CREATE -> {
-            InstallScreen(kit.session, place.view.creation is Creation.Running, { open(Screens.GITHUB) }, onBack)
-        }
-
-        Screens.GITHUB -> {
-            GitHubScreen(kit.session, place.view.creation is Creation.Running, onBack)
-        }
-
         Screens.CREATE_LOCAL -> {
             CreateLocalScreen(kit.session, kit.rights, onBack)
         }
@@ -110,15 +106,6 @@ private fun NetworkScreen(
 ) {
     val (session, open) = kit.session to kit.navigation.open
     when (place.screen) {
-        // The network appears a little before its words.
-        Screens.CREATE -> {
-            InstallScreen(session, true, {}, onBack)
-        }
-
-        Screens.GITHUB -> {
-            GitHubScreen(session, true, onBack)
-        }
-
         Screens.RELAY -> {
             network.relay?.let { UpdateRelayScreen(session.relayCare, it, onBack) }
         }

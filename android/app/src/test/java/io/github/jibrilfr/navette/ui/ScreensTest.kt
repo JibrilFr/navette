@@ -23,7 +23,6 @@ class ScreensTest {
     fun `the way back goes one step at a time`() {
         assertEquals(Screens.WAY, parent(Screens.CREATE))
         assertEquals(Screens.WAY, parent(Screens.CREATE_LOCAL))
-        assertEquals(Screens.CREATE, parent(Screens.GITHUB))
         assertEquals(Screens.HOME, parent(Screens.RELAY))
         assertEquals(Screens.HOME, parent(Screens.WAY))
         assertEquals(Screens.PHONE, parent(Screens.APPS))
@@ -39,7 +38,6 @@ class ScreensTest {
     fun `the way back is always a step back`() =
         listOf(
             Screens.CREATE,
-            Screens.GITHUB,
             Screens.RELAY,
             Screens.PHONE,
             Screens.APPS,
@@ -75,7 +73,7 @@ class ScreensTest {
         val words = linked.copy(creation = Creation.Words("relay", "words"))
         for (asked in listOf(Screens.HOME, Screens.CREATE)) assertEquals(Screens.WORDS, destination(asked, words))
         assertEquals(Screens.CREATE, destination(Screens.HOME, linked.copy(creation = Creation.Running(true))))
-        assertEquals(Screens.GITHUB, destination(Screens.HOME, linked.copy(creation = Creation.Running(false))))
+        assertEquals(Screens.CREATE, destination(Screens.HOME, linked.copy(creation = Creation.Running(false))))
     }
 
     @Test
