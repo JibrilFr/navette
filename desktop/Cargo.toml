@@ -13,7 +13,7 @@ name = "navette"
 path = "src/main.rs"
 
 [dependencies]
-dirs = "6"
+dirs = "7"
 getrandom.workspace = true
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 jiff = "1.1"
@@ -38,7 +38,7 @@ zeroize.workspace = true
 # Windows only. All of them have a safe interface: this crate has no `unsafe` of its own.
 clipboard-win = { version = "5.5", features = ["monitor", "std"] }
 global-hotkey = "0.11"
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Data_Pdf",
   "Data_Xml_Dom",
   "Foundation_Collections",
